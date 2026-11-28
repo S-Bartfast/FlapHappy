@@ -10,6 +10,7 @@ import { resetWsgOverrides } from '../core/wsg-overrides';
 import type { WsgAircraftMatch } from '../core/wsg-reference';
 import { profileMatchesTitle } from '../core/profile';
 import { validateProfile } from '../core/validate';
+import { STALE_MS } from '../core/display-model';
 import { PRESETS, presetById } from '../profiles';
 import { usesManualBallast } from '../core/weight';
 
@@ -18,6 +19,17 @@ export interface PublishedProfileSource {
   variant(key:string):Promise<WsgAircraftMatch|null>;
 }
 
+/** A resolved null is a genuine miss. A rejected request remains retryable. */
+interface AircraftLookup {
+  key: string;
+  known: boolean;
+  match: WsgAircraftMatch | null;
+  failures: number;
+  retryAt: number;
+  pending: Promise<void> | null;
+}
+const MATCH_RETRY_MS = [2000, 5000, 15000, 30000, 60000];
+
 /** Main-process session for both panels. It does not depend on a renderer. */
 export class PanelRuntime {
   private state: CockpitState = { ready: false, profile: null, sample: null, receivedAt: 0, ballast: 0, units: 'kt', height:'ft', agl:defaultSettings().agl, zoom: 1, showBallast:true,showAgl:true,showTransitions:false,showWind:true,barShading:true };
@@ -25,9 +37,9 @@ export class PanelRuntime {
   private identityKey='';
   private sourceKind='simulated';
   private strictReplay=false;
-  private matchKey='';
-  private matched:WsgAircraftMatch|null=null;
-  private matchKnown=false;
+  private lookup: AircraftLookup | null = null;
+  private retryDispatch: AircraftLookup | null = null;
+  private lookupsStopped = false;
   private generation = 0;
   private sessionRevision = 0;
   private ballastByProfile: Record<string, number> = {};
@@ -150,6 +162,70 @@ export class PanelRuntime {
     return this.title&&sample?.aircraftContainer&&sample.wingSpanM?JSON.stringify([this.title,sample.aircraftContainer,Math.round(sample.wingSpanM*100)/100]):this.title;
   }
   private strictSelection():boolean {return !!this.published&&(this.sourceKind==='simconnect'||(this.sourceKind==='replay'&&this.strictReplay));}
+  private aircraftMatchKey(sample: SimSample | null): string | null {
+    return sample?.connected && sample.aircraftContainer && sample.wingSpanM
+      ? JSON.stringify([sample.aircraftContainer, Math.round(sample.wingSpanM * 100) / 100]) : null;
+  }
+
+  private async lookupAircraft(sample: SimSample): Promise<AircraftLookup | null> {
+    const key = this.aircraftMatchKey(sample);
+    if (!this.published || !key || this.lookupsStopped) return null;
+    let lookup = this.lookup;
+    if (!lookup || lookup.key !== key) {
+      lookup = { key, known: false, match: null, failures: 0, retryAt: 0, pending: null };
+      this.lookup = lookup;
+    }
+    if (lookup.known || (!lookup.pending && (Date.now() < lookup.retryAt ||
+        (lookup.failures > 0 && Date.now() - this.state.receivedAt > STALE_MS)))) return lookup;
+    // Concurrent refreshes share one logical request for the same aircraft.
+    if (!lookup.pending) {
+      const current = lookup;
+      const request = (async () => {
+        try {
+          const found = await this.published!.aircraft(sample.aircraftContainer!, sample.wingSpanM!);
+          if (this.lookup !== current || this.lookupsStopped) return;
+          current.match = found;
+          current.known = true;
+          current.failures = 0;
+          current.retryAt = 0;
+        } catch {
+          if (this.lookup !== current || this.lookupsStopped) return;
+          current.match = null;
+          current.known = false;
+          const delay = MATCH_RETRY_MS[Math.min(current.failures, MATCH_RETRY_MS.length - 1)];
+          current.failures++;
+          current.retryAt = Date.now() + delay;
+        }
+      })();
+      current.pending = request;
+      void request.finally(() => { if (current.pending === request) current.pending = null; });
+    }
+    await lookup.pending;
+    return this.lookup === lookup && !this.lookupsStopped ? lookup : null;
+  }
+
+  /** Retry only on fresh samples of the same connected Auto-detect aircraft.
+   * The capped backoff is not a timer: offline/stale/Demo/Manual cannot poll,
+   * and teardown has no retry callback to cancel. */
+  private retryAircraftIfDue(sample: SimSample, receivedAt: number): void {
+    const lookup = this.lookup;
+    const now = Date.now();
+    if (this.lookupsStopped || !this.strictSelection() || this.preferences.profile_selection.mode !== 'auto' ||
+        !lookup || lookup.known || lookup.pending || lookup.failures === 0 || this.retryDispatch === lookup ||
+        lookup.key !== this.aircraftMatchKey(sample) || !isFinite(receivedAt) || now - receivedAt > STALE_MS ||
+        now < lookup.retryAt) return;
+    this.retryDispatch = lookup;
+    void this.refresh().catch(() => {}).finally(() => {
+      if (this.retryDispatch === lookup) this.retryDispatch = null;
+    });
+  }
+
+  stopProfileLookups(): void {
+    this.lookupsStopped = true;
+    this.lookup = null;
+    this.retryDispatch = null;
+    this.generation++;
+  }
   private async loadChoice(id:string):Promise<Profile|null>{
     if(this.published&&id.startsWith('WSG:')){
       try{const match=await this.published.variant(id.slice(4));return match?wsgFlightProfile(match,this.preferences.wsg_profile_overrides):null;}catch{return null;}
@@ -178,6 +254,7 @@ export class PanelRuntime {
     const clean=(v:unknown)=>typeof v==='string'&&v.length<=200&&v.trim()?v:null;
     const selected={mode,manualId:clean(manualId),fallbackId:clean(fallbackId)};
     if(JSON.stringify(current)!==JSON.stringify(selected)){
+      if(current.mode!==selected.mode)this.lookup=null;
       this.preferences={...this.preferences,profile_selection:selected};this.schedulePersist();
       await this.refresh();await this.flush();
     }
@@ -222,12 +299,13 @@ export class PanelRuntime {
   }
   async setSourceKind(kind:string):Promise<void>{
     if(this.sourceKind===kind)return;
-    this.sourceKind=kind;this.strictReplay=false;this.resetSample();this.title=null;this.identityKey='';this.matchKnown=false;
+    this.sourceKind=kind;this.strictReplay=false;this.resetSample();
     this.state={...this.state,ready:false,profile:null,ballast:0,profileSource:'none',profileMessage:'Waiting for aircraft profile'};
     this.publishSession();await this.refresh();
   }
   catalogUpdated():void {
-    this.matchKnown=false;
+    if(this.lookupsStopped)return;
+    this.lookup=null;
     if(this.strictSelection()||this.preferences.profile_selection.mode==='manual')
       void this.refresh().catch(()=>{});
   }
@@ -242,8 +320,10 @@ export class PanelRuntime {
   }
 
   async refresh(): Promise<void> {
+    if(this.lookupsStopped)return;
     const g=++this.generation, settings=this.preferences;
     const metas=await this.store.list();
+    if(g!==this.generation||this.lookupsStopped)return;
     const strict=this.strictSelection(), selection=settings.profile_selection;
     const demo=!!this.published&&this.sourceKind==='simulated';
     let profile:Profile|null=null, profileSource:CockpitState['profileSource']='none';
@@ -267,20 +347,21 @@ export class PanelRuntime {
       const title=this.title;
       const assigned=this.binding()?settings.active_by_title[this.binding()!]??(title?settings.active_by_title[title]:null):null;
       if(assigned&&metas.some(m=>m.id===assigned&&!m.error&&!m.incomplete))await apply(assigned,'local');
+      if(g!==this.generation||this.lookupsStopped)return;
+      // An explicit aircraft-specific local assignment takes precedence and
+      // cancels further automatic requests for this aircraft.
+      if(profile)this.lookup=null;
       if(!profile&&sample?.connected&&sample.aircraftContainer&&sample.wingSpanM&&this.published){
-        const key=JSON.stringify([sample.aircraftContainer,Math.round(sample.wingSpanM*100)/100]);
-        if(!this.matchKnown||this.matchKey!==key){
-          let found:WsgAircraftMatch|null=null;
-          try{found=await this.published.aircraft(sample.aircraftContainer,sample.wingSpanM);}catch{/* explicit/local fallback remains available */}
-          if(g!==this.generation)return;
-          this.matched=found;this.matchKey=key;this.matchKnown=true;
-        }
-        const p=this.matched?wsgFlightProfile(this.matched,this.preferences.wsg_profile_overrides):null;
+        const lookup=await this.lookupAircraft(sample);
+        if(g!==this.generation||this.lookupsStopped)return;
+        const matched=lookup?.match??null;
+        const p=matched?wsgFlightProfile(matched,this.preferences.wsg_profile_overrides):null;
         if(p){
           const validation=validateProfile(p,options);
           if(liveHandleCount!==null&&validation.ok){profile=p;profileSource='wsg';}
           else message=validation.errors.find(e=>e.code==='wsg-live-count')?.message??'Waiting for flap mapping.';
-        }else if(this.matched)message='Published profile or flap mapping is unavailable.';
+        }else if(matched)message='Published profile or flap mapping is unavailable.';
+        else if(lookup&&!lookup.known&&lookup.failures>0)message='WSG profile temporarily unavailable. Retrying while connected.';
       }
       if(!profile&&title){
         const matches=metas.filter(m=>!m.error&&!m.incomplete&&profileMatchesTitle(m.match,title));
@@ -310,9 +391,13 @@ export class PanelRuntime {
       this.preferences={...this.preferences,last_profile_id:result.id};this.schedulePersist();
     }
   }
-  resetSample(): void { this.state = { ...this.state, sample: null, receivedAt: 0 }; }
+  resetSample(): void {
+    this.state = { ...this.state, sample: null, receivedAt: 0 };
+    this.title=null;this.identityKey='';this.lookup=null;this.generation++;
+  }
 
   sample(sample: SimSample, receivedAt: number): void {
+    if(this.lookupsStopped)return;
     this.state={...this.state,sample,receivedAt};
     if(this.sourceKind==='replay'&&(sample.aircraftContainer!==undefined||sample.wingSpanM!==undefined))this.strictReplay=true;
     const strict=this.strictSelection();
@@ -320,9 +405,10 @@ export class PanelRuntime {
     const key=strict?JSON.stringify([title,sample.connected?sample.aircraftContainer:null,sample.connected&&sample.wingSpanM?Math.round(sample.wingSpanM*100)/100:null,sample.connected?sample.flapCount:null]):title??'';
     if((strict&&key!==this.identityKey)||(!strict&&title&&title!==this.title)){
       this.identityKey=key;this.title=title;
+      if(!sample.connected || (this.lookup && this.lookup.key!==this.aircraftMatchKey(sample)))this.lookup=null;
       this.state={...this.state,profile:null,ready:false,ballast:0,profileSource:'none',profileMessage:title?'Detecting aircraft profile.':'Waiting for MSFS aircraft.'};
       this.setLvar(null);this.publishSession();
       void this.refresh().catch(()=>{});
-    }
+    }else this.retryAircraftIfDue(sample,receivedAt);
   }
 }

@@ -44,7 +44,7 @@ async function publicJson(url: string, fetcher: typeof fetch): Promise<unknown> 
 export async function matchPublishedWsgAircraft(container: string | null, span: number | null, fetcher: typeof fetch = fetch): Promise<WsgAircraftMatch | null> {
   if(typeof container!=='string'||!/^[a-zA-Z0-9_-]{1,150}$/.test(container)||container.split(/[_-]/).length<2||typeof span!=='number'||!isFinite(span)||span<5||span>40)return null;
   const root = 'https://wesimglide.org/api/';
-  const rules = await publicJson(root + 'GetGliderRules.php', fetcher);
+  const rules = parseRules(await publicJson(root + 'GetGliderRules.php', fetcher));
   const exact=resolveWsgAlias(container,span,rules);if(!exact)return null;
   const {alias,key}=exact;
   const [catalog, reference] = await Promise.all([
@@ -55,6 +55,14 @@ export async function matchPublishedWsgAircraft(container: string | null, span: 
   return verifyWsgReference(key, reference, profile);
 }
 
+function parseRules(raw:unknown):unknown {
+  const r=raw as {ok?:unknown;rules?:unknown[];gliders?:unknown[]};
+  const nonempty=(v:unknown):boolean=>typeof v==='string'&&v.trim().length>0;
+  if(!r||r.ok!==true||!Array.isArray(r.rules)||!Array.isArray(r.gliders)||
+     !r.rules.every(row=>{const x=row as {RuleType?:unknown;Pattern?:unknown;GliderKey?:unknown};return !!x&&nonempty(x.RuleType)&&nonempty(x.Pattern)&&nonempty(x.GliderKey);})||
+     !r.gliders.every(row=>!!row&&nonempty((row as {GliderKey?:unknown}).GliderKey)))throw Error('Invalid WSG public rules');
+  return raw;
+}
 /** Anonymous public-only cache. Each payload is validated before replacement
  * and again before use; an outage or malformed response retains the last good
  * data. The cache contains no local aircraft paths, profile overrides or account data. */
@@ -132,11 +140,7 @@ export class CachedWsgSource{
     return {variantKey:key,displayName:key,profile,visualVneTasKph:null};
   }
  };
- private rules=()=>this.get('https://wesimglide.org/api/GetGliderRules.php',raw=>{
-  const r=raw as {ok?:boolean;rules?:unknown[];gliders?:unknown[]};
-  if(!r||r.ok!==true||!Array.isArray(r.rules)||!Array.isArray(r.gliders))throw Error('Invalid WSG public rules');
-  return raw;
- });
+ private rules=()=>this.get('https://wesimglide.org/api/GetGliderRules.php',parseRules);
  aircraft=async(container:string|null,span:number|null):Promise<WsgAircraftMatch|null>=>{
   if(typeof container!=='string'||!/^[a-zA-Z0-9_-]{1,150}$/.test(container)||typeof span!=='number'||!isFinite(span)||span<5||span>40)return null;
   const rules=await this.rules();

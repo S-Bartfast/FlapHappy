@@ -169,3 +169,95 @@ it('preserves the legacy saved files and assignments and never reseeds a missing
    expect(restarted.getState().profile?.id).toBe('Demo:js3');
  }finally{await rm(root,{recursive:true,force:true});}
 });
+it.each(['503','invalid-reference','invalid-rules'])('recovers the same aircraft after an uncached published reference temporarily fails (%s)',async(failure)=>{
+  const dir=await mkdtemp(join(tmpdir(),'fh-wsg-reference-recovery-'));
+  const raw=fixture(),key=raw.profiles[0].variantKey;
+  const rules={ok:true,gliders:[{GliderKey:key}],rules:[{RuleType:'EXACT',Pattern:'publisher_model_18m',GliderKey:key}]};
+  const reference={ok:true,schemaVersion:1,status:'matched',glider:{gliderKey:key,hasFlaps:true,flapCount:4,flapLabels:{'1':'N','2':'5','3':'6','4':'L'},vneTasKph:277.8}};
+  let online=false,referenceCalls=0,ruleCalls=0,now=1000;
+  const clock=vi.spyOn(Date,'now').mockImplementation(()=>now);
+  try{
+    // Prime only the valid catalog. The aircraft reference has never been cached.
+    await new CachedWsgSource(dir,async()=>json(raw)).catalog();
+    expect(await readdir(dir)).toHaveLength(1);
+    const source=new CachedWsgSource(dir,async url=>{
+      if(String(url)===WSG_PUBLIC_CATALOG)return json(raw);
+      if(String(url).includes('GetGliderRules.php')){ruleCalls++;return !online&&failure==='invalid-rules'?json({...rules,rules:[{}]}):json(rules);}
+      referenceCalls++;
+      return online?json(reference):failure==='invalid-reference'?json({...reference,glider:{...reference.glider,flapCount:99}}):new Response('unavailable',{status:503});
+    });
+    const custom=makeProfile(4,{id:'offline-fallback'});
+    const store=new MemoryProfileStore([custom]);
+    const settings=await store.getSettings();settings.profile_selection.fallbackId=custom.id;await store.setSettings(settings);
+    const runtime=new PanelRuntime(store,()=>{},()=>{},source,'simconnect');
+    await runtime.initialize();
+    const revisions:number[]=[];
+    await source.startCatalog(c=>{revisions.push(c.revision);runtime.catalogUpdated();});
+    expect(revisions).toEqual([27]); // A same-revision refresh doesn't wake the session later.
+    const aircraft=()=>sample({t:now,aircraftTitle:'AS33',aircraftContainer:'publisher_model',wingSpanM:18,flapCount:4});
+    runtime.sample(aircraft(),now);
+    await vi.waitFor(()=>{expect(referenceCalls).toBe(failure==='invalid-rules'?0:1);expect(runtime.getState()).toMatchObject({ready:true,profileSource:'fallback',profile:{id:custom.id}});});
+    online=true;
+    for(const advance of [100,1000,899]){now+=advance;runtime.sample(aircraft(),now);await Promise.resolve();}
+    expect(ruleCalls).toBe(1);expect(referenceCalls).toBe(failure==='invalid-rules'?0:1);
+    now+=1;
+    runtime.sample(aircraft(),now);
+    await vi.waitFor(()=>{expect(referenceCalls).toBe(failure==='invalid-rules'?1:2);expect(runtime.getState()).toMatchObject({ready:true,profileSource:'wsg',profile:{id:'WSG:'+key}});},{timeout:700});
+  }finally{clock.mockRestore();await rm(dir,{recursive:true,force:true});}
+});
+it('backs off recurring failures, ignores stale samples, and does not retry a definitive miss',async()=>{
+  let now=1000;
+  const clock=vi.spyOn(Date,'now').mockImplementation(()=>now);
+  const provider={aircraft:vi.fn(async():Promise<null>=>{throw Error('offline');}),variant:vi.fn(async()=>null)};
+  const runtime=new PanelRuntime(new MemoryProfileStore([]),()=>{},()=>{},provider,'simconnect');
+  const s=()=>sample({t:now,aircraftTitle:'AS33',aircraftContainer:'publisher_model',wingSpanM:18,flapCount:4});
+  try{
+    await runtime.initialize();runtime.sample(s(),now);
+    await vi.waitFor(()=>expect(runtime.getState().profileMessage).toContain('Retrying'));
+    for(const delay of [2000,5000,15000,30000,60000,60000]){
+      const count=provider.aircraft.mock.calls.length;
+      now+=delay;runtime.sample(s(),now-2000);await runtime.refresh();
+      expect(provider.aircraft).toHaveBeenCalledTimes(count);
+      runtime.sample(s(),now);runtime.sample(s(),now);
+      await vi.waitFor(()=>expect(provider.aircraft).toHaveBeenCalledTimes(count+1));
+      await runtime.refresh();
+      expect(provider.aircraft).toHaveBeenCalledTimes(count+1);
+    }
+    provider.aircraft.mockResolvedValueOnce(null);
+    now+=60000;runtime.sample(s(),now);
+    await vi.waitFor(()=>expect(runtime.getState().profileMessage).toContain('No matching profile'));
+    const resolvedCalls=provider.aircraft.mock.calls.length;
+    now+=120000;runtime.sample(s(),now);await runtime.refresh();
+    expect(provider.aircraft).toHaveBeenCalledTimes(resolvedCalls);
+    runtime.sample(sample({connected:false,t:now}),now);await runtime.refresh();
+    runtime.sample(s(),now);await vi.waitFor(()=>expect(provider.aircraft).toHaveBeenCalledTimes(resolvedCalls+1));
+  }finally{runtime.stopProfileLookups();clock.mockRestore();}
+});
+it('coalesces concurrent requests and ignores a late aircraft result after manual/Demo/quit',async()=>{
+  const base=parseWsgCatalog(fixture()).profiles[0];
+  const match={variantKey:base.variantKey,displayName:'Test',profile:base,visualVneTasKph:277.8};
+  let finish!:(v:typeof match|null)=>void;
+  const provider={aircraft:vi.fn(()=>new Promise<typeof match|null>(resolve=>{finish=resolve;})),variant:vi.fn(async()=>null)};
+  const custom=makeProfile(4,{id:'local-only'});
+  const runtime=new PanelRuntime(new MemoryProfileStore([custom]),()=>{},()=>{},provider,'simconnect');
+  const s=(span=18)=>sample({aircraftTitle:'AS33',aircraftContainer:'publisher_model',wingSpanM:span,flapCount:4});
+  await runtime.initialize();runtime.sample(s(),Date.now());
+  await vi.waitFor(()=>expect(provider.aircraft).toHaveBeenCalledTimes(1));
+  const first=finish;
+  const a=runtime.refresh(),b=runtime.refresh();
+  await new Promise(resolve=>setTimeout(resolve,10));expect(provider.aircraft).toHaveBeenCalledTimes(1);
+  runtime.sample(s(15),Date.now());await vi.waitFor(()=>expect(provider.aircraft).toHaveBeenCalledTimes(2));
+  first(match);await Promise.all([a,b]);expect(runtime.getState().profile).toBeNull();
+  const second=finish;
+  await runtime.chooseProfileSelection('manual',custom.id,null);second(match);
+  await Promise.resolve();expect(runtime.getState().profile?.id).toBe(custom.id);
+  const auto=runtime.chooseProfileSelection('auto',null,null);await vi.waitFor(()=>expect(provider.aircraft).toHaveBeenCalledTimes(3));
+  const third=finish;
+  await runtime.setSourceKind('simulated');third(match);await auto;
+  expect(runtime.getState().profile?.id).not.toBe('WSG:'+base.variantKey);
+  runtime.sample(s(),Date.now());await runtime.refresh();expect(provider.aircraft).toHaveBeenCalledTimes(3);
+  await runtime.setSourceKind('simconnect');runtime.sample(s(),Date.now());
+  await vi.waitFor(()=>expect(provider.aircraft).toHaveBeenCalledTimes(4));
+  runtime.stopProfileLookups();finish(match);await runtime.refresh();runtime.sample(s(),Date.now());
+  expect(provider.aircraft).toHaveBeenCalledTimes(4);expect(runtime.getState().profile).toBeNull();
+});

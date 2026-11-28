@@ -379,6 +379,7 @@ if (!haveLock || cli.quit) {
       // Drain queued preference writes before the session exits.
       event.preventDefault();
       quitting = true;
+      panelRuntime.stopProfileLookups();
       stopSource();
       void panelRuntime.flush().catch(e => console.error('Could not flush settings on exit', e)).finally(() => app.quit());
       return;
