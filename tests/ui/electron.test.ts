@@ -852,7 +852,7 @@ it.skipIf(!canRun)('keeps virtual Demo examples out of the editor and creates or
   try{
     await page.getByRole('combobox',{name:'Profile mode'}).selectOption('manual');
     await page.getByRole('combobox',{name:'Active profile'}).selectOption('Demo:js3');
-    await page.waitForFunction(()=> (window as any).__flapHappy.app.profile?.id==='Demo:js3'&&(window as any).__flapHappy.sim.controls.flapCount===6);
+    await page.waitForFunction(()=> (window as any).__flapHappy.app.profile?.id==='Demo:js3'&&(window as any).__flapHappy.sim.controls.flapCount===(window as any).__flapHappy.app.profile.flaps.length);
     expect(fs.readdirSync(path.join(ud,'profiles'))).toEqual([]);
     if(await page.locator('.fh-main-settings').textContent()!=='Close settings')await page.click('.fh-main-settings');
     expect(await page.locator('.fh-profile-editor-picker option[value^="Demo:"]').count()).toBe(0);
