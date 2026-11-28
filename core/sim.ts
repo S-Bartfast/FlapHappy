@@ -18,6 +18,8 @@ export interface SimSample {
   flapPercent: number | null;
   lvar: number | null;
   aircraftTitle: string | null;
+  aircraftContainer?: string | null;
+  wingSpanM?: number | null;
   /** Timestamp in ms. */
   t: number;
 }

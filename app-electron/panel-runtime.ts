@@ -5,14 +5,29 @@ import type { Profile, Settings } from '../core/types';
 import { initialBallast } from '../core/ballast';
 import { clamp01 } from '../core/profile';
 import { selectProfileId } from '../core/select';
+import { wsgFlightProfile, draftWsgOverrides } from '../core/wsg-flight';
+import { resetWsgOverrides } from '../core/wsg-overrides';
+import type { WsgAircraftMatch } from '../core/wsg-reference';
+import { profileMatchesTitle } from '../core/profile';
 import { validateProfile } from '../core/validate';
-import { PRESETS } from '../profiles';
+import { PRESETS, presetById } from '../profiles';
 import { usesManualBallast } from '../core/weight';
+
+export interface PublishedProfileSource {
+  aircraft(container:string|null,span:number|null):Promise<WsgAircraftMatch|null>;
+  variant(key:string):Promise<WsgAircraftMatch|null>;
+}
 
 /** Main-process session for both panels. It does not depend on a renderer. */
 export class PanelRuntime {
   private state: CockpitState = { ready: false, profile: null, sample: null, receivedAt: 0, ballast: 0, units: 'kt', height:'ft', agl:defaultSettings().agl, zoom: 1, showBallast:true,showAgl:true,showTransitions:false,showWind:true,barShading:true };
   private title: string | null = null;
+  private identityKey='';
+  private sourceKind='simulated';
+  private strictReplay=false;
+  private matchKey='';
+  private matched:WsgAircraftMatch|null=null;
+  private matchKnown=false;
   private generation = 0;
   private sessionRevision = 0;
   private ballastByProfile: Record<string, number> = {};
@@ -25,12 +40,15 @@ export class PanelRuntime {
     private store: ProfileStore,
     private setLvar: (name: string | null) => void,
     private notifySession: (session: ActiveSession) => void,
-  ) {}
+    private published?:PublishedProfileSource,
+    initialSource='simulated',
+  ) {this.sourceKind=initialSource;}
 
   getState = (): CockpitState => this.state;
 
   getSession = (): ActiveSession => ({
     revision: this.sessionRevision, ready: this.state.ready, profile: this.state.profile, ballast: this.state.ballast,
+    selection:{...this.preferences.profile_selection},profileSource:this.state.profileSource,profileMessage:this.state.profileMessage,
   });
 
   private publishSession(): void {
@@ -42,7 +60,7 @@ export class PanelRuntime {
     const metas = await this.store.list();
     // Match the desktop first-run library behavior without touching existing profiles.
     let added = false;
-    for (const preset of PRESETS) {
+    for (const preset of this.published ? [] : PRESETS) {
       if (metas.some(m => m.id === preset.id)) continue;
       await this.store.save({ ...preset.profile, source: 'user' });
       added = true;
@@ -55,7 +73,9 @@ export class PanelRuntime {
     }
     this.preferences = settings;
     this.applyDisplayPreferences();
-    await this.refresh();
+    const remoteSelection=this.published&&[settings.profile_selection.manualId,settings.profile_selection.fallbackId,settings.last_profile_id].some(id=>id?.startsWith('WSG:'));
+    if(remoteSelection)void this.refresh().catch(()=>{});
+    else await this.refresh();
   }
 
   async settings(): Promise<Settings> {
@@ -125,17 +145,92 @@ export class PanelRuntime {
     if (immediate) await this.flush();
   }
 
+  private binding():string|null{
+    const sample=this.state.sample;
+    return this.title&&sample?.aircraftContainer&&sample.wingSpanM?JSON.stringify([this.title,sample.aircraftContainer,Math.round(sample.wingSpanM*100)/100]):this.title;
+  }
+  private strictSelection():boolean {return !!this.published&&(this.sourceKind==='simconnect'||(this.sourceKind==='replay'&&this.strictReplay));}
+  private async loadChoice(id:string):Promise<Profile|null>{
+    if(this.published&&id.startsWith('WSG:')){
+      try{const match=await this.published.variant(id.slice(4));return match?wsgFlightProfile(match,this.preferences.wsg_profile_overrides):null;}catch{return null;}
+    }
+    if(this.published&&id.startsWith('Demo:')){
+      const preset=this.sourceKind==='simulated'?presetById(id.slice(5)):null;
+      return preset?{...preset.profile,id,demoExample:true}:null;
+    }
+    try{return await this.store.load(id);}catch{return null;}
+  }
   async selectProfile(id: string, manual: boolean): Promise<ActiveSession> {
-    try { await this.store.load(id); } catch { return this.getSession(); }
+    if(!await this.loadChoice(id))return this.getSession();
     const activeByTitle = { ...this.preferences.active_by_title };
-    if (manual && this.title) activeByTitle[this.title] = id;
-    this.preferences = { ...this.preferences, last_profile_id: id, active_by_title: activeByTitle };
+    const selection={...this.preferences.profile_selection};
+    if(selection.mode==='manual')selection.manualId=id;
+    else if (manual && this.binding()&&!id.startsWith('WSG:')&&!id.startsWith('Demo:')) activeByTitle[this.binding()!] = id;
+    this.preferences = { ...this.preferences, profile_selection:selection, last_profile_id: id, active_by_title: activeByTitle };
     this.schedulePersist();
     await this.refresh();
     await this.flush();
     return this.getSession();
   }
-
+  async chooseProfileSelection(mode:'auto'|'manual',manualId:string|null,fallbackId:string|null):Promise<ActiveSession>{
+    if(mode!=='auto'&&mode!=='manual')return this.getSession();
+    const current=this.preferences.profile_selection;
+    const clean=(v:unknown)=>typeof v==='string'&&v.length<=200&&v.trim()?v:null;
+    const selected={mode,manualId:clean(manualId),fallbackId:clean(fallbackId)};
+    if(JSON.stringify(current)!==JSON.stringify(selected)){
+      this.preferences={...this.preferences,profile_selection:selected};this.schedulePersist();
+      await this.refresh();await this.flush();
+    }
+    return this.getSession();
+  }
+  async removeLocalProfile(id:string):Promise<void>{
+    if(id.startsWith('WSG:')||id.startsWith('Demo:')||!(await this.store.list()).some(m=>m.id===id))return;
+    await this.store.remove(id);
+    delete this.ballastByProfile[id];
+    const assigned=Object.fromEntries(Object.entries(this.preferences.active_by_title).filter(([,value])=>value!==id));
+    const selection={...this.preferences.profile_selection};
+    if(selection.manualId===id)selection.manualId=null;
+    if(selection.fallbackId===id)selection.fallbackId=null;
+    this.preferences={...this.preferences,active_by_title:assigned,profile_selection:selection,last_profile_id:this.preferences.last_profile_id===id?null:this.preferences.last_profile_id};
+    this.schedulePersist();await this.refresh();await this.flush();
+  }
+  async editWsgProfile(key:string):Promise<Profile|null>{
+    if(!this.published)return null;
+    const match=await this.published.variant(key);
+    if(!match)return null;
+    const effective=wsgFlightProfile(match,this.preferences.wsg_profile_overrides);if(effective)return effective;
+    const base=wsgFlightProfile(match,{});if(base?.wsg)base.wsg.overrideConflict=true;return base;
+  }
+  async saveWsgProfile(draft:Profile,confirmedWeights:boolean):Promise<ActiveSession>{
+    const key=draft.wsg?.variantKey;
+    if(draft.demoExample)throw Error('Demo examples are read-only.');
+    if(!key||!this.published)throw Error('Published profile unavailable.');
+    const match=await this.published.variant(key);
+    if(!match)throw Error('Published profile unavailable.');
+    const next=draftWsgOverrides(match,draft,this.preferences.wsg_profile_overrides,confirmedWeights);
+    const effective=wsgFlightProfile(match,next);
+    if(!effective||!validateProfile(effective).ok)throw Error('Adjusted WSG profile is not valid.');
+    this.preferences={...this.preferences,wsg_profile_overrides:next};this.schedulePersist();await this.refresh();await this.flush();return this.getSession();
+  }
+  async resetWsgProfile(key:string):Promise<Profile|null>{
+    if(!this.published)return null;
+    const match=await this.published.variant(key);
+    if(!match)return null;
+    const profile=wsgFlightProfile(match,{});if(!profile)return null;
+    this.preferences={...this.preferences,wsg_profile_overrides:resetWsgOverrides(this.preferences.wsg_profile_overrides,key)};
+    this.schedulePersist();await this.refresh();await this.flush();return profile;
+  }
+  async setSourceKind(kind:string):Promise<void>{
+    if(this.sourceKind===kind)return;
+    this.sourceKind=kind;this.strictReplay=false;this.resetSample();this.title=null;this.identityKey='';this.matchKnown=false;
+    this.state={...this.state,ready:false,profile:null,ballast:0,profileSource:'none',profileMessage:'Waiting for aircraft profile'};
+    this.publishSession();await this.refresh();
+  }
+  catalogUpdated():void {
+    this.matchKnown=false;
+    if(this.strictSelection()||this.preferences.profile_selection.mode==='manual')
+      void this.refresh().catch(()=>{});
+  }
   async setBallast(f: number, profileId: string | null = this.state.profile?.id ?? null): Promise<boolean> {
     if (!profileId || !this.state.ready || this.state.profile?.id !== profileId || !usesManualBallast(this.state.profile) || typeof f !== 'number' || !isFinite(f)) return false;
     const fraction = clamp01(f);
@@ -147,40 +242,87 @@ export class PanelRuntime {
   }
 
   async refresh(): Promise<void> {
-    const g = ++this.generation;
-    const settings = this.preferences;
-    const metas = await this.store.list();
-    const id = selectProfileId(metas, settings, this.title);
-    let profile: Profile | null = null;
-    try { if (id) profile = await this.store.load(id); } catch { /* unavailable */ }
-    if (g !== this.generation) return;
-    const prior = this.state.profile;
-    const sample = this.state.sample;
-    const liveHandleCount = sample?.connected && sample.flapCount !== null && sample.flapCount > 0 ? sample.flapCount : null;
-    const options = { liveHandleCount };
-    if (profile && prior?.id === profile.id && validateProfile(prior, options).ok && !validateProfile(profile, options).ok) profile = prior;
-    const ballast = profile ? initialBallast(profile, this.ballastByProfile[profile.id]).f : 0;
-    const oldLvar = prior?.current_flap.lvar_name;
-    this.state = { ...this.state, ready: true, profile, ballast };
-    if (oldLvar !== profile?.current_flap.lvar_name) this.setLvar(profile?.current_flap.lvar_name ?? null);
+    const g=++this.generation, settings=this.preferences;
+    const metas=await this.store.list();
+    const strict=this.strictSelection(), selection=settings.profile_selection;
+    const demo=!!this.published&&this.sourceKind==='simulated';
+    let profile:Profile|null=null, profileSource:CockpitState['profileSource']='none';
+    let message='';
+    const sample=this.state.sample;
+    const liveHandleCount=sample?.connected&&sample.flapCount!==null&&sample.flapCount>0?sample.flapCount:null;
+    const options={liveHandleCount};
+    const apply=async(id:string|null,source:CockpitState['profileSource'])=>{
+      if(!id)return false;
+      const p=await this.loadChoice(id);
+      if(p?.wsg&&strict&&liveHandleCount!=null&&!validateProfile(p,options).ok){
+        message=validateProfile(p,options).errors[0]?.message??'Published profile is incomplete';return false;
+      }
+      if(!p)return false;
+      profile=p;profileSource=source==='fallback'?'fallback':p.demoExample?'demo':p.wsg?'wsg':source;return true;
+    };
+    if(this.published&&selection.mode==='manual'){
+      await apply(selection.manualId,'local');
+      if(!profile&&!message)message='Choose an available manual profile.';
+    }else if(strict){
+      const title=this.title;
+      const assigned=this.binding()?settings.active_by_title[this.binding()!]??(title?settings.active_by_title[title]:null):null;
+      if(assigned&&metas.some(m=>m.id===assigned&&!m.error&&!m.incomplete))await apply(assigned,'local');
+      if(!profile&&sample?.connected&&sample.aircraftContainer&&sample.wingSpanM&&this.published){
+        const key=JSON.stringify([sample.aircraftContainer,Math.round(sample.wingSpanM*100)/100]);
+        if(!this.matchKnown||this.matchKey!==key){
+          let found:WsgAircraftMatch|null=null;
+          try{found=await this.published.aircraft(sample.aircraftContainer,sample.wingSpanM);}catch{/* explicit/local fallback remains available */}
+          if(g!==this.generation)return;
+          this.matched=found;this.matchKey=key;this.matchKnown=true;
+        }
+        const p=this.matched?wsgFlightProfile(this.matched,this.preferences.wsg_profile_overrides):null;
+        if(p){
+          const validation=validateProfile(p,options);
+          if(liveHandleCount!==null&&validation.ok){profile=p;profileSource='wsg';}
+          else message=validation.errors.find(e=>e.code==='wsg-live-count')?.message??'Waiting for flap mapping.';
+        }else if(this.matched)message='Published profile or flap mapping is unavailable.';
+      }
+      if(!profile&&title){
+        const matches=metas.filter(m=>!m.error&&!m.incomplete&&profileMatchesTitle(m.match,title));
+        if(matches.length===1)await apply(matches[0].id,'local');
+      }
+      if(!profile)await apply(selection.fallbackId,'fallback');
+      if(!profile&&!message)message=title?'No matching profile. Choose a custom profile or fallback.':'Waiting for MSFS aircraft.';
+    }else{
+      const id=selectProfileId(metas,settings,this.title);
+      if(demo&&settings.last_profile_id?.startsWith('Demo:'))await apply(settings.last_profile_id,'demo');
+      if(demo&&settings.last_profile_id?.startsWith('WSG:'))await apply(settings.last_profile_id,'wsg');
+      if(!profile&&id)await apply(id,'local');
+      if(!profile&&demo)await apply('Demo:as33-18m','demo');
+    }
+    if(g!==this.generation)return;
+    // Async assignments above can have changed profile; never reuse a different aircraft's state.
+    const next=profile as Profile|null;
+    const prior=this.state.profile;
+    let result=next;
+    if(result&&!result.wsg&&prior?.id===result.id&&validateProfile(prior,options).ok&&!validateProfile(result,options).ok)result=prior;
+    const ballast=result?initialBallast(result,this.ballastByProfile[result.id]).f:0;
+    const oldLvar=prior?.current_flap.lvar_name;
+    this.state={...this.state,ready:true,profile:result,ballast,profileSource,profileMessage:result?'':message};
+    if(oldLvar!==result?.current_flap.lvar_name)this.setLvar(result?.current_flap.lvar_name??null);
     this.publishSession();
-    if (profile && this.preferences.last_profile_id !== profile.id) {
-      // Preserve display changes received while the profile was loading.
-      this.preferences = { ...this.preferences, last_profile_id: profile.id };
-      this.schedulePersist();
+    if(result&&!strict&&!result.wsg&&this.preferences.last_profile_id!==result.id&&!result.demoExample){
+      this.preferences={...this.preferences,last_profile_id:result.id};this.schedulePersist();
     }
   }
-
   resetSample(): void { this.state = { ...this.state, sample: null, receivedAt: 0 }; }
 
   sample(sample: SimSample, receivedAt: number): void {
-    this.state = { ...this.state, sample, receivedAt };
-    if (sample.connected && sample.aircraftTitle && sample.aircraftTitle !== this.title) {
-      this.title = sample.aircraftTitle;
-      this.state = { ...this.state, profile: null, ready: false, ballast: 0 };
-      this.setLvar(null);
-      this.publishSession();
-      void this.refresh().catch(() => { /* remain unavailable rather than showing an old profile */ });
+    this.state={...this.state,sample,receivedAt};
+    if(this.sourceKind==='replay'&&(sample.aircraftContainer!==undefined||sample.wingSpanM!==undefined))this.strictReplay=true;
+    const strict=this.strictSelection();
+    const title=sample.connected?sample.aircraftTitle:null;
+    const key=strict?JSON.stringify([title,sample.connected?sample.aircraftContainer:null,sample.connected&&sample.wingSpanM?Math.round(sample.wingSpanM*100)/100:null,sample.connected?sample.flapCount:null]):title??'';
+    if((strict&&key!==this.identityKey)||(!strict&&title&&title!==this.title)){
+      this.identityKey=key;this.title=title;
+      this.state={...this.state,profile:null,ready:false,ballast:0,profileSource:'none',profileMessage:title?'Detecting aircraft profile.':'Waiting for MSFS aircraft.'};
+      this.setLvar(null);this.publishSession();
+      void this.refresh().catch(()=>{});
     }
   }
 }

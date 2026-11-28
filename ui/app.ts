@@ -1,3 +1,4 @@
+import type { WsgCatalog } from '../core/wsg-catalog';
 import type { DataSource, Host, HostInfo, ProfileStore, SimSample } from '../core/sim';
 import type { ActiveSession } from '../core/cockpit';
 import type { Profile, ProfileMeta, Settings, ValidationResult } from '../core/types';
@@ -74,6 +75,15 @@ export class App {
   private sessionRevision = -1;
   private sessionReady = false;
   private pendingImport: ImportDraft | null = null;
+  private publishedCatalog:WsgCatalog|null=null;
+  private profileControls?:HTMLElement;
+  private profileSource?:ActiveSession['profileSource'];
+  private profileMessage='';
+  private profileControlsSignature='';
+  onDemoProfileChanged?: (id:string,count:number,virtual:boolean)=>void;
+  get wsgCatalog():WsgCatalog|null{return this.publishedCatalog;}
+  async openWsgDraft(key:string):Promise<Profile|null>{return await window.flapHappyBridge?.invoke('panel:editWsgProfile',key) as Profile|null;}
+  async resetWsgDraft(key:string):Promise<Profile|null>{return await window.flapHappyBridge?.invoke('panel:resetWsgProfile',key) as Profile|null;}
 
   constructor(private deps: AppDeps) {}
 
@@ -123,6 +133,8 @@ export class App {
     const mainBridge = this.deps.info.mainWindow ? window.flapHappyBridge : undefined;
     if (mainBridge) {
       mainBridge.on('panel:session', value => this.receiveSession(value as ActiveSession));
+      mainBridge.on('catalog:publishedWsg', value=>{this.publishedCatalog=value as WsgCatalog;this.paintProfileControls();this.settingsView?.catalogUpdated();});
+      void mainBridge.invoke('catalog:getPublishedWsg').then(value=>{if(value){this.publishedCatalog=value as WsgCatalog;this.paintProfileControls();this.settingsView?.catalogUpdated();}}).catch(()=>{});
       this.receiveSession(await mainBridge.invoke('panel:getSession') as ActiveSession);
     } else {
       const id = selectProfileId(this.metas, this.settings, null);
@@ -177,7 +189,7 @@ export class App {
       this.pinBtn = iconBtn('PIN', 'Keep window on top', () => this.toggleAlwaysOnTop(), 'fh-pin');
       buttons.push(this.pinBtn);
     }
-    this.saveBtn = h('button', { class: 'fh-btn fh-save', type: 'button', title: 'Save profile', disabled: true, onclick: () => void this.saveProfile() }, 'Save') as HTMLButtonElement;
+    this.saveBtn = h('button', { class: 'fh-btn fh-save', type: 'button', title: 'Save profile', disabled: true, onclick: () => void this.saveProfile().catch(e=>window.alert(String(e))) }, 'Save') as HTMLButtonElement;
     buttons.push(this.saveBtn);
     if (!this.deps.info.mainWindow) buttons.push(iconBtn('\u2699', 'Settings', () => this.openSettings(), 'fh-cog'));
     if (this.deps.compact && caps.compact) buttons.push(iconBtn('\u00d7', 'Close', () => this.deps.host.quit(), 'fh-close'));
@@ -188,15 +200,18 @@ export class App {
       this.launchCheck = h('input', { class: 'fh-external-launch', type: 'checkbox', checked: this.settings.ui.external_panel_on_launch,
         onchange: (e: Event) => { this.settings.ui.external_panel_on_launch = (e.target as HTMLInputElement).checked; this.persistSoon(); } }) as HTMLInputElement;
       this.settingsBtn = h('button', { class: 'fh-btn fh-main-settings', type: 'button', 'aria-expanded': 'false', onclick: () => this.settingsOpen ? this.closeSettings() : this.openSettings() }, 'Settings and profiles') as HTMLButtonElement;
+      this.profileControls=h('div',{class:'fh-profile-controls'});
       const controls = h('div', { class: 'fh-main-controls' },
         h('h1', null, 'Flap Happy'),
         h('p', { class: 'fh-main-copy' }, 'The in-sim panel is available while Flap Happy runs. Open the external panel only when you want a desktop flight display.'),
         h('div', { class: 'fh-main-actions' }, this.externalBtn,
           this.settingsBtn),
         h('label', { class: 'fh-check fh-main-launch' }, this.launchCheck, ' Open the external panel on launch'),
+        this.profileControls,
         h('p', { class: 'fh-hint' }, this.deps.info.panelAvailable ? 'Install the in-sim panel from Settings > Window and app.' : 'Panel feed unavailable. Check that another instance is not using the cockpit port.'));
       this.displayView = h('div', { class: 'fh-display fh-main-display' }, controls, header);
       this.paintExternal();
+      this.paintProfileControls();
     } else {
       this.displayView = h('div', { class: 'fh-display' }, header, this.strip!.el);
     }
@@ -210,6 +225,38 @@ export class App {
     }
   }
 
+  private paintProfileControls():void{
+    const root=this.profileControls;if(!root)return;
+    const bridge=window.flapHappyBridge;if(!bridge)return;
+    const state=this.settings.profile_selection;
+    const signature=JSON.stringify([state,this.metas,this.publishedCatalog?.revision,this.settings.ui.demo_mode,this.deps.info.source]);
+    if(signature===this.profileControlsSignature)return;
+    this.profileControlsSignature=signature;clear(root);
+    const demo=this.deps.info.source==='simulated'||this.settings.ui.demo_mode;
+    const submit=async(mode:'auto'|'manual',manualId:string|null,fallbackId:string|null)=>{
+      try{const session=await bridge.invoke('panel:chooseProfileSelection',mode,manualId,fallbackId) as ActiveSession;this.receiveSession(session);}catch(e){console.error(e);}
+    };
+    const mode=h('select',{class:'fh-in fh-profile-mode','aria-label':'Profile mode'},
+      h('option',{value:'auto'},'Auto-detect'),h('option',{value:'manual'},'Manual')) as HTMLSelectElement;
+    mode.value=state.mode;mode.onchange=()=>void submit(mode.value as 'auto'|'manual',state.manualId,state.fallbackId);
+    root.appendChild(h('label',{class:'fh-profile-choice'},'Profile mode ',mode));
+    const manual=state.mode==='manual';
+    const selected=manual?state.manualId:state.fallbackId;
+    const choices=h('select',{class:'fh-in fh-profile-choice-select','aria-label':manual?'Active profile':'Fallback profile'},
+      h('option',{value:''},manual?'Choose a profile':'None')) as HTMLSelectElement;
+    const group=(label:string,options:Array<{id:string;label:string}>)=>{
+      if(options.length)choices.appendChild(h('optgroup',{label},...options.map(o=>h('option',{value:o.id},o.label))));
+    };
+    group('WSG.org defaults',(this.publishedCatalog?.profiles??[]).map(p=>({id:'WSG:'+p.variantKey,label:p.variantKey})));
+    if(demo&&manual)group('Demo examples (offline)',PRESETS.map(p=>({id:'Demo:'+p.id,label:p.label})));
+    group('Custom profiles',this.metas.filter(m=>!m.error).map(m=>({id:m.id,label:profileLabel(m.id)})));
+    if(selected&&!Array.from(choices.options).some(o=>o.value===selected))choices.appendChild(h('option',{value:selected},selected+' (unavailable)'));
+    choices.value=selected??'';
+    choices.onchange=()=>void submit(state.mode,manual?choices.value||null:state.manualId,manual?state.fallbackId:choices.value||null);
+    root.appendChild(h('label',{class:'fh-profile-choice'},manual?'Active profile ':'Fallback profile ',choices));
+    if(demo)root.appendChild(h('p',{class:'fh-hint'},'Demo is simulated. Offline examples and custom profiles do not require WSG.org.'));
+    if(!this.publishedCatalog)root.appendChild(h('p',{class:'fh-hint'},'WSG.org defaults loading or unavailable; local profiles remain available.'));
+  }
   private installDrop(): void {
     const stop = (e: Event) => {
       e.preventDefault();
@@ -269,18 +316,23 @@ export class App {
 
   setDemoMode(on: boolean): void {
     this.settings.ui.demo_mode = on;
+    this.paintProfileControls();
     this.usingSim = on || this.deps.info.source === 'simulated' || !this.deps.realSource;
     this.startSource();
     this.persistSoon();
     this.renderAll();
   }
 
-  /** Keep the simulated L var consistent with the active profile. The flap count stays at the sim's own setting. */
+  /** Keep the simulated L var and profile-aware Demo controls in sync; real telemetry is untouched. */
   syncSimToProfile(): void {
     const p = this.profile;
     const sim = this.deps.sim;
     if (!p) return;
     sim.setLvarName(p.current_flap.lvar_name);
+    if(this.deps.info.mainWindow&&(this.usingSim||this.settings.ui.demo_mode||this.deps.info.source==='simulated')){
+      if(this.onDemoProfileChanged)this.onDemoProfileChanged(p.id,p.flaps.length,!!(p.wsg||p.demoExample));
+      else if(p.wsg||p.demoExample){sim.controls.flapCount=p.flaps.length;sim.controls.flapIndex=Math.max(0,Math.min(sim.controls.flapIndex,p.flaps.length-1));sim.tick(0);}
+    }
   }
 
   private onSample(s: SimSample): void {
@@ -332,6 +384,9 @@ export class App {
     if (!session || session.revision < this.sessionRevision) return;
     this.sessionRevision = session.revision;
     this.sessionReady = session.ready;
+    if(session.selection)this.settings.profile_selection={...session.selection};
+    this.profileSource=session.profileSource;this.profileMessage=session.profileMessage??'';
+    this.paintProfileControls();
     const changed = this.profile?.id !== session.profile?.id;
     this.profile = session.profile;
     this.validation = this.profile ? validateProfile(this.profile, { liveHandleCount: this.liveCount() }) : null;
@@ -353,6 +408,7 @@ export class App {
 
   async refreshMetas(): Promise<void> {
     this.metas = await this.deps.store.list();
+    this.paintProfileControls();
   }
 
   /** Make a stored profile the active one. `manual` remembers the choice for the current aircraft title. */
@@ -402,6 +458,13 @@ export class App {
     const draft = p ?? this.unsaved;
     if (!draft || !canSaveWeightMode(draft, weightMode)) return false;
     const d = profileForWeightMode(draft, weightMode);
+    if(d.demoExample)throw Error('Demo examples are read-only.');
+    if(d.wsg&&window.flapHappyBridge){
+      const differs=d.weight_kg.light!==d.wsg.originalWeights[0]||d.weight_kg.heavy!==d.wsg.originalWeights[1];
+      if(differs&&!window.confirm('Confirm all transition speeds and any landing stall IAS are applicable at these flying weights. Cancel to correct them.'))throw Error('Profile not saved.');
+      this.receiveSession(await window.flapHappyBridge.invoke('panel:saveWsgProfile',d,differs) as ActiveSession);
+      this.setUnsaved(null);return this.profile?.id===d.id;
+    }
     await this.deps.store.save(d);
     await this.refreshMetas();
     if (this.deps.info.mainWindow && window.flapHappyBridge) {
@@ -666,10 +729,12 @@ export class App {
     this.lastModel = model;
     this.slider?.render(this.profile, model.weight, this.ballast, this.settings.weight_unit);
     this.strip?.render(model, { profile: this.profile, zoom: this.settings.ui.zoom, showBallast: this.settings.ui.show_ballast, showAgl: this.settings.ui.show_agl, simpleFlap: this.settings.ui.simple_flap, showTransitions: this.settings.ui.show_transitions, showWind: this.settings.ui.show_wind, barShading: this.settings.ui.bar_shading });
-    setText(this.titleEl, this.profile ? profileLabel(this.profile.id) : 'Flap Happy');
+    setText(this.titleEl, this.profile?.demoExample?'Demo example · '+this.profile.id.slice(5):this.profile?.wsg?'WSG.org · '+this.profile.wsg.variantKey:this.profile?profileLabel(this.profile.id):this.deps.info.mainWindow?'No active profile':'Flap Happy');
     const bits: string[] = [];
     if (model.statusText) bits.push(model.statusText);
-    else if (this.deps.info.mainWindow && model.link === 'live') bits.push('Connected');
+    if(this.profileMessage&&this.deps.info.mainWindow)bits.push(this.profileMessage);
+    if(this.profileSource==='fallback')bits.push('Explicit fallback profile');
+    else if (this.deps.info.mainWindow && model.link === 'live'&&!model.statusText) bits.push('Connected');
     if (this.usingSim) bits.push('DEMO');
     if (model.mode === 'noflaps') bits.push('no flaps');
     setText(this.statusEl, bits.join('  |  '));

@@ -27,7 +27,7 @@ export function effectiveBoundaries(p: Profile, f: number): number[] | null {
   if (p.transitions.length !== Math.max(n - 1, 0)) return null;
   const specs: Speed[] = [];
   for (let k = 0; k < n - 1; k++) if (!p.transitions[k].exclude_from_display) specs.push(p.transitions[k]);
-  specs.push({ no_ballast_kt: p.vne, max_ballast_kt: null });
+  if(!p.wsg) specs.push({ no_ballast_kt: p.vne, max_ballast_kt: null });
   const out: number[] = [];
   for (const s of specs) {
     const v = effectiveSpeed(s, f);
@@ -37,7 +37,13 @@ export function effectiveBoundaries(p: Profile, f: number): number[] | null {
   const stall = effectiveSpeed(p.vs_min, f);
   if (stall === null && p.vs_min.max_ballast_kt !== null) return null;
   if (stall !== null && !isFinite(stall)) return null;
-  out.unshift(stall ?? visualLowerBound(out.slice(0, -1)));
+  if(p.wsg){
+    const lo=stall??visualLowerBound(out), last=out[out.length-1]??lo;
+    const upper=p.vne??p.wsg.visualMaxKt;
+    if(p.vne!==null&&p.vne<=Math.max(last,lo))return null;
+    out.push(upper!==null&&upper>Math.max(last,lo)?upper:last+Math.max(10,(last-lo)*0.2));
+    out.unshift(lo);
+  }else out.unshift(stall ?? visualLowerBound(out.slice(0, -1)));
   for (let i = 1; i < out.length; i++) if (out[i] <= out[i - 1]) return null;
   return out;
 }

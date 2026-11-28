@@ -149,14 +149,15 @@ export function buildDisplayModel(inp: ModelInput): DisplayModel {
 
   const n = profile.flaps.length;
   const fraction = interpolationFraction(profile, weight, inp.manualBallast);
-  const boundaries = validation.ok && fraction !== null ? effectiveBoundaries(profile, fraction) : null;
-  base.mode = n === 0 ? 'noflaps' : validation.ok ? 'ok' : 'incomplete';
-  if (base.mode === 'incomplete') base.incompleteMessage = 'profile incomplete: open settings';
+  const wsgMappingReady=!profile.wsg||!live||sample?.flapCount===n;
+  const boundaries = validation.ok && wsgMappingReady && fraction !== null ? effectiveBoundaries(profile, fraction) : null;
+  base.mode = n === 0 ? 'noflaps' : validation.ok&&wsgMappingReady ? 'ok' : 'incomplete';
+  if (base.mode === 'incomplete') base.incompleteMessage = !wsgMappingReady?'Flap count mismatch: expected '+n+', received '+(sample?.flapCount??'unavailable'):validation.errors.find(e=>e.code==='wsg-live-count')?.message ?? 'profile incomplete: open settings';
   else if (weight.anchorsValid && weight.kg === null) base.incompleteMessage = 'Flying weight unavailable';
 
   // Exclusion merges neighboring cells but never changes the native handle.
   const groups=flapGroups(profile);
-  if (n > 0 && validation.structureOk) {
+  if (n > 0 && validation.structureOk && wsgMappingReady) {
     const current = live || link === 'paused' || link === 'nodata' ? flap.rowIndex : null;
     const group=current===null?-1:groups.members.findIndex(m=>m.includes(current));
     base.currentRow=group<0?null:group;
@@ -173,7 +174,7 @@ export function buildDisplayModel(inp: ModelInput): DisplayModel {
     else if (flap.via === 'manual') base.badge = { kind: 'manual', text: 'manual' };
   }
 
-  const mappedRow = live && validation.structureOk && flap.status === 'row' &&
+  const mappedRow = live && validation.structureOk && wsgMappingReady && flap.status === 'row' &&
     flap.rowIndex !== null && flap.rowIndex >= 0 && flap.rowIndex < n ? flap.rowIndex : null;
   if (mappedRow !== null) base.simple.current = profile.flaps[mappedRow].label;
   else if (live && flap.status === 'unlisted') base.simple.current = flap.label;
@@ -189,7 +190,7 @@ export function buildDisplayModel(inp: ModelInput): DisplayModel {
     if (mappedRow !== null && sample && sample.onGround !== true &&
         recommendationIas !== null && isFinite(recommendationIas) && recommendationIas >= 0) {
       // A visual IAS lower bound is not a recommendation cutoff.
-        const row = recommendationIas < boundaries[0] ? 0 : bucketIndex(recommendationIas, boundaries);
+        const row = recommendationIas < boundaries[0] ? 0 : profile.wsg && profile.vne===null && recommendationIas>=boundaries[boundaries.length-1] ? boundaries.length-2 : bucketIndex(recommendationIas, boundaries);
       if (base.currentRow !== null && row >= 0 && row < base.cells.length && row !== base.currentRow) {
         base.simple.suggestion = { label: base.cells[row].label, direction: row < base.currentRow ? 'slower' : 'faster' };
       }
@@ -202,7 +203,7 @@ export function buildDisplayModel(inp: ModelInput): DisplayModel {
       } else {
         const m = mapMarker(ias, boundaries, base.edges);
         base.marker = { pos: m.pos, region: m.region, greyed: false };
-        base.alert = m.region === 'below' && profile.vs_min.no_ballast_kt!==null ? 'LOW' : m.region === 'above' ? 'FAST' : null;
+        base.alert = m.region === 'below' && profile.vs_min.no_ballast_kt!==null ? 'LOW' : m.region === 'above' && (!profile.wsg || profile.vne!==null) ? 'FAST' : null;
       }
     }
   }

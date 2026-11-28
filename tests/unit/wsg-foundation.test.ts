@@ -1,0 +1,171 @@
+import { FileProfileStore } from '../../adapters/electron/file-store';
+import { readFile } from 'node:fs/promises';
+import { PRESETS } from '../../profiles';
+import { PanelRuntime } from '../../app-electron/panel-runtime';
+import { MemoryProfileStore } from '../../adapters/simulated/memory-store';
+import { makeProfile,sample } from './helpers';
+import { validateProfile } from '../../core/validate';
+import { effectiveBoundaries } from '../../core/scale';
+import { buildDisplayModel } from '../../core/display-model';
+import { CurrentFlapResolver } from '../../core/flapmap';
+import { wsgFlightProfile,draftWsgOverrides } from '../../core/wsg-flight';
+import { describe, expect, it, vi } from 'vitest';
+import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { CachedWsgSource, WSG_PUBLIC_CATALOG } from '../../adapters/electron/wsg-catalog-source';
+import { nativeMappingCompatible, parseWsgCatalog } from '../../core/wsg-catalog';
+import { aircraftContainer, resolveWsgAlias, verifyWsgReference } from '../../core/wsg-reference';
+import { mappingIdentity, resolveWsgOverrides, transitionIdentity } from '../../core/wsg-overrides';
+
+const fixture = (revision=27) => ({schema:'wsg.flaphappy.catalog/2',revision,profiles:[{
+  schema:'wsg.flaphappy.profile/1',variantKey:'AS33-18-TEST',handleCount:4,lightWeightKg:400,heavyWeightKg:600,
+  lightStallIasKph:70,heavyStallIasKph:80,
+  bands:[{label:'L',handleIndex:3,lightStartKt:0,heavyStartKt:0},
+    {label:'6',handleIndex:2,lightStartKt:30,heavyStartKt:40,excludeFromDisplay:true},
+    {label:'5',handleIndex:1,lightStartKt:50,heavyStartKt:60,excludeFromDisplay:true},
+    {label:'N',handleIndex:0,lightStartKt:70,heavyStartKt:80}]
+}]});
+const json=(data:unknown)=>new Response(JSON.stringify(data),{headers:{'content-type':'application/json'}});
+
+describe('published profile catalog foundation',()=>{
+  it('retains physical order and rejects silent reinterpretation by native implicit indexes',()=>{
+    const full=parseWsgCatalog(fixture()).profiles[0];
+    expect(full.bands.map(b=>[b.label,b.handleIndex,b.excludeFromDisplay])).toEqual([['L',3,false],['6',2,true],['5',1,true],['N',0,false]]);
+    expect(nativeMappingCompatible(full)).toBe(true);
+    const changed=fixture();changed.profiles[0].bands[1].handleIndex=1;changed.profiles[0].bands[2].handleIndex=2;
+    const incompatible=parseWsgCatalog(changed).profiles[0];
+    expect(nativeMappingCompatible(incompatible)).toBe(false);
+    expect(resolveWsgOverrides(incompatible,{[full.variantKey]:{mapping:mappingIdentity(full)}})).toEqual({state:'mapping-changed'});
+  });
+  it('keeps landing stall independent of visibility, never transfers a pair after changing weights',()=>{
+    const full=parseWsgCatalog(fixture()).profiles[0];
+    const t=transitionIdentity(full.bands[1],full.bands[2]);
+    const hidden=resolveWsgOverrides(full,{[full.variantKey]:{mapping:mappingIdentity(full),transitions:{[t]:{excludeFromDisplay:false}}}});
+    expect(hidden.state).toBe('ok');
+    if(hidden.state==='ok')expect(hidden.profile.lightStallIasKph).toBe(70);
+    expect(resolveWsgOverrides(full,{[full.variantKey]:{mapping:mappingIdentity(full),lightWeightKg:450}}).state).toBe('invalid');
+  });
+  it('matches only exact published aliases, checks handle/label crosswalk and keeps TAS separate',()=>{
+    const full=parseWsgCatalog(fixture()).profiles[0];
+    const rules={ok:true,gliders:[{GliderKey:full.variantKey}],rules:[{RuleType:'EXACT',Pattern:'publisher_model_18m',GliderKey:full.variantKey}]};
+    expect(aircraftContainer('C:/sim/SimObjects/Airplanes/publisher_model/aircraft.cfg')).toBe('publisher_model');
+    expect(resolveWsgAlias('publisher_model',18,rules)?.key).toBe(full.variantKey);
+    expect(resolveWsgAlias('publisher_model',15,rules)).toBeNull();
+    const ref={ok:true,schemaVersion:1,status:'matched',glider:{gliderKey:full.variantKey,hasFlaps:true,flapCount:4,flapLabels:{'1':'N','2':'5','3':'6','4':'L'},vneTasKph:277.8}};
+    expect(verifyWsgReference(full.variantKey,ref,full)?.visualVneTasKph).toBe(277.8);
+    ref.glider.flapLabels['2']='wrong';
+    expect(verifyWsgReference(full.variantKey,ref,full)).toBeNull();
+  });
+  it('publishes validated cache before remote completes, then refreshes and retains it on errors',async()=>{
+    const dir=await mkdtemp(join(tmpdir(),'fh-wsg-foundation-'));
+    try{
+      const first= new CachedWsgSource(dir,async()=>json(fixture(26)));
+      expect(await first.cachedCatalog()).toBeNull();
+      expect((await first.catalog()).revision).toBe(26);
+      let unblock!:(response:Response)=>void;
+      const request=vi.fn(()=>new Promise<Response>(resolve=>{unblock=resolve}));
+      const source=new CachedWsgSource(dir,request as unknown as typeof fetch);
+      const seen:number[]=[];const ready=source.startCatalog(c=>seen.push(c.revision));
+      await vi.waitFor(()=>expect(seen).toEqual([26]));
+      await vi.waitFor(()=>expect(request).toHaveBeenCalledWith(WSG_PUBLIC_CATALOG,expect.objectContaining({method:'GET',credentials:'omit',redirect:'error',headers:{Accept:'application/json'}})));
+      expect((await source.catalog()).revision).toBe(26); // selection need not wait for the refresh
+      unblock(json(fixture(27)));await ready;expect(seen).toEqual([26,27]);
+      const broken=new CachedWsgSource(dir,async()=>json({schema:'wrong'}));
+      expect((await broken.catalog()).revision).toBe(27);
+      const offline=new CachedWsgSource(dir,async()=>{throw Error('offline');});
+      expect((await offline.cachedCatalog())?.revision).toBe(27);
+      const cached=await readdir(dir);expect(cached).toHaveLength(1);
+      await writeFile(join(dir,cached[0]),'invalid');
+      expect(await offline.cachedCatalog()).toBeNull();
+      const none:number[]=[];await offline.startCatalog(c=>none.push(c.revision));expect(none).toEqual([]);
+    }finally{await rm(dir,{recursive:true,force:true});}
+  });
+});
+it('creates a virtual full physical profile; TAS is never a FAST warning and unknown count inhibits cues',()=>{
+  const base=parseWsgCatalog(fixture()).profiles[0];
+  const match={variantKey:base.variantKey,displayName:'Test',profile:base,visualVneTasKph:277.8};
+  const p=wsgFlightProfile(match,{})!;
+  expect(p.vne).toBeNull();expect(p.flaps.map(f=>f.label)).toEqual(['L','6','5','N']);
+  expect(validateProfile(p,{liveHandleCount:4}).ok).toBe(true);
+  expect(effectiveBoundaries(p,0)).toEqual([70/1.852,70,150]);
+  const at=sample({flapCount:4,flapIndex:3,iasKt:200,totalWeightKg:400});
+  const model=(s:typeof at)=>buildDisplayModel({profile:p,validation:validateProfile(p,{liveHandleCount:s.flapCount}),sample:s,link:'live',flap:new CurrentFlapResolver().resolve(p,s,0),manualBallast:0,ias:s.iasKt,aglFt:s.aglFt,groupHiddenFlapLabels:true});
+  expect(model(at).alert).toBeNull();expect(model(at).simple.suggestion).toEqual({label:'N',direction:'faster'});
+  expect(model({...at,flapCount:null}).simple.suggestion).toBeNull();
+  expect(model({...at,flapCount:3}).barVisible).toBe(false);
+});
+it('saves field-level overrides, explicit manual ballast, and rejects stale weight or mapping context',()=>{
+  const base=parseWsgCatalog(fixture()).profiles[0];
+  const match={variantKey:base.variantKey,displayName:'Test',profile:base,visualVneTasKph:277.8};
+  const p=wsgFlightProfile(match,{})!;
+  p.transitions[2].no_ballast_kt=72;p.wsg!.ballastMode='manual';
+  const next=draftWsgOverrides(match,p,{},false);
+  expect(next[base.variantKey].transitions).toEqual({[transitionIdentity(base.bands[2],base.bands[3])]:{lightStartKt:72}});
+  expect(wsgFlightProfile(match,next)?.wsg?.ballastMode).toBe('manual');
+  const publishedLater={...base,bands:base.bands.map((b,i)=>i===3?{...b,heavyStartKt:85}:b)};
+  expect(wsgFlightProfile({...match,profile:publishedLater},next)?.transitions[2].max_ballast_kt).toBe(85);
+  expect(()=>draftWsgOverrides({...match,profile:publishedLater},p,next,false)).toThrow('changed');
+  p.weight_kg.light=420;
+  expect(()=>draftWsgOverrides(match,p,next,false)).toThrow('Confirm');
+  p.vs_min={no_ballast_kt:null,max_ballast_kt:null};
+  expect(wsgFlightProfile(match,draftWsgOverrides(match,p,next,true))?.vs_min.no_ballast_kt).toBeNull();
+});
+it('uses the authoritative main session for exact auto match, aircraft switches, assigned/fallback and local overrides',async()=>{
+  const base=parseWsgCatalog(fixture()).profiles[0];
+  const match={variantKey:base.variantKey,displayName:'Test',profile:base,visualVneTasKph:277.8};
+  const custom=makeProfile(4,{id:'my-custom'});
+  custom.weight_kg={light:null,heavy:null};
+  const store=new MemoryProfileStore([custom]);
+  const provider={aircraft:vi.fn(async(container:string|null,span:number|null)=>container==='publisher_model'&&span===18?match:null),variant:vi.fn(async(key:string)=>key===base.variantKey?match:null)};
+  const runtime=new PanelRuntime(store,()=>{},()=>{},provider,'simconnect');
+  await runtime.initialize();expect(runtime.getState().profile).toBeNull();
+  expect((await store.list()).map(m=>m.id)).toEqual([custom.id]);
+  runtime.sample(sample({aircraftTitle:'AS33',aircraftContainer:'publisher_model',wingSpanM:18,flapCount:4}),1000);
+  await vi.waitFor(()=>expect(runtime.getState().profile?.id).toBe('WSG:'+base.variantKey));
+  const draft=await runtime.editWsgProfile(base.variantKey);draft!.transitions[2].no_ballast_kt=72;
+  await runtime.saveWsgProfile(draft!,false);expect(runtime.getState().profile?.transitions[2].no_ballast_kt).toBe(72);
+  await runtime.resetWsgProfile(base.variantKey);expect(runtime.getState().profile?.transitions[2].no_ballast_kt).toBe(70);
+  runtime.sample(sample({aircraftTitle:'AS33',aircraftContainer:'publisher_model',wingSpanM:15,flapCount:4}),1100);
+  await vi.waitFor(()=>expect(runtime.getState()).toMatchObject({ready:true,profile:null}));
+  await runtime.selectProfile(custom.id,true);expect(runtime.getState().profile?.id).toBe(custom.id);
+  runtime.sample(sample({aircraftTitle:'Different',aircraftContainer:'unknown_vendor',wingSpanM:17,flapCount:4}),1200);
+  await vi.waitFor(()=>expect(runtime.getState()).toMatchObject({ready:true,profile:null}));
+  await runtime.chooseProfileSelection('auto',null,custom.id);expect(runtime.getState()).toMatchObject({profileSource:'fallback',profile:{id:custom.id}});
+  await runtime.chooseProfileSelection('manual',custom.id,null);expect(runtime.getState().profile?.id).toBe(custom.id);
+  expect(await runtime.setBallast(0.35,custom.id)).toBe(true);
+  await runtime.flush();expect((await store.getSettings()).ballast_by_profile[custom.id]).toBe(0.35);
+});
+it('keeps exact long WSG labels without loosening native custom label validation',()=>{
+ const data=fixture();data.profiles[0].bands[1].label='Partial';
+ const base=parseWsgCatalog(data).profiles[0];
+ const p=wsgFlightProfile({variantKey:base.variantKey,displayName:'Test',profile:base,visualVneTasKph:277.8},{})!;
+ expect(validateProfile(p).ok).toBe(true);expect(p.flaps[1].label).toBe('Partial');
+ const local=makeProfile(4);local.flaps[1].label='Partial';
+ expect(validateProfile(local).ok).toBe(false);
+});
+it('preserves the legacy saved files and assignments and never reseeds a missing starter, including offline Demo',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'fh-wsg-upgrade-'));
+ try{
+   const old=new FileProfileStore(root);
+   const untouched={...PRESETS[1].profile,source:'user' as const};
+   const modified={...PRESETS[0].profile,source:'user' as const,notes:'personal edits'};
+   await old.save(untouched);await old.save(modified);
+   const settings=await old.getSettings();settings.active_by_title['My aircraft']=modified.id;settings.last_profile_id=modified.id;await old.setSettings(settings);
+   const before=await Promise.all([untouched.id,modified.id].map(id=>readFile(join(old.profilesDir,id+'.json'),'utf8')));
+   const offline={aircraft:async()=>{throw Error('offline')},variant:async()=>{throw Error('offline')}};
+   const store=new FileProfileStore(root),runtime=new PanelRuntime(store,()=>{},()=>{},offline,'simconnect');
+   await runtime.initialize();expect(runtime.getState().profile).toBeNull();
+   runtime.sample(sample({aircraftTitle:'My aircraft',aircraftContainer:'vendor_model',wingSpanM:18,flapCount:8}),1000);
+   await vi.waitFor(()=>expect(runtime.getState().profile?.id).toBe(modified.id));
+   await runtime.setSourceKind('simulated');
+   await runtime.chooseProfileSelection('manual','Demo:js3',null);
+   expect(runtime.getState().profile?.demoExample).toBe(true);
+   await runtime.flush();
+   expect((await store.list()).map(m=>m.id).sort()).toEqual([untouched.id,modified.id].sort());
+   expect(await Promise.all([untouched.id,modified.id].map(id=>readFile(join(old.profilesDir,id+'.json'),'utf8')))).toEqual(before);
+   expect((await store.getSettings()).active_by_title['My aircraft']).toBe(modified.id);
+   const restarted=new PanelRuntime(new FileProfileStore(root),()=>{},()=>{},offline,'simulated');await restarted.initialize();
+   expect(restarted.getState().profile?.id).toBe('Demo:js3');
+ }finally{await rm(root,{recursive:true,force:true});}
+});

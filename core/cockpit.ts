@@ -7,6 +7,9 @@ export interface ActiveSession {
   ready: boolean;
   profile: Profile | null;
   ballast: number;
+  selection?: import('./types').Settings['profile_selection'];
+  profileSource?: 'wsg' | 'local' | 'demo' | 'fallback' | 'none';
+  profileMessage?: string;
 }
 
 /** Live display state published by the main process for the shared in-sim and external display. */
@@ -16,6 +19,8 @@ export interface CockpitState {
   sample: SimSample | null;
   /** When the session last received `sample`, in ms. */
   receivedAt: number;
+  profileSource?: ActiveSession['profileSource'];
+  profileMessage?: string;
   /** Manual ballast fraction (ignored for profiles with valid loaded-weight anchors). */
   ballast: number;
   units: 'kt' | 'kmh';

@@ -20,7 +20,9 @@ export function mountDevPanel(container: HTMLElement, app: App, storage?: DevPan
   const sim = app.sim;
   const c = sim.controls;
   restoreControls(c, storage);
-  const save = () => saveControls(c, storage);
+  const saved=storage?.load() as {profileId?:unknown}|null;
+  let profileId=typeof saved?.profileId==='string'?saved.profileId:null;
+  const save = () => saveControls(c, storage,profileId);
   const readouts: Record<string, HTMLElement> = {};
   const row = (...kids: Array<HTMLElement | null>) => h('div', { class: 'fh-devrow' }, ...kids);
   const lab = (t: string) => h('label', { class: 'fh-devlab' }, t);
@@ -74,6 +76,13 @@ export function mountDevPanel(container: HTMLElement, app: App, storage?: DevPan
   }
   const count = h('input', { type: 'number', min: '0', max: '16', value: String(c.flapCount), class: 'fh-in fh-dev-count', 'aria-label': 'Simulated flap count', oninput: (e: Event) => { c.flapCount = Math.max(0, Math.round(Number((e.target as HTMLInputElement).value) || 0)); clampFlapIndex(c); showFlap(); save(); sim.tick(0); } }) as HTMLInputElement;
   showFlap();
+  app.onDemoProfileChanged=(id,n,virtual)=>{
+    if(id===profileId)return;
+    const shouldPrime=profileId!==null||virtual;
+    profileId=id;
+    if(shouldPrime){c.flapCount=n;clampFlapIndex(c);count.value=String(c.flapCount);showFlap();}
+    save();sim.tick(0);
+  };
 
   const toggle = (label: string, key: 'connected' | 'inFlight' | 'onGround', cls: string) =>
     h('label', { class: 'fh-check' }, h('input', { type: 'checkbox', class: cls, checked: c[key], onchange: (e: Event) => { c[key] = (e.target as HTMLInputElement).checked; save(); sim.tick(0); } }), ' ' + label);
@@ -129,6 +138,7 @@ export function mountDevPanel(container: HTMLElement, app: App, storage?: DevPan
   const reset = () => {
     stop();
     Object.assign(c, defaultControls());
+    if(app.profile?.wsg||app.profile?.demoExample){c.flapCount=app.profile.flaps.length;clampFlapIndex(c);}
     save();
     container.removeChild(panel);
     mountDevPanel(container, app, storage);
@@ -152,7 +162,7 @@ export function mountDevPanel(container: HTMLElement, app: App, storage?: DevPan
   sim.tick(0);
 }
 
-type SavedControls = Pick<SimControls, 'iasKt' | 'totalWeightKg' | 'aglFt' | 'windKt' | 'flapIndex' | 'flapCount' | 'title' | 'connected' | 'inFlight' | 'onGround'>;
+type SavedControls = Pick<SimControls, 'iasKt' | 'totalWeightKg' | 'aglFt' | 'windKt' | 'flapIndex' | 'flapCount' | 'title' | 'connected' | 'inFlight' | 'onGround'> & {profileId?:string|null};
 
 /** Where the panel keeps its control values between sessions. `load` may return anything; it is validated here. */
 export interface DevPanelStorage {
@@ -160,9 +170,9 @@ export interface DevPanelStorage {
   save(data: SavedControls): void;
 }
 
-function saveControls(c: SimControls, storage: DevPanelStorage | undefined): void {
+function saveControls(c: SimControls, storage: DevPanelStorage | undefined,profileId:string|null): void {
   if (!storage) return;
-  storage.save({ iasKt: c.iasKt, totalWeightKg: c.totalWeightKg, aglFt: c.aglFt, windKt: c.windKt, flapIndex: c.flapIndex, flapCount: c.flapCount, title: c.title, connected: c.connected, inFlight: c.inFlight, onGround: c.onGround });
+  storage.save({ profileId, iasKt: c.iasKt, totalWeightKg: c.totalWeightKg, aglFt: c.aglFt, windKt: c.windKt, flapIndex: c.flapIndex, flapCount: c.flapCount, title: c.title, connected: c.connected, inFlight: c.inFlight, onGround: c.onGround });
 }
 
 function restoreControls(c: SimControls, storage: DevPanelStorage | undefined): void {

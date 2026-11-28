@@ -1,0 +1,15 @@
+# WSG catalog integration foundation (local preparation)
+
+The provider is anonymous, read-only, and independent of local profile storage. Its fixed public JSON endpoints provide versioned default flap tables and the existing exact aircraft reference/rule data. Catalog values remain in their wire units: transition IAS in knots, loaded weights in kg, stall IAS in km/h, and the separate VNE reference in TAS km/h. No values are synthesized or published.
+
+The catalog decoder preserves full slow-to-fast physical detents and hidden flags. Current native profiles infer handle indexes from row order, so `nativeMappingCompatible` must hold before any future native adapter activates a catalog profile. Incompatible mappings cannot be made compatible by dropping or reordering rows. Exact published aliases are cross-checked against the public flap label/count reference; an ambiguous alias is not a match.
+
+`CachedWsgSource.startCatalog` is used by the main-process on startup: emit a validated local cache first, then fetch the remote catalog asynchronously. An unavailable or invalid response cannot replace a valid cache. The main renderer can read the volatile published snapshot via the read-only catalog IPC channel and subscribe to updates. The main process owns the active profile and exposes it to both panels. Existing local files and assignments are unchanged. Virtual Demo examples are distinct from saved profiles; normal startup does not seed missing starter files.
+
+The local override helper scopes changes to a variant plus exact ordered physical mapping and transition identity. A changed weight anchor requires a complete custom transition curve. Landing stall context is independent of hidden divider selection; the published pair does not carry over to changed reference weights. Reset discards only the local overlay.
+
+Review and acceptance checks:
+- The core workflow runs against the authoritative main-process session; no native preset files are seeded or replaced. Auto waits for a known real aircraft or an explicit fallback. Existing local assignments are retained; exact container-and-span matching is used for new bindings.
+- The native selector and Settings editor use distinct local or WSG identities, with virtual Demo examples kept out of editing. The field-level overlay can reset a selected variant; a mapping change retains the old overlay but prevents its silent reuse.
+- The integration builds on the upstream merged optional visual stall-floor behavior (#11). The workflow branch includes no separate stall-floor implementation or pending parallel display features.
+- Simulator-free tests cover public catalog/cache, exact identity, switched aircraft, native local profiles, overrides and reset. Live MSFS/VR acceptance remains necessary for the simulator-provided identity and physical handle observations.

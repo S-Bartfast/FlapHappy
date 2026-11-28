@@ -443,6 +443,9 @@ describe.skipIf(!canRun)('visible control window and optional external panel', (
 
   it('toggles Settings, keeps one Save, coalesces display drags and flushes on editor and native close',async()=>{
     const ud=fs.mkdtempSync(path.join(os.tmpdir(),'flaphappy-settings-feedback-'));
+    const fixture=makeProfile(3,{id:'settings-feedback-local'});
+    fs.mkdirSync(path.join(ud,'profiles'));fs.writeFileSync(path.join(ud,'profiles',fixture.id+'.json'),exportProfileJson(fixture));
+    fs.writeFileSync(path.join(ud,'settings.json'),JSON.stringify({schema:'flaphappy.settings/1',last_profile_id:fixture.id,active_by_title:{'Simulated glider':fixture.id}}));
     let session=await launch(ud);
     try{
       let {app,page}=session;
@@ -817,4 +820,53 @@ it.skipIf(!canRun)('fits main window controls as the actual Windows client width
    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
    expect(await page.evaluate(()=>{const e=document.querySelector('.fh-main-controls')!;return e.getBoundingClientRect().width>=document.documentElement.clientWidth-25;})).toBe(true);
  }}finally{await app.close();}
+});
+
+it.skipIf(!canRun)('loads a published catalog cache in the main session without replacing the selected Demo profile',async()=>{
+  const ud=fs.mkdtempSync(path.join(os.tmpdir(),'fh-wsg-catalog-startup-'));
+  const fixture=makeProfile(3,{id:'retained-local-demo'});
+  const file=path.join(ud,'profiles',fixture.id+'.json');
+  fs.mkdirSync(path.dirname(file));fs.writeFileSync(file,exportProfileJson(fixture));
+  fs.writeFileSync(path.join(ud,'settings.json'),JSON.stringify({schema:'flaphappy.settings/1',last_profile_id:fixture.id,active_by_title:{'Simulated glider':fixture.id}}));
+  const {createHash}=await import('node:crypto');
+  const cacheDir=path.join(ud,'wsg-catalog');fs.mkdirSync(cacheDir);
+  const cacheFile=path.join(cacheDir,createHash('sha256').update('https://wesimglide.org/api/flap-happy/catalog-v2.json').digest('hex')+'.json');
+  fs.writeFileSync(cacheFile,JSON.stringify({schema:'wsg.flaphappy.catalog/2',revision:1,profiles:[]}));
+  const original=fs.readFileSync(file,'utf8');
+  const {app,page}=await launch(ud);
+  try{
+    await page.waitForFunction(async()=>!!(await window.flapHappyBridge?.invoke('catalog:getPublishedWsg')));
+    const session=await page.evaluate(()=>window.flapHappyBridge!.invoke('panel:getSession')) as {profile:{id:string}};
+    expect(session.profile.id).toBe(fixture.id);
+    const panel=await openExternal(app,page);
+    await page.evaluate(()=>{const sim=(window as any).__flapHappy.sim;Object.assign(sim.controls,{flapCount:3,flapIndex:1,iasKt:65,totalWeightKg:400});sim.tick(0);});
+    await panel.waitForSelector('.fh-cell.current');
+    expect(fs.readFileSync(file,'utf8')).toBe(original);
+    expect(settingsOnDisk(ud).active_by_title['Simulated glider']).toBe(fixture.id);
+    expect(fs.readdirSync(path.join(ud,'profiles')).every(x=>!x.toLowerCase().startsWith('wsg:'))).toBe(true);
+  }finally{await app.close();}
+});
+it.skipIf(!canRun)('keeps virtual Demo examples out of the editor and creates or removes only explicit custom files',async()=>{
+  const ud=fs.mkdtempSync(path.join(os.tmpdir(),'fh-wsg-virtual-demo-'));
+  const {app,page}=await launch(ud);
+  try{
+    await page.getByRole('combobox',{name:'Profile mode'}).selectOption('manual');
+    await page.getByRole('combobox',{name:'Active profile'}).selectOption('Demo:js3');
+    await page.waitForFunction(()=> (window as any).__flapHappy.app.profile?.id==='Demo:js3'&&(window as any).__flapHappy.sim.controls.flapCount===6);
+    expect(fs.readdirSync(path.join(ud,'profiles'))).toEqual([]);
+    if(await page.locator('.fh-main-settings').textContent()!=='Close settings')await page.click('.fh-main-settings');
+    expect(await page.locator('.fh-profile-editor-picker option[value^="Demo:"]').count()).toBe(0);
+    await page.locator('.fh-new-custom').click();
+    const name=page.locator('.fh-custom-name');await name.fill('my-custom-test');await name.blur();
+    await page.locator('.fh-settings .fh-save').click();
+    await waitUntil(()=>fs.existsSync(path.join(ud,'profiles','my-custom-test.json')),'custom profile saved');
+    await page.getByRole('combobox',{name:'Active profile'}).selectOption('my-custom-test');
+    await page.waitForFunction(()=> (window as any).__flapHappy.app.profile?.id==='my-custom-test');
+    await page.getByRole('combobox',{name:'Edit profile'}).selectOption('my-custom-test');
+    await page.waitForSelector('.fh-delete-custom');
+    page.once('dialog',d=>d.accept());await page.locator('.fh-delete-custom').click();
+    await waitUntil(()=>!fs.existsSync(path.join(ud,'profiles','my-custom-test.json')),'custom profile removed');
+    expect(fs.existsSync(path.join(ud,'profiles','my-custom-test.json.deleted.bak'))).toBe(true);
+    await waitUntil(()=>settingsOnDisk(ud).profile_selection.manualId===null,'manual deleted reference cleared');
+  }finally{await app.close();}
 });

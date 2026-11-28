@@ -2,6 +2,9 @@ import type { Profile, ValidationResult } from '../core/types';
 import {
   addRow,
   cloneProfile,
+  createBlankProfile,
+  uniqueId,
+  sanitizeId,
   deleteRow,
   exportProfileJson,
   handleIndexOf,
@@ -10,7 +13,7 @@ import {
   rowForHandle,
   transitionName,
 } from '../core/profile';
-import { formatSpeedField, heightToMetres, heightUnitLabel, metresToHeight, unitLabel, unitToKnots, type SpeedUnit, type WeightUnit, formatWeightField, weightToKilograms, kilogramsToWeight } from '../core/units';
+import { knotsToUnit, formatSpeedField, heightToMetres, heightUnitLabel, metresToHeight, unitLabel, unitToKnots, type SpeedUnit, type WeightUnit, formatWeightField, weightToKilograms, kilogramsToWeight } from '../core/units';
 import { validateProfile } from '../core/validate';
 import { deriveLink } from '../core/display-model';
 import { canSaveWeightMode, liveWeight, profileForWeightMode, weightModeForProfile, type WeightMode } from '../core/weight';
@@ -93,7 +96,7 @@ export class SettingsView {
     if (this.disposed) return;
     const imp = this.app.consumeImport();
     if (this.app.unsaved) this.draft = cloneProfile(this.app.unsaved);
-    else if (this.app.profile) this.draft = cloneProfile(this.app.profile);
+    else if (this.app.profile&&!this.app.profile.demoExample) this.draft = cloneProfile(this.app.profile);
     this.weightMode = this.app.unsaved ? this.app.unsavedWeightMode : weightModeForProfile(this.draft);
     this.dirty = !!this.app.unsaved;
     this.revalidate();
@@ -145,7 +148,11 @@ export class SettingsView {
     const d = profileForWeightMode(draft, this.weightMode);
     this.draft = d;
     const applied = !!(this.validation && this.validation.ok);
-    const did = await this.app.saveProfile(d, this.weightMode);
+    let did:boolean;
+    try{did=await this.app.saveProfile(d,this.weightMode);}
+    catch(e){setText(this.saveState,e instanceof Error?e.message:String(e));return;}
+    if(d.wsg){const updated=await this.app.openWsgDraft(d.wsg.variantKey).catch(()=>null);if(updated){this.setDraft(updated);}}
+    else this.renderProfileBar();
     this.dirty = false;
     toggleClass(this.saveState, 'dirty', false);
     setText(this.saveState, applied && did ? 'Saved and applied' : applied ? 'Saved' : 'Saved as incomplete. Not applied: fix errors');
@@ -156,7 +163,7 @@ export class SettingsView {
   private paintSaveState(): void {
     const canSave = canSaveWeightMode(this.draft, this.weightMode);
     this.saveBtn.disabled = !this.dirty || !canSave;
-    if (this.saveAsBtn) this.saveAsBtn.disabled = !canSave;
+    if (this.saveAsBtn) this.saveAsBtn.disabled = !canSave||!!this.draft?.wsg||!!this.draft?.demoExample;
     toggleClass(this.saveBtn, 'dirty', this.dirty);
   }
 
@@ -228,7 +235,7 @@ export class SettingsView {
       h('button', { class: 'fh-btn fh-unitbtn' + (height === id ? ' on' : ''), type: 'button', onclick: () => this.setHeight(id) }, label);
     const weight = app.settings.weight_unit;
     const weightBtn = (id: WeightUnit) => h('button', { class: 'fh-btn fh-unitbtn' + (weight === id ? ' on' : ''), type: 'button', 'data-weight-unit': id, onclick: () => { app.setWeightUnit(id); this.renderProfileBar(); this.renderTable(); this.updateFieldStates(); this.updateLive(); } }, id);
-    const shown = this.draft ? h('span', { class: 'fh-profilename' }, profileLabel(this.draft.id)) : null;
+    const shown = this.draft ? h('span', { class: 'fh-profilename' }, this.draft.wsg?'WSG.org · '+this.draft.wsg.variantKey:profileLabel(this.draft.id)) : null;
     const u = app.settings.ui;
     const sw = (cls: string, on: boolean, label: string, set: (v: boolean) => void, enabled = true) =>
       h('label', { class: 'fh-slide' + (enabled ? '' : ' off') }, h('input', { type: 'checkbox', class: cls, 'aria-label': label, checked: on, disabled: !enabled, onchange: (e: Event) => set((e.target as HTMLInputElement).checked) }), h('span', { class: 'fh-slidetrack' }, h('span', { class: 'fh-slideknob' })));
@@ -238,10 +245,30 @@ export class SettingsView {
     const profile = h('div', { class: 'fh-prow' }, h('label', null, 'Profile'), shown, files ? h('button', { class: 'fh-btn fh-open', type: 'button', onclick: () => void this.openFile() }, 'Open...') : null, this.saveAsBtn, app.host.capabilities.openFolder ? h('button', { class: 'fh-btn', type: 'button', onclick: () => app.host.openProfilesFolder() }, 'Open profiles folder') : null);
     this.profileBar.appendChild(toggles);
     this.profileBar.appendChild(profile);
+    if(app.info.mainWindow){
+      const picker=h('select',{class:'fh-in fh-profile-editor-picker','aria-label':'Edit profile'},h('option',{value:''},'Choose a profile')) as HTMLSelectElement;
+      const group=(label:string,items:Array<{id:string;name:string}>)=>{if(items.length)picker.appendChild(h('optgroup',{label},...items.map(i=>h('option',{value:i.id},i.name))));};
+      group('WSG.org defaults',(app.wsgCatalog?.profiles??[]).map(p=>({id:'WSG:'+p.variantKey,name:p.variantKey})));
+      group('Custom profiles',app.metas.filter(m=>!m.error).map(m=>({id:m.id,name:profileLabel(m.id)})));
+      picker.value=this.draft?.id??'';
+      picker.onchange=async()=>{if(!picker.value)return;if(this.dirty&&!window.confirm('Discard the unsaved profile changes?')){picker.value=this.draft?.id??'';return;}try{const p=picker.value.startsWith('WSG:')?await app.openWsgDraft(picker.value.slice(4)):await app.store.load(picker.value);if(p)this.setDraft(p);else setText(this.saveState,'Profile unavailable');}catch(e){setText(this.saveState,String(e));}};
+      const newBtn=h('button',{class:'fh-btn fh-new-custom',type:'button',onclick:()=>{if(this.dirty&&!window.confirm('Discard the unsaved profile changes?'))return;this.setDraft(createBlankProfile(uniqueId('custom-profile',app.metas.map(m=>m.id))));this.edited(false);}},'New custom profile');
+      this.profileBar.appendChild(h('div',{class:'fh-prow'},h('label',null,'Edit profile'),picker,newBtn));
+      if(this.draft?.wsg){const key=this.draft.wsg.variantKey;this.profileBar.appendChild(h('div',{class:'fh-prow'},h('span',null,this.draft.wsg.overrideConflict?'Previous adjustments are incompatible. Reset before editing.':'Published defaults; edits are saved only locally.'),h('button',{class:'fh-btn fh-reset-wsg',type:'button',onclick:async()=>{if(!window.confirm('Reset personal overrides for '+key+'?'))return;try{const p=await app.resetWsgDraft(key);if(p){this.setDraft(p);setText(this.saveState,'WSG defaults restored');}}catch(e){setText(this.saveState,String(e));}}},'Reset to WSG defaults')));}
+      else if(this.draft&&app.metas.some(m=>m.id===this.draft?.id)){
+        const id=this.draft.id;this.profileBar.appendChild(h('button',{class:'fh-btn fh-use-custom',type:'button',onclick:async()=>{if(this.dirty){setText(this.saveState,'Save changes before using this profile.');return;}try{await app.activate(id,true);setText(this.saveState,'Profile selection saved');}catch(e){setText(this.saveState,String(e));}}},app.settings.profile_selection.mode==='manual'?'Use as active profile':'Use for this aircraft'));this.profileBar.appendChild(h('button',{class:'fh-btn fh-delete-custom',type:'button',onclick:async()=>{if(!window.confirm('Delete custom profile '+id+'?'))return;try{await app.store.remove(id);await app.refreshMetas();this.setDraft(null);setText(this.saveState,'Custom profile deleted');}catch(e){setText(this.saveState,String(e));}}},'Delete custom profile'));
+      }
+      else if(this.draft&&!app.metas.some(m=>m.id===this.draft?.id)){
+        const name=h('input',{class:'fh-in fh-custom-name',type:'text',value:this.draft.id,'aria-label':'Custom profile name',onchange:(e:Event)=>{const id=sanitizeId((e.target as HTMLInputElement).value);if(id&&this.draft&&!app.metas.some(m=>m.id===id)){this.draft.id=id;this.edited(false);}else setText(this.saveState,'Use a unique profile name');}});
+        this.profileBar.appendChild(h('div',{class:'fh-prow'},h('label',null,'Name'),name));
+      }
+    }
     if (!this.draft) {
       this.profileBar.appendChild(h('div', { class: 'fh-hint' }, 'No profile yet. Open a profile file to start.'));
     }
   }
+
+  catalogUpdated():void{if(!this.disposed)this.renderProfileBar();}
 
   private fieldInput(path: string, value: string, opts: { cls?: string; placeholder?: string; type?: string; step?: string; onInput: (text: string) => void; label?: string }): HTMLInputElement {
     const inp = h('input', {
@@ -274,9 +301,10 @@ export class SettingsView {
     const n = d.flaps.length;
 
     const unit = this.app.settings.units === 'kmh' ? 'kmh' : 'kt';
+    const fieldSpeed=(value:number|null)=>d.wsg?(value===null?'':String(Math.round(knotsToUnit(value,unit)*10)/10)):formatSpeedField(value,unit);
     const storeSpeed = (text: string): number | null => {
       const n = numberOrNull(text);
-      return n === null ? null : unitToKnots(n, unit);
+      return n === null ? null : unitToKnots(d.wsg?Math.round(n*10)/10:n, unit);
     };
     const withUnit = (inp: HTMLInputElement, text = unitLabel(unit), cls = '') => h('span', { class: 'fh-speedbox' + cls }, inp, h('span', { class: 'fh-insuffix', 'aria-hidden': 'true' }, h('span', {}, text)));
     const [lightName, heavyName] = this.weightMode === 'live' ? ['Min weight', 'Max weight'] : ['No ballast', 'Max ballast'];
@@ -287,9 +315,9 @@ export class SettingsView {
         { class: 'fh-erow fh-speedrow ' + cls },
         nameEl ?? h('div', { class: 'fh-rowname' }, title),
         h('label', { class: 'fh-sub' }, lightName),
-        withUnit(this.fieldInput(path + '.no_ballast_kt', formatSpeedField(s.no_ballast_kt, unit), { cls: 'fh-speed', step: '1', onInput: (t) => { get().no_ballast_kt = storeSpeed(t); }, label: title + ' ' + lightName })),
+        withUnit(this.fieldInput(path + '.no_ballast_kt', fieldSpeed(s.no_ballast_kt), { cls: 'fh-speed', step: d.wsg?'0.1':'1', onInput: (t) => { get().no_ballast_kt = storeSpeed(t); }, label: title + ' ' + lightName })),
         h('label', { class: 'fh-sub' }, heavyName),
-        withUnit(this.fieldInput(path + '.max_ballast_kt', formatSpeedField(s.max_ballast_kt, unit), { cls: 'fh-speed', step: '1', placeholder: isEnd ? 'same' : '', onInput: (t) => { get().max_ballast_kt = storeSpeed(t); }, label: title + ' ' + heavyName })),
+        withUnit(this.fieldInput(path + '.max_ballast_kt', fieldSpeed(s.max_ballast_kt), { cls: 'fh-speed', step: d.wsg?'0.1':'1', placeholder: isEnd ? 'same' : '', onInput: (t) => { get().max_ballast_kt = storeSpeed(t); }, label: title + ' ' + heavyName })),
       );
     };
 
@@ -299,14 +327,15 @@ export class SettingsView {
     mode.value = this.weightMode;
     const modeRow = h('div', { class: 'fh-erow' }, h('label', { class: 'fh-rowname' }, 'Weight mode'), mode);
     this.table.appendChild(modeRow);
-    if (this.weightMode === 'live') modeRow.append(
+    if (this.weightMode === 'live'||d.wsg) modeRow.append(
       h('label', { class: 'fh-sub fh-weightlab' }, 'Light'),
       withUnit(this.fieldInput('weight_kg.light', formatWeightField(d.weight_kg.light, this.app.settings.weight_unit), { cls: 'fh-speed', step: '1', label: 'Light flying weight (' + this.app.settings.weight_unit + ')', onInput: (t) => { const v = numberOrNull(t); d.weight_kg.light = v === null ? null : weightToKilograms(v, this.app.settings.weight_unit); } }), this.app.settings.weight_unit, ' fh-weightbox'),
       h('label', { class: 'fh-sub' }, 'Heavy'),
       withUnit(this.fieldInput('weight_kg.heavy', formatWeightField(d.weight_kg.heavy, this.app.settings.weight_unit), { cls: 'fh-speed', step: '1', label: 'Heavy flying weight (' + this.app.settings.weight_unit + ')', onInput: (t) => { const v = numberOrNull(t); d.weight_kg.heavy = v === null ? null : weightToKilograms(v, this.app.settings.weight_unit); } }), this.app.settings.weight_unit, ' fh-weightbox'));
-    this.table.appendChild(h('div', { class: 'fh-hint' }, this.weightMode === 'live' ? 'Enter both positive loaded weights (Light below Heavy) before saving. The display uses live MSFS aircraft weight.' : 'No flying weights are required. The display uses the saved manual slider position with the No ballast and Max ballast speeds.'));
+    if(d.wsg&&this.weightMode==='manual')for(const input of modeRow.querySelectorAll<HTMLInputElement>('input'))input.readOnly=true;
+    this.table.appendChild(h('div', { class: 'fh-hint' }, this.weightMode === 'live' ? 'Enter both positive loaded weights (Light below Heavy) before saving. The display uses live MSFS aircraft weight.' : d.wsg?'Manual mode retains the published reference weights and uses your saved ballast slider.':'No flying weights are required. The display uses the saved manual slider position with the No ballast and Max ballast speeds.'));
     // Built slowest first (the profile's order), then shown fastest at the top.
-    const rows: HTMLElement[] = [speedRow('Min (stall)', 'fh-minrow', null, () => d.vs_min, 'vs_min', true)];
+    const rows: HTMLElement[] = [speedRow(d.wsg?'Landing stall IAS':'Min (stall)', 'fh-minrow', null, () => d.vs_min, 'vs_min', true)];
 
     d.flaps.forEach((row, i) => {
       const labelIn = this.fieldInput(`flaps[${i}].label`, row.label, {
@@ -318,7 +347,7 @@ export class SettingsView {
           this.transNames.forEach((el, k) => setText(el, 'Transition ' + transitionName(d, k)));
         },
       });
-      labelIn.setAttribute('maxlength', '8');
+      labelIn.setAttribute('maxlength', d.wsg?'12':'8');
       const frow = h(
         'div',
         { class: 'fh-erow fh-frow', 'data-handle': String(handleIndexOf(d, i)), title: 'Drag to reorder' },
@@ -330,7 +359,8 @@ export class SettingsView {
           h('button', { class: 'fh-btn fh-remove', type: 'button', title: 'Remove this flap row', 'aria-label': 'Remove row', onclick: () => this.mutate(deleteRow(d, i), 'Deleted row "' + row.label + '"') }, '\u00d7'),
         ),
       );
-      this.armRowDrag(frow, i);
+      if(d.wsg){labelIn.readOnly=true;frow.querySelector('.fh-remove')?.remove();frow.querySelector('.fh-grip')?.remove();frow.removeAttribute('title');}
+      else this.armRowDrag(frow, i);
       this.rowEls.push(frow);
       rows.push(frow);
       if (i < n - 1) {
@@ -370,12 +400,12 @@ export class SettingsView {
       rows.push(h(
         'div',
         { class: 'fh-erow fh-speedrow fh-maxrow' },
-        h('div', { class: 'fh-rowname' }, 'Max (Vne)'),
+        h('div', { class: 'fh-rowname' }, d.wsg?'Optional IAS upper limit':'Max (Vne)'),
         h('div', { class: 'fh-vneval' },
-          withUnit(this.fieldInput('vne', formatSpeedField(d.vne, unit), {
+          withUnit(this.fieldInput('vne', fieldSpeed(d.vne), {
             cls: 'fh-speed',
             step: '1',
-            label: 'Max (Vne)',
+            label: d.wsg?'Optional IAS upper limit':'Max (Vne)',
             onInput: (t) => {
               d.vne = storeSpeed(t);
             },
@@ -383,6 +413,7 @@ export class SettingsView {
         ),
       ));
       for (let k = rows.length - 1; k >= 0; k--) this.table.appendChild(rows[k]);
+      if(d.wsg)this.table.appendChild(h('div',{class:'fh-hint'},'Published VNE (TAS) is a display-only upper bound: '+(d.wsg.visualMaxKt===null?'unavailable':fieldSpeed(d.wsg.visualMaxKt)+' '+unitLabel(unit))+'. Landing stall IAS refers to '+d.flaps[0]?.label+'.'));
     } else {
       this.table.appendChild(rows[0]);
       this.table.appendChild(h('div', { class: 'fh-hint' }, 'No flap rows: the display shows "no flaps". Add a row to start.'));
@@ -391,6 +422,7 @@ export class SettingsView {
 
   private selectWeightMode(mode: WeightMode): void {
     if (!this.draft || mode === this.weightMode || (mode !== 'manual' && mode !== 'live')) return;
+    if(this.draft.wsg){this.draft.wsg.ballastMode=mode;this.weightMode=mode;this.edited(true);return;}
     if (mode === 'manual') {
       this.previousWeights = { ...this.draft.weight_kg };
       this.draft.weight_kg = { light: null, heavy: null };
@@ -482,7 +514,7 @@ export class SettingsView {
   private renderTools(): void {
     clear(this.tools);
     const d = this.draft;
-    if (!d) return;
+    if (!d||d.wsg) return;
     const btn = (text: string, cls: string, fn: () => void) => h('button', { class: 'fh-btn ' + cls, type: 'button', onclick: fn }, text);
     this.tools.appendChild(btn('+ Add flap row', 'fh-addrow', () => { const r = addRow(d); this.mutate(r.profile, undefined, r.prefilled); }));
     if (this.undo) this.tools.appendChild(btn('Undo: ' + this.undo.what, 'fh-undo', () => this.doUndo()));
@@ -559,8 +591,8 @@ export class SettingsView {
 
   private renderAdvanced(): void {
     clear(this.advanced);
-    const d = this.draft;
-    if (!d) return;
+    const localDraft=this.draft&&!this.draft.wsg;
+    const d=this.draft??createBlankProfile('');
     const num = (label: string, get: () => number | null, set: (v: number | null) => void, step = '1', ph = '') =>
       h('div', { class: 'fh-arow' }, h('label', null, label), h('input', { class: 'fh-in', type: 'number', step, value: fmtNum(get()), placeholder: ph, oninput: (e: Event) => { set(numberOrNull((e.target as HTMLInputElement).value)); this.edited(false); } }));
     const text = (label: string, get: () => string, set: (v: string) => void, ph = '') =>
@@ -578,18 +610,18 @@ export class SettingsView {
     };
     const body = h('div', { class: 'fh-advbody' },
       h('div', { class: 'fh-subtitle' }, 'Display'),
-      num('Marker smoothing (ms, 0 = off)', () => d.marker_smoothing_ms, (v) => { d.marker_smoothing_ms = Math.max(0, v ?? 0); }, '50'),
+      !localDraft?null:num('Marker smoothing (ms, 0 = off)', () => d.marker_smoothing_ms, (v) => { d.marker_smoothing_ms = Math.max(0, v ?? 0); }, '50'),
       h('div', { class: 'fh-arow' }, h('label', null, 'Bar shading'), h('label', { class: 'fh-slide' }, h('input', { type: 'checkbox', class: 'fh-bar-shading', 'aria-label': 'Bar shading', checked: this.app.settings.ui.bar_shading, onchange: (e: Event) => this.app.setBarShading((e.target as HTMLInputElement).checked) }), h('span', { class: 'fh-slidetrack' }, h('span', { class: 'fh-slideknob' })))),
       h('div', { class: 'fh-subtitle' }, 'AGL bar'),
       h('div', { class: 'fh-sub' }, 'The bar runs from Bottom to Top and turns green from Low to High.'),
       h('div', { class: 'fh-arow' }, aglField('Bottom', 'bottom_m'), aglField('Top', 'top_m')),
       h('div', { class: 'fh-arow' }, aglField('Low', 'low_m'), aglField('High', 'high_m')),
-      h('div', { class: 'fh-subtitle' }, 'Manual ballast fallback (profiles without both flying weights)'),
-      h('div', { class: 'fh-arow' }, h('label', null, 'Default ballast'), h('input', { class: 'fh-in', type: 'number', min: '0', max: '100', step: '5', value: String(Math.round(d.ballast.default_fraction * 100)), oninput: (e: Event) => { const v = numberOrNull((e.target as HTMLInputElement).value); d.ballast.default_fraction = Math.max(0, Math.min(100, v ?? 0)) / 100; this.edited(false); } }), h('span', { class: 'fh-pct' }, '%')),
-      h('div', { class: 'fh-arow' }, h('label', null, 'Drag snap'), h('input', { class: 'fh-in', type: 'number', min: '0', max: '100', step: '1', value: String(Math.round(d.ballast.drag_snap * 100)), oninput: (e: Event) => { const v = numberOrNull((e.target as HTMLInputElement).value); d.ballast.drag_snap = Math.max(0, Math.min(100, v ?? 0)) / 100; this.edited(false); } }), h('span', { class: 'fh-pct' }, '%')),
-      h('div', { class: 'fh-subtitle' }, 'Aircraft'),
-      text('Match aircraft title containing (comma separated)', () => d.match.title_contains.join(', '), (v) => { d.match.title_contains = v.split(',').map((x) => x.trim()).filter(Boolean); }, 'e.g. AS 33'),
-      text('Notes', () => d.notes, (v) => { d.notes = v; }),
+      !localDraft?null:h('div', { class: 'fh-subtitle' }, 'Manual ballast fallback (profiles without both flying weights)'),
+      !localDraft?null:h('div', { class: 'fh-arow' }, h('label', null, 'Default ballast'), h('input', { class: 'fh-in', type: 'number', min: '0', max: '100', step: '5', value: String(Math.round(d.ballast.default_fraction * 100)), oninput: (e: Event) => { const v = numberOrNull((e.target as HTMLInputElement).value); d.ballast.default_fraction = Math.max(0, Math.min(100, v ?? 0)) / 100; this.edited(false); } }), h('span', { class: 'fh-pct' }, '%')),
+      !localDraft?null:h('div', { class: 'fh-arow' }, h('label', null, 'Drag snap'), h('input', { class: 'fh-in', type: 'number', min: '0', max: '100', step: '1', value: String(Math.round(d.ballast.drag_snap * 100)), oninput: (e: Event) => { const v = numberOrNull((e.target as HTMLInputElement).value); d.ballast.drag_snap = Math.max(0, Math.min(100, v ?? 0)) / 100; this.edited(false); } }), h('span', { class: 'fh-pct' }, '%')),
+      !localDraft?null:h('div', { class: 'fh-subtitle' }, 'Aircraft'),
+      !localDraft?null:text('Match aircraft title containing (comma separated)', () => d.match.title_contains.join(', '), (v) => { d.match.title_contains = v.split(',').map((x) => x.trim()).filter(Boolean); }, 'e.g. AS 33'),
+      !localDraft?null:text('Notes', () => d.notes, (v) => { d.notes = v; }),
     );
     const details = h('details', { class: 'fh-details' }, h('summary', null, 'Advanced'), body);
     this.advanced.appendChild(details);
@@ -670,7 +702,7 @@ export class SettingsView {
   }
 
   private async saveAs(): Promise<void> {
-    if (!this.draft || !canSaveWeightMode(this.draft, this.weightMode)) return;
+    if (!this.draft || this.draft.wsg || this.draft.demoExample || !canSaveWeightMode(this.draft, this.weightMode)) return;
     const p = profileForWeightMode(this.draft, this.weightMode);
     const ok = await this.app.host.saveJson(p.id + '.flaphappy.json', exportProfileJson(p));
     setText(this.saveState, ok ? 'Exported' : 'Export cancelled');

@@ -20,7 +20,7 @@ export function validWeightAnchors(p: Profile | null): boolean {
 /** A missing anchor opts into legacy manual behavior. A malformed complete pair
  * is a validation error, not a reason to silently switch control modes. */
 export function usesManualBallast(p: Profile | null): boolean {
-  return !!p && (p.weight_kg?.light == null || p.weight_kg?.heavy == null);
+  return !!p && (p.wsg?.ballastMode==='manual' || p.weight_kg?.light == null || p.weight_kg?.heavy == null);
 }
 
 /** Infer the stored mode from anchors, including old files without this object. */
@@ -35,6 +35,7 @@ export function canSaveWeightMode(p: Profile | null, mode: WeightMode): boolean 
 
 /** Manual is represented by absent anchors, not an extra profile-format field. */
 export function profileForWeightMode(p: Profile, mode: WeightMode): Profile {
+  if(p.wsg)return {...p,wsg:{...p.wsg,ballastMode:mode}};
   if (mode === 'manual' && !usesManualBallast(p)) return { ...p, weight_kg: { light: null, heavy: null } };
   return p;
 }
@@ -43,7 +44,7 @@ export function profileForWeightMode(p: Profile, mode: WeightMode): Profile {
 export function liveWeight(p: Profile | null, sample: SimSample | null, live: boolean): WeightState {
   const raw = sample?.totalWeightKg;
   const kg = live && typeof raw === 'number' && isFinite(raw) && raw > 0 ? raw : null;
-  const anchorsValid = validWeightAnchors(p);
+  const anchorsValid = validWeightAnchors(p) && p?.wsg?.ballastMode!=='manual';
   let fraction: number | null = null;
   if (kg !== null && p && anchorsValid) {
     const light = p.weight_kg.light as number;

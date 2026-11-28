@@ -90,6 +90,7 @@ function postBallast(f: number): void {
 function paint(state: CockpitState): void {
   if (!state.ready || !state.profile) {
     unavailable();
+    if(state.profileMessage)setText(note,state.profileMessage);
     return;
   }
   note.style.display = 'none';

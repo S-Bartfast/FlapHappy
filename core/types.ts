@@ -51,6 +51,9 @@ export interface Profile {
   bank_scaling: 'off';
   source: 'user' | 'preset';
   notes: string;
+  /** Runtime-only catalog metadata; never written to a standalone profile JSON. */
+  wsg?: { variantKey: string; visualMaxKt: number | null; ballastMode: 'manual' | 'live'; baseline: string; originalWeights: [number,number]; overrideConflict?:boolean };
+  demoExample?: boolean;
 }
 
 export type IssueLevel = 'error' | 'warning';
@@ -97,6 +100,8 @@ export interface Settings {
   last_profile_id: string | null;
   active_by_title: Record<string, string>;
   ballast_by_profile: Record<string, number>;
+  profile_selection: { mode: 'auto' | 'manual'; manualId: string | null; fallbackId: string | null };
+  wsg_profile_overrides: import('./wsg-overrides').WsgOverrideMap;
   /** How speeds are shown. Profile files are stored in metres per second. */
   units: 'kt' | 'kmh';
   /** How height above ground is shown. */

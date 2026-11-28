@@ -10,6 +10,8 @@ import { emptySample } from '../core/sim';
 import { COCKPIT_PORT } from '../core/cockpit';
 import type { Profile, Settings, WindowBounds } from '../core/types';
 import { PanelRuntime } from './panel-runtime';
+import { CachedWsgSource } from '../adapters/electron/wsg-catalog-source';
+import type { WsgCatalog } from '../core/wsg-catalog';
 import { SimulatedSource, type SimControls } from '../adapters/simulated/simulated-source';
 import { startPanelServer } from './panel-server';
 import { installCockpitPanel, removeCockpitPanel, panelInstallStatus } from './panel-install';
@@ -40,6 +42,7 @@ let boundsTimer: ReturnType<typeof setTimeout> | null = null;
 let externalBoundsTimer: ReturnType<typeof setTimeout> | null = null;
 let quitting = false;
 let panelRuntime: PanelRuntime | null = null;
+let publishedWsgCatalog: WsgCatalog | null = null;
 let initialized = false;
 let openingWindow: Promise<void> | null = null;
 let externalRequest: Promise<boolean> = Promise.resolve(false);
@@ -60,6 +63,7 @@ function startSource(kind: HostInfo['source']): void {
   if (source?.kind === kind) return;
   stopSource();
   panelRuntime?.resetSample();
+  void panelRuntime?.setSourceKind(kind).catch(e=>console.error('Profile source change failed',e));
   send('sample', emptySample(Date.now()));
   if (kind === 'simulated') {
     source = new SimulatedSource();
@@ -221,8 +225,8 @@ async function showDesktop(): Promise<void> {
 function registerIpc(): void {
   ipcMain.handle('store:list', () => store.list());
   ipcMain.handle('store:load', (_e, id: string) => store.load(id));
-  ipcMain.handle('store:save', async (_e, p: Profile) => { await store.save(p); await panelRuntime?.refresh(); });
-  ipcMain.handle('store:remove', async (_e, id: string) => { await store.remove(id); await panelRuntime?.refresh(); });
+  ipcMain.handle('store:save', async (_e, p: Profile) => { if(p.wsg||p.demoExample||p.id.startsWith('WSG:')||p.id.startsWith('Demo:'))throw Error('Select or save a local custom profile instead'); await store.save(p); await panelRuntime?.refresh(); });
+  ipcMain.handle('store:remove', async (_e, id: string) => { await panelRuntime?.removeLocalProfile(id); });
   ipcMain.handle('store:getSettings', () => panelRuntime ? panelRuntime.settings() : store.getSettings());
   ipcMain.handle('store:flushSettings', () => panelRuntime?.flush());
   ipcMain.handle('store:setSettings', async (_e, s: Settings, immediate = true) => {
@@ -282,6 +286,11 @@ function registerIpc(): void {
     return status.action==='Update'?installCockpitPanel(panelBundle,choice):{ok:false,message:status.message,status};
   });
   ipcMain.handle('panel:getSession', () => panelRuntime?.getSession());
+  ipcMain.handle('catalog:getPublishedWsg', () => publishedWsgCatalog);
+  ipcMain.handle('panel:chooseProfileSelection',(_e,mode,manualId,fallbackId)=>panelRuntime?.chooseProfileSelection(mode,manualId,fallbackId));
+  ipcMain.handle('panel:editWsgProfile',(_e,key)=>panelRuntime?.editWsgProfile(key));
+  ipcMain.handle('panel:saveWsgProfile',(_e,draft,confirmedWeights)=>panelRuntime?.saveWsgProfile(draft,confirmedWeights===true));
+  ipcMain.handle('panel:resetWsgProfile',(_e,key)=>panelRuntime?.resetWsgProfile(key));
   ipcMain.handle('panel:selectProfile', (_e, id: string, manual: boolean) => quitting || !panelRuntime ? null : panelRuntime.selectProfile(id, manual));
   ipcMain.handle('panel:setBallast', (_e, profileId: string, f: number) => quitting ? false : panelRuntime?.setBallast(f, profileId));
 
@@ -331,10 +340,18 @@ if (!haveLock || cli.quit) {
   });
   app.whenReady().then(async () => {
     store = new FileProfileStore(app.getPath('userData'));
-    await store.getSettings();
+    const initialSettings=await store.getSettings();
     registerIpc();
-    panelRuntime = new PanelRuntime(store, (name) => source?.setLvarName?.(name), (session) => send('panel:session', session));
+    const catalogSource = new CachedWsgSource(path.join(app.getPath('userData'), 'wsg-catalog'));
+    panelRuntime = new PanelRuntime(store, (name) => source?.setLvarName?.(name), (session) => send('panel:session', session),catalogSource,desiredSource(initialSettings));
     await panelRuntime.initialize();
+    // Cache first; fetching never blocks normal startup or local profile access.
+    void catalogSource.startCatalog(catalog => {
+      if (quitting) return;
+      publishedWsgCatalog = catalog;
+      panelRuntime?.catalogUpdated();
+      send('catalog:publishedWsg', catalog);
+    });
     try {
       await startPanelServer({
         root: path.join(__dirname, 'renderer'),

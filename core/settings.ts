@@ -1,3 +1,4 @@
+import { normalizeWsgOverrides } from './wsg-overrides';
 import { normalizePanelDestination } from './panel-install';
 import { SETTINGS_SCHEMA, type Settings } from './types';
 import { defaultAglScale, feetToMetres, roundMetres, type SpeedUnit } from './units';
@@ -9,6 +10,8 @@ export function defaultSettings(): Settings {
     last_profile_id: null,
     active_by_title: {},
     ballast_by_profile: {},
+    profile_selection: { mode: 'auto', manualId: null, fallbackId: null },
+    wsg_profile_overrides: {},
     units: 'kt',
     weight_unit: 'kg',
     height: 'ft',
@@ -30,6 +33,8 @@ export function normalizeSettings(raw: unknown): Settings {
   const r = obj(raw);
   if (r.schema !== SETTINGS_SCHEMA) return d;
   const ui = obj(r.ui);
+  const selection=obj(r.profile_selection);
+  const profileId=(value:unknown)=>typeof value==='string'&&value.trim()&&value.length<=200?value:null;
   const byTitle: Record<string, string> = {};
   const t = obj(r.active_by_title);
   for (const k of Object.keys(t)) if (typeof t[k] === 'string') byTitle[k] = t[k] as string;
@@ -56,6 +61,8 @@ export function normalizeSettings(raw: unknown): Settings {
     last_profile_id: typeof r.last_profile_id === 'string' ? r.last_profile_id : null,
     active_by_title: byTitle,
     ballast_by_profile: ballast,
+    profile_selection: {mode:selection.mode==='manual'?'manual':'auto',manualId:profileId(selection.manualId),fallbackId:profileId(selection.fallbackId)},
+    wsg_profile_overrides: normalizeWsgOverrides(r.wsg_profile_overrides),
     units,
     weight_unit: r.weight_unit === 'lb' ? 'lb' : 'kg',
     height,
