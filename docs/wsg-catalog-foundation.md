@@ -1,4 +1,4 @@
-# WSG catalog integration foundation (local preparation)
+# WSG catalog integration and local overrides
 
 The provider is anonymous, read-only, and independent of local profile storage. Its fixed public JSON endpoints provide versioned default flap tables and the existing exact aircraft reference/rule data. Catalog values remain in their wire units: transition IAS in knots, loaded weights in kg, stall IAS in km/h, and the separate VNE reference in TAS km/h. No values are synthesized or published.
 
