@@ -26,6 +26,7 @@ function windowIcon(): string | undefined {
 }
 
 const cli = parseCli(process.argv.slice(1));
+let launchUnits = { ...cli.displayUnits };
 const APP_NAME = 'Flap Happy';
 
 // Profile library lives in %APPDATA%/FlapHappy (profiles/*.json + settings.json).
@@ -336,6 +337,8 @@ if (!haveLock || cli.quit) {
     const requested = parseCli(argv);
     if (requested.quit) { app.quit(); return; }
     if (quitting) return;
+    launchUnits = { ...launchUnits, ...requested.displayUnits };
+    panelRuntime?.setLaunchUnits(requested.displayUnits);
     void showDesktop().catch(e => console.error('Could not open Flap Happy', e));
   });
   app.whenReady().then(async () => {
@@ -343,7 +346,7 @@ if (!haveLock || cli.quit) {
     const initialSettings=await store.getSettings();
     registerIpc();
     const catalogSource = new CachedWsgSource(path.join(app.getPath('userData'), 'wsg-catalog'));
-    panelRuntime = new PanelRuntime(store, (name) => source?.setLvarName?.(name), (session) => send('panel:session', session),catalogSource,desiredSource(initialSettings));
+    panelRuntime = new PanelRuntime(store, (name) => source?.setLvarName?.(name), (session) => send('panel:session', session),catalogSource,desiredSource(initialSettings),launchUnits);
     await panelRuntime.initialize();
     // Cache first; fetching never blocks normal startup or local profile access.
     void catalogSource.startCatalog(catalog => {

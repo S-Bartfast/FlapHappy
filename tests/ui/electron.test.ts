@@ -986,8 +986,77 @@ it.skipIf(!canRun).each([false,true])('publishes a recovered cold-start WSG cata
     if(hasFallback)expect(await edit.inputValue()).toBe('My draft');
     if(hasFallback)expect(fs.readFileSync(fallbackFile,'utf8')).toBe(before);
     expect((await getFeed()).profileSource).toBe('wsg');
+    if(!hasFallback){
+      // A real second launch updates display units while this WSG draft is
+      // open; the draft remains in canonical knots/kg, not the shown units.
+      await editor.selectOption('WSG:'+variantKey);
+      const speed=page.locator('[data-path="transitions[2].no_ballast_kt"]');
+      const light=page.locator('[data-path="weight_kg.light"]');
+      const heavy=page.locator('[data-path="weight_kg.heavy"]');
+      await speed.waitFor();expect(await speed.inputValue()).toBe('59');
+      await speed.fill('60.5');await light.fill('490');
+      const draft=await page.evaluate(()=>(window as any).__flapHappy.app.unsaved);
+      expect(draft.transitions[2].no_ballast_kt).toBe(60.5);
+      expect(draft.weight_kg).toEqual({light:490,heavy:600});
+      const {spawn}=await import('node:child_process');
+      const child=spawn(electronBin,[entry,'--no-sandbox','--user-data='+ud,'--airspeed-unit=mph','--weight-unit=lb','--altitude-unit=m','--wind-unit=mps'],{cwd:root,stdio:'ignore',windowsHide:true});
+      await new Promise<void>((resolve,reject)=>{child.once('exit',code=>code===0?resolve():reject(Error('Second instance exit '+code)));child.once('error',reject);});
+      await waitUntil(async()=> (await getFeed()).units==='mph'&&(await getFeed()).weightUnit==='lb','second-launch WSG panel units');
+      await page.waitForFunction(()=>document.querySelector<HTMLInputElement>('[data-path="transitions[2].no_ballast_kt"]')?.closest('.fh-speedbox')?.textContent?.includes('mph'));
+      expect(await editor.inputValue()).toBe('WSG:'+variantKey);
+      expect(await speed.inputValue()).toBe(String(Math.round(60.5*1.852/1.609344*10)/10));
+      expect(await light.inputValue()).toBe(String(Math.round(490/0.45359237)));
+      expect(await heavy.inputValue()).toBe(String(Math.round(600/0.45359237)));
+      expect(await page.evaluate(()=>(window as any).__flapHappy.app.unsaved)).toEqual(draft);
+      expect(await page.locator('.fh-unitbtn.on:disabled').count()).toBe(4);
+      await speed.fill('70');
+      expect(await page.evaluate(()=>(window as any).__flapHappy.app.unsaved.transitions[2].no_ballast_kt)).toBe(Math.round(70/1.852*1.609344*10)/10);
+      expect((await getFeed()).profile.id).toBe('WSG:'+variantKey);
+      expect((await getFeed()).profile.transitions[2].no_ballast_kt).toBe(59);
+      expect(settingsOnDisk(ud)).toMatchObject({units:'kt',weight_unit:'kg',height:'ft',wind_unit:'auto'});
+    }
   }finally{
     await app?.close().catch(()=>{});await new Promise<void>(resolve=>server.close(()=>resolve()));
     fs.rmSync(tmp,{recursive:true,force:true});
   }
+});
+
+it.skipIf(!canRun)('launch display units reach both panels and remain session-only', async()=>{
+  const ud=fs.mkdtempSync(path.join(os.tmpdir(),'fh-launch-units-'));
+  const fixture=makeProfile(3,{id:'units-fixture'});
+  fs.mkdirSync(path.join(ud,'profiles'));fs.writeFileSync(path.join(ud,'profiles',fixture.id+'.json'),exportProfileJson(fixture));
+  fs.writeFileSync(path.join(ud,'settings.json'),JSON.stringify({schema:'flaphappy.settings/1',units:'kmh',height:'ft',weight_unit:'kg',wind_unit:'auto',last_profile_id:fixture.id,active_by_title:{'Simulated glider':fixture.id}}));
+  let session=await launch(ud,['--source=simulated','--airspeed-unit=mph','--weight-unit=lb','--altitude-unit=m','--wind-unit=mps']);
+  let browser:import('playwright-core').Browser|undefined;
+  try {
+    let {app,page}=session;
+    const external=await openExternal(app,page);
+    const {chromium}=await import('playwright-core');const {chromePath}=await import('./browser-env');
+    browser=await chromium.launch({executablePath:chromePath(),args:['--no-sandbox']});
+    const cockpit=await browser.newPage();await cockpit.goto(panelUrl+'/panel.html');
+    await page.evaluate(()=>{const sim=(window as any).__flapHappy.sim;Object.assign(sim.controls,{iasKt:100,totalWeightKg:400,flapCount:3,flapIndex:1,aglFt:600,windKt:20});sim.tick(0);});
+    for(const host of [external,cockpit]){
+      await host.waitForFunction(()=>document.querySelector('.fh-readout')?.textContent==='115 mph');
+      expect(await host.locator('.fh-sl-pct').textContent()).toBe('882 lb');
+      expect(await host.locator('.fh-aglread').textContent()).toMatch(/ m$/);
+      expect(await host.locator('.fh-aglwindtext').textContent()).toBe('10.3 m/s');
+    }
+    await page.click('.fh-main-settings');
+    expect(await page.locator('.fh-unitbtn.on:disabled').count()).toBe(4);
+    const {spawn}=await import('node:child_process');
+    const child=spawn(electronBin,[root,'--no-sandbox','--user-data='+ud,'--airspeed-unit=kt','--weight-unit=kg','--altitude-unit=ft','--wind-unit=kt'],{cwd:root,stdio:'ignore',windowsHide:true});
+    await new Promise<void>((resolve,reject)=>{child.once('exit',code=>code===0?resolve():reject(Error('Second instance exit '+code)));child.once('error',reject);});
+    for(const host of [external,cockpit]){
+      await host.waitForFunction(()=>document.querySelector('.fh-readout')?.textContent==='100 kt');
+      expect(await host.locator('.fh-sl-pct').textContent()).toBe('400 kg');
+      expect(await host.locator('.fh-aglwindtext').textContent()).toBe('20 kt');
+    }
+    await page.click('.fh-main-settings');
+    await app.close();
+    expect(settingsOnDisk(ud)).toMatchObject({units:'kmh',height:'ft',weight_unit:'kg',wind_unit:'auto'});
+    session=await launch(ud);({app,page}=session);
+    await page.click('.fh-main-settings');
+    expect(await page.locator('.fh-unitbtn.on:disabled').count()).toBe(0);
+    expect(await page.locator('.fh-unitbtn.on').allTextContents()).toEqual(['km/h','ft','kg','Follow airspeed']);
+  } finally {await browser?.close();await session.app.close().catch(()=>{});}
 });
