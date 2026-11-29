@@ -10,7 +10,7 @@ import {
   rowForHandle,
   transitionName,
 } from '../core/profile';
-import { formatSpeedField, heightToMetres, heightUnitLabel, metresToHeight, unitLabel, unitToKnots, type SpeedUnit, type WeightUnit, type WindUnit, formatWeightField, weightToKilograms, kilogramsToWeight } from '../core/units';
+import { knotsToUnit, formatSpeedField, heightToMetres, heightUnitLabel, metresToHeight, unitLabel, unitToKnots, type SpeedUnit, type WeightUnit, type WindUnit, formatWeightField, weightToKilograms, kilogramsToWeight } from '../core/units';
 import { validateProfile } from '../core/validate';
 import { deriveLink } from '../core/display-model';
 import { canSaveWeightMode, liveWeight, profileForWeightMode, weightModeForProfile, type WeightMode } from '../core/weight';
@@ -54,7 +54,8 @@ export class SettingsView {
   private validBox: HTMLElement;
   private advanced: HTMLElement;
   private appBox: HTMLElement;
-  private aboutBox: HTMLElement;
+  private aboutBox: HTMLDialogElement;
+  private aboutBtn: HTMLButtonElement;
   private dragStop: (() => void) | null = null;
   private aglInputs: HTMLInputElement[] = [];
   private aglUnits: HTMLElement[] = [];
@@ -71,13 +72,15 @@ export class SettingsView {
     this.validBox = h('div', { class: 'fh-validbox' });
     this.advanced = h('div', { class: 'fh-advanced' });
     this.appBox = h('div', { class: 'fh-appbox' });
-    this.aboutBox = h('div', { class: 'fh-aboutbox' });
+    this.aboutBox = h('dialog', { class: 'fh-aboutbox', 'aria-label': 'About Flap Happy' }) as HTMLDialogElement;
+    this.aboutBtn = h('button', { class: 'fh-btn fh-open-about', type: 'button', 'aria-haspopup': 'dialog', onclick: () => this.openAbout() }, 'About') as HTMLButtonElement;
+    this.aboutBox.addEventListener('close', () => { if (!this.disposed && this.aboutBtn.isConnected) this.aboutBtn.focus(); });
 
     const back = app.info.mainWindow ? null : h('button', { class: 'fh-btn fh-back', type: 'button', onclick: () => this.close() }, '\u2190 Back to display');
     this.el = h(
       'div',
       { class: 'fh-settings' },
-      h('div', { class: 'fh-sethead' }, back, h('div', { class: 'fh-settitle' }, 'Settings'), this.saveState, this.saveBtn),
+      h('div', { class: 'fh-sethead' }, back, h('div', { class: 'fh-settitle' }, 'Settings'), this.aboutBtn, this.saveState, this.saveBtn),
       this.aboutBox,
       this.profileBar,
       this.banner,
@@ -125,7 +128,7 @@ export class SettingsView {
 
   private revalidate(): void {
     const activeDraft = !this.app.info.mainWindow || this.draft?.id === this.app.profile?.id;
-    this.validation = this.draft ? validateProfile(this.draft, { liveHandleCount: activeDraft ? this.app.liveCount() : null, requireWeightAnchors: this.weightMode === 'live' }) : null;
+    this.validation = this.draft ? validateProfile(this.draft, { liveHandleCount: activeDraft ? this.app.liveCount() : null, requireWeightAnchors: this.weightMode === 'live', speedUnit: this.app.displayUnits.units }) : null;
   }
 
   /** After any edit: re-validate and refresh field states. The file is written only from Save. */
@@ -190,6 +193,8 @@ export class SettingsView {
 
   private setUnits(unit: SpeedUnit): void {
     this.app.setSpeedUnit(unit);
+    this.revalidate();
+    this.renderValidation();
     this.renderProfileBar();
     this.renderTable();
     this.updateFieldStates();
@@ -209,6 +214,8 @@ export class SettingsView {
   }
 
   launchUnitsChanged(): void {
+    this.revalidate();
+    this.renderValidation();
     this.renderProfileBar();
     this.renderTable();
     this.updateFieldStates();
@@ -223,7 +230,6 @@ export class SettingsView {
     this.renderValidation();
     this.renderAdvanced();
     this.renderAppBox();
-    this.renderAbout();
     this.updateFieldStates();
     this.updateLive();
   }
@@ -288,9 +294,10 @@ export class SettingsView {
     const n = d.flaps.length;
 
     const unit = this.app.displayUnits.units;
+    const fieldSpeed=(value:number|null)=>value===null?'':String(Math.round(knotsToUnit(value,unit)*10)/10);
     const storeSpeed = (text: string): number | null => {
       const n = numberOrNull(text);
-      return n === null ? null : unitToKnots(n, unit);
+      return n === null ? null : unitToKnots(Math.round(n*10)/10, unit);
     };
     const withUnit = (inp: HTMLInputElement, text = unitLabel(unit), cls = '') => h('span', { class: 'fh-speedbox' + cls }, inp, h('span', { class: 'fh-insuffix', 'aria-hidden': 'true' }, h('span', {}, text)));
     const [lightName, heavyName] = this.weightMode === 'live' ? ['Min weight', 'Max weight'] : ['No ballast', 'Max ballast'];
@@ -301,9 +308,9 @@ export class SettingsView {
         { class: 'fh-erow fh-speedrow ' + cls },
         nameEl ?? h('div', { class: 'fh-rowname' }, title),
         h('label', { class: 'fh-sub' }, lightName),
-        withUnit(this.fieldInput(path + '.no_ballast_kt', formatSpeedField(s.no_ballast_kt, unit), { cls: 'fh-speed', step: '1', onInput: (t) => { get().no_ballast_kt = storeSpeed(t); }, label: title + ' ' + lightName })),
+        withUnit(this.fieldInput(path + '.no_ballast_kt', fieldSpeed(s.no_ballast_kt), { cls: 'fh-speed', step: '0.1', onInput: (t) => { get().no_ballast_kt = storeSpeed(t); }, label: title + ' ' + lightName })),
         h('label', { class: 'fh-sub' }, heavyName),
-        withUnit(this.fieldInput(path + '.max_ballast_kt', formatSpeedField(s.max_ballast_kt, unit), { cls: 'fh-speed', step: '1', placeholder: isEnd ? 'same' : '', onInput: (t) => { get().max_ballast_kt = storeSpeed(t); }, label: title + ' ' + heavyName })),
+        withUnit(this.fieldInput(path + '.max_ballast_kt', fieldSpeed(s.max_ballast_kt), { cls: 'fh-speed', step: '0.1', placeholder: isEnd ? 'same' : '', onInput: (t) => { get().max_ballast_kt = storeSpeed(t); }, label: title + ' ' + heavyName })),
       );
     };
 
@@ -391,7 +398,7 @@ export class SettingsView {
             step: '1',
             label: 'Max (Vne)',
             onInput: (t) => {
-              d.vne = storeSpeed(t);
+              const value=numberOrNull(t);d.vne = value===null?null:unitToKnots(value,unit);
             },
           })),
         ),
@@ -627,6 +634,12 @@ export class SettingsView {
     this.appBox.appendChild(h('details', { class: 'fh-details' }, h('summary', null, 'Window and app'), ...rows));
   }
 
+  private openAbout(): void {
+    this.renderAbout();
+    this.aboutBox.showModal();
+    this.aboutBox.querySelector<HTMLButtonElement>('.fh-about-close')?.focus();
+  }
+
   private renderAbout(): void {
     const app = this.app;
     clear(this.aboutBox);
@@ -655,6 +668,7 @@ export class SettingsView {
             h('button', { class: 'fh-btn', type: 'button', onclick: open('project') }, 'Project page'),
             h('button', { class: 'fh-btn', type: 'button', onclick: open('issues') }, 'Report a problem'),
             h('button', { class: 'fh-btn', type: 'button', onclick: () => void copy() }, 'Copy version info'),
+            h('button', { class: 'fh-btn fh-about-close', type: 'button', onclick: () => this.aboutBox.close() }, 'Close'),
             copyState))));
   }
 

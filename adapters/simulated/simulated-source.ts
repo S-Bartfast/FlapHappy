@@ -1,5 +1,8 @@
 import type { DataSource, SimSample } from '../../core/sim';
 import { emptySample } from '../../core/sim';
+import type { Profile } from '../../core/types';
+import { validWeightAnchors, usesManualBallast } from '../../core/weight';
+import { handleIndexOf } from '../../core/profile';
 
 export type Fault =
   | 'none'
@@ -52,6 +55,34 @@ export function defaultControls(): SimControls {
   };
 }
 
+/** Physical positions, not display groups. An incomplete label list has no named selector. */
+export function demoFlapPositions(profile: Profile | null): {index:number;label:string}[] {
+  if (!profile || !profile.flaps.length) return [];
+  const items = profile.flaps.map((f,i)=>({index:handleIndexOf(profile,i),label:f.label.trim()}));
+  return items.every(x=>x.label&&Number.isInteger(x.index)&&x.index>=0) &&
+    new Set(items.map(x=>x.label)).size===items.length && new Set(items.map(x=>x.index)).size===items.length ? items : [];
+}
+export function primeDemoFlaps(controls:SimControls, profile:Profile|null):boolean {
+  const positions=demoFlapPositions(profile);
+  if(!positions.length)return false;
+  const n=Math.max(...positions.map(x=>x.index))+1;
+  const metadata=profile?.handle_count;
+  const count=typeof metadata==='number'&&Number.isInteger(metadata)&&metadata>=n?metadata:n;
+  const index=positions.some(x=>x.index===controls.flapIndex)?controls.flapIndex:
+    positions.reduce((a,b)=>Math.abs(a.index-controls.flapIndex)<=Math.abs(b.index-controls.flapIndex)?a:b).index;
+  const changed=controls.flapCount!==count||controls.flapIndex!==index;
+  controls.flapCount=count;controls.flapIndex=index;
+  return changed;
+}
+
+/** Synthetic Demo only: use the selected profile's actual Light reference
+ * when no positive simulated weight exists. Never use this on live samples. */
+export function primeDemoWeight(controls: SimControls, profile: Profile | null): boolean {
+  if (!profile || !validWeightAnchors(profile) || usesManualBallast(profile) ||
+      (typeof controls.totalWeightKg === 'number' && isFinite(controls.totalWeightKg) && controls.totalWeightKg > 0)) return false;
+  controls.totalWeightKg = profile.weight_kg.light!;
+  return true;
+}
 /**
  * Drives the UI without a sim. Controls are mutated by the dev panel or scenarios; `tick` produces
  * the sample (the timer calls it at 10 Hz; tests call it directly with a fake clock).

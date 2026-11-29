@@ -195,3 +195,7 @@ Existing stall IAS remains authoritative when supplied. Leave both stall inputs 
 
 ### Recommendation highlight
 Enable **Highlight suggested flap** in Settings to highlight the different flap band suggested by the current IAS in the full ribbon (light amber). The actual handle stays blue. It defaults off, and no highlight is shown on the ground, when the live handle/IAS or valid speeds are unavailable, above the applicable IAS range, or when the suggestion matches the actual band. Valid in-flight IAS below the lower edge, including zero, retains the slowest-band highlight independently of the existing 25 kt visual greying threshold.
+
+In Demo, the flap selector lists every physical position in the active profile, even when a divider is hidden. With no usable profile, the raw handle index and count remain available. A live-weight profile supplies its Light reference as the initial simulated weight when no weight is set; clearing the weight deliberately tests missing telemetry.
+
+Settings includes an on-demand About dialog. Narrow valid flap bands are advisories naming the adjacent transitions and showing the gap in the selected speed unit; the existing 2 kt minimum and 4 kt advisory threshold are unchanged.

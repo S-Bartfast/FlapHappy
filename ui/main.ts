@@ -33,7 +33,7 @@ async function boot(): Promise<void> {
       realSource: new BridgeDataSource(bridge, info.source),
       sim,
       compact: q.get('compact') === '1',
-      mountDevPanel: info.dev ? mountDevPanel : undefined,
+      mountDevPanel,
     });
   } else {
     const seed = q.get('seed') ?? 'demo';

@@ -1,6 +1,6 @@
 import { h, setText } from '../../ui/dom';
 import type { App } from '../../ui/app';
-import { FAULTS, defaultControls, type Fault, type SimControls } from './simulated-source';
+import { FAULTS, defaultControls, primeDemoWeight, demoFlapPositions, primeDemoFlaps, type Fault, type SimControls } from './simulated-source';
 import { ScenarioPlayer, type Scenario } from './scenario';
 import { handleIndexOf } from '../../core/profile';
 import iasSweep from './scenarios/ias-sweep.json';
@@ -20,7 +20,10 @@ export function mountDevPanel(container: HTMLElement, app: App, storage?: DevPan
   const sim = app.sim;
   const c = sim.controls;
   restoreControls(c, storage);
-  const save = () => saveControls(c, storage);
+  const saved=storage?.load() as {profileId?:unknown;weightUnavailable?:unknown}|null;
+  let profileId=typeof saved?.profileId==='string'?saved.profileId:null;
+  let weightUnavailable=saved?.weightUnavailable===true;
+  const save = () => saveControls(c, storage,profileId,weightUnavailable);
   const readouts: Record<string, HTMLElement> = {};
   const row = (...kids: Array<HTMLElement | null>) => h('div', { class: 'fh-devrow' }, ...kids);
   const lab = (t: string) => h('label', { class: 'fh-devlab' }, t);
@@ -35,6 +38,11 @@ export function mountDevPanel(container: HTMLElement, app: App, storage?: DevPan
     save();
     sim.tick(0);
   }
+
+  const weightNum = h('input',{type:'number',min:'0',step:'1',class:'fh-in','aria-label':'Simulated weight (kg)',value:c.totalWeightKg===null?'':String(c.totalWeightKg),oninput:(e:Event)=>{
+    const v=(e.target as HTMLInputElement).value;c.totalWeightKg=v===''?null:Number(v);weightUnavailable=c.totalWeightKg===null||c.totalWeightKg<=0;save();sim.tick(0);
+  }}) as HTMLInputElement;
+  function paintWeight():void { if(document.activeElement!==weightNum)weightNum.value=c.totalWeightKg===null?'':String(c.totalWeightKg); }
 
   const aglRange = h('input', { type: 'range', min: '0', max: '2000', step: '10', value: String(c.aglFt), class: 'fh-dev-aglrange', 'aria-label': 'Simulated AGL', oninput: (e: Event) => setAgl(Number((e.target as HTMLInputElement).value)) }) as HTMLInputElement;
   const aglNum = h('input', { type: 'number', min: '0', max: '20000', step: '10', value: String(c.aglFt), class: 'fh-in fh-dev-agl', 'aria-label': 'Simulated height above ground', oninput: (e: Event) => setAgl(Number((e.target as HTMLInputElement).value)) }) as HTMLInputElement;
@@ -65,6 +73,7 @@ export function mountDevPanel(container: HTMLElement, app: App, storage?: DevPan
   function showFlap(): void {
     if (flapBox.value !== String(c.flapIndex)) flapBox.value = String(c.flapIndex);
     flapBox.max = String(maxFlap());
+    named.value=String(c.flapIndex);
   }
   function setFlap(v: number): void {
     c.flapIndex = Math.max(0, Math.min(maxFlap(), v));
@@ -73,7 +82,27 @@ export function mountDevPanel(container: HTMLElement, app: App, storage?: DevPan
     sim.tick(0);
   }
   const count = h('input', { type: 'number', min: '0', max: '16', value: String(c.flapCount), class: 'fh-in fh-dev-count', 'aria-label': 'Simulated flap count', oninput: (e: Event) => { c.flapCount = Math.max(0, Math.round(Number((e.target as HTMLInputElement).value) || 0)); clampFlapIndex(c); showFlap(); save(); sim.tick(0); } }) as HTMLInputElement;
-  showFlap();
+  const named = h('select', {class:'fh-select fh-dev-position','aria-label':'Simulated flap position',onchange:(e:Event)=>setFlap(Number((e.target as HTMLSelectElement).value))}) as HTMLSelectElement;
+  const namedRow=row(lab('Flap position'),named);
+  const rawRow=row(lab('Flap handle index'),flapBox,lab('count'),count);
+  function updateFlaps():boolean {
+    const positions=demoFlapPositions(app.profile);
+    const key=JSON.stringify(positions);
+    if(named.dataset.mapping!==key){stop();named.replaceChildren(...positions.map(p=>h('option',{value:String(p.index)},p.label)));named.dataset.mapping=key;}
+    namedRow.hidden=!positions.length;rawRow.hidden=!!positions.length;
+    const changed=primeDemoFlaps(c,app.profile);
+    named.value=String(c.flapIndex);count.value=String(c.flapCount);showFlap();return changed;
+  }
+  app.onDemoProfileChanged=()=>{
+    const id=app.profile?.id??null;
+    const flapChanged=updateFlaps();
+    const changed=id!==profileId;
+    if(changed){weightUnavailable=false;stop();}
+    const primed=!weightUnavailable&&primeDemoWeight(c,app.profile);
+    if(primed)weightNum.value=String(c.totalWeightKg);
+    profileId=id;
+    paintWeight();if(changed||primed||flapChanged){save();sim.tick(0);}
+  };
 
   const toggle = (label: string, key: 'connected' | 'inFlight' | 'onGround', cls: string) =>
     h('label', { class: 'fh-check' }, h('input', { type: 'checkbox', class: cls, checked: c[key], onchange: (e: Event) => { c[key] = (e.target as HTMLInputElement).checked; save(); sim.tick(0); } }), ' ' + label);
@@ -117,7 +146,7 @@ export function mountDevPanel(container: HTMLElement, app: App, storage?: DevPan
       if (out.inFlight !== undefined) c.inFlight = out.inFlight;
       if (out.onGround !== undefined) c.onGround = out.onGround;
       if (out.iasKt !== undefined) setIas(out.iasKt);
-      if (out.flapIndex !== undefined) c.flapIndex = out.flapIndex;
+      if (out.flapIndex !== undefined) { c.flapIndex = out.flapIndex; primeDemoFlaps(c,app.profile); }
       if (out.fault !== undefined) c.fault = out.fault;
       if (out.ballast !== undefined) app.setBallast(out.ballast, true);
       showFlap();
@@ -129,6 +158,8 @@ export function mountDevPanel(container: HTMLElement, app: App, storage?: DevPan
   const reset = () => {
     stop();
     Object.assign(c, defaultControls());
+    weightUnavailable=false;primeDemoWeight(c,app.profile);
+    primeDemoFlaps(c,app.profile);
     save();
     container.removeChild(panel);
     mountDevPanel(container, app, storage);
@@ -140,19 +171,20 @@ export function mountDevPanel(container: HTMLElement, app: App, storage?: DevPan
         h('span', {}, 'DEV: simulated source'),
         h('button', { class: 'fh-btn fh-dev-reset', type: 'button', onclick: reset }, 'Reset Demo controls')),
       row(lab('IAS'), iasRange, iasNum, lab('kt')),
-      row(lab('Simulated weight (kg)'), h('input', { type: 'number', min: '0', step: '1', class: 'fh-in', value: c.totalWeightKg === null ? '' : String(c.totalWeightKg), 'aria-label': 'Simulated weight (kg)', oninput: (e: Event) => { const v = (e.target as HTMLInputElement).value; c.totalWeightKg = v ? Number(v) : null; save(); sim.tick(0); } })),
+      row(lab('Simulated weight (kg)'),weightNum),
       row(lab('AGL'), aglRange, aglNum, lab('ft')),
       row(lab('Wind'), windRange, windNum, lab('kt')),
-      row(lab('Flap handle index'), flapBox, lab('count'), count, lab('title'), title),
+      namedRow, rawRow, row(lab('title'),title),
       row(toggle('connected', 'connected', 'fh-dev-connected'), toggle('in flight (not paused)', 'inFlight', 'fh-dev-inflight'), toggle('on ground', 'onGround', 'fh-dev-ground')),
       row(lab('Inject fault'), ...faultBtns, readouts.fault),
       row(lab('Scenario'), scenSel, h('button', { class: 'fh-btn fh-dev-play', type: 'button', onclick: play }, 'Play'), h('button', { class: 'fh-btn fh-dev-stop', type: 'button', onclick: stop }, 'Stop'), ballastSweepBtn, scenState),
     ),
   );
+  if(app.profile)app.onDemoProfileChanged();else updateFlaps();
   sim.tick(0);
 }
 
-type SavedControls = Pick<SimControls, 'iasKt' | 'totalWeightKg' | 'aglFt' | 'windKt' | 'flapIndex' | 'flapCount' | 'title' | 'connected' | 'inFlight' | 'onGround'>;
+type SavedControls = Pick<SimControls, 'iasKt' | 'totalWeightKg' | 'aglFt' | 'windKt' | 'flapIndex' | 'flapCount' | 'title' | 'connected' | 'inFlight' | 'onGround'> & {profileId?:string|null;weightUnavailable?:boolean};
 
 /** Where the panel keeps its control values between sessions. `load` may return anything; it is validated here. */
 export interface DevPanelStorage {
@@ -160,9 +192,9 @@ export interface DevPanelStorage {
   save(data: SavedControls): void;
 }
 
-function saveControls(c: SimControls, storage: DevPanelStorage | undefined): void {
+function saveControls(c: SimControls, storage: DevPanelStorage | undefined,profileId:string|null,weightUnavailable:boolean): void {
   if (!storage) return;
-  storage.save({ iasKt: c.iasKt, totalWeightKg: c.totalWeightKg, aglFt: c.aglFt, windKt: c.windKt, flapIndex: c.flapIndex, flapCount: c.flapCount, title: c.title, connected: c.connected, inFlight: c.inFlight, onGround: c.onGround });
+  storage.save({ profileId, weightUnavailable, iasKt: c.iasKt, totalWeightKg: c.totalWeightKg, aglFt: c.aglFt, windKt: c.windKt, flapIndex: c.flapIndex, flapCount: c.flapCount, title: c.title, connected: c.connected, inFlight: c.inFlight, onGround: c.onGround });
 }
 
 function restoreControls(c: SimControls, storage: DevPanelStorage | undefined): void {

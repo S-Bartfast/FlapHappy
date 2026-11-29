@@ -1,3 +1,6 @@
+import { flapGroups } from './scale';
+import { knotsToUnit, unitLabel, type SpeedUnit } from './units';
+import { usesManualBallast } from './weight';
 import type { FlapPosition, Issue, IssueCategory, Profile, ValidationResult } from './types';
 
 export interface ValidateOptions {
@@ -5,6 +8,8 @@ export interface ValidateOptions {
   liveHandleCount?: number | null;
   /** The editor explicitly selected live weight; both anchors are then required. */
   requireWeightAnchors?: boolean;
+  /** Units affect message presentation only; validation always compares knots. */
+  speedUnit?: SpeedUnit;
 }
 
 export const MIN_BUCKET_ERROR_KT = 2;
@@ -102,7 +107,24 @@ export function validateProfile(p: Profile, opts: ValidateOptions = {}): Validat
   }
 
   // --- Required numbers ---
+  const unit=opts.speedUnit??'kt';
+  const speed=(kt:number)=>String(Math.round(knotsToUnit(kt,unit)*10)/10)+' '+unitLabel(unit);
+  const liveMode=opts.requireWeightAnchors??!usesManualBallast(p);
+  const lightLabel=liveMode?'Light':'No Ballast', heavyLabel=liveMode?'Heavy':'Max Ballast';
   const b = boundaryVectors(p);
+  const boundaryName=(i:number)=>{
+    const index=Number(/^transitions\[(\d+)\]/.exec(b.paths[i].no)?.[1]);
+    if(Number.isInteger(index))return 'Transition '+p.flaps[index].label+' → '+p.flaps[index+1].label;
+    return b.names[i];
+  };
+  const groups=flapGroups(p);
+  const narrowBand=(i:number,end:'no'|'max',gap:number):string=>{
+    const label=groups.labels[i-1]??'?';
+    const subject=(groups.members[i-1]?.length??0)>1?'Flap group '+label:'Flap '+label;
+    const condition=liveMode?(end==='no'?'at light weight':'at heavy weight'):(end==='no'?'with no ballast':'with max ballast');
+    const boundary=(k:number)=>boundaryName(k).replace(/^Transition /,'');
+    return subject+' '+condition+': only '+speed(gap)+' between '+boundary(i-1)+' and '+boundary(i)+'.';
+  };
   const barNeeded = n >= 1;
   const checkBar = barNeeded || (isNum(p.vs_min.no_ballast_kt) && isNum(p.vne));
   if (barNeeded) {
@@ -116,13 +138,12 @@ export function validateProfile(p: Profile, opts: ValidateOptions = {}): Validat
       }
       const isEnd = i === 0;
       if(isEnd&&p.vs_min.no_ballast_kt===null&&p.vs_min.max_ballast_kt===null)return;
-      const transitionIndex=Number(/^transitions\[(\d+)\]/.exec(b.paths[i].no)?.[1]);
-      const label = isEnd ? name : `${name} (${p.flaps[transitionIndex]?.label ?? '?'} -> ${p.flaps[transitionIndex+1]?.label ?? '?'})`;
+      const label = boundaryName(i);
       const noOk = isNum(b.no[i]) && (b.no[i] as number) > 0;
       const maxOk = isNum(b.max[i]) && (b.max[i] as number) > 0;
-      if (!noOk) add('error', 'speeds', 'speed-missing', `${label}: No Ballast speed is required`, b.paths[i].no);
+      if (!noOk) add('error', 'speeds', 'speed-missing', `${label}: ${lightLabel} speed is required`, b.paths[i].no);
       if (!maxOk && (noOk || !isEnd)) {
-        add('error', 'speeds', 'speed-missing', `${label}: Max Ballast speed is required`, b.paths[i].max);
+        add('error', 'speeds', 'speed-missing', `${label}: ${heavyLabel} speed is required`, b.paths[i].max);
       }
     });
   }
@@ -130,8 +151,8 @@ export function validateProfile(p: Profile, opts: ValidateOptions = {}): Validat
   // --- Ascending, strictly, separately for both ends ---
   if (checkBar) {
     const ends: Array<{ key: 'no' | 'max'; label: string }> = [
-      { key: 'no', label: 'No Ballast' },
-      { key: 'max', label: 'Max Ballast' },
+      { key: 'no', label: lightLabel },
+      { key: 'max', label: heavyLabel },
     ];
     for (const end of ends) {
       const v = b[end.key];
@@ -139,14 +160,14 @@ export function validateProfile(p: Profile, opts: ValidateOptions = {}): Validat
         const cur = v[i];
         const prev = v[i - 1];
         if (!isNum(cur) || !isNum(prev)) continue;
-        const curName = i === v.length - 1 ? b.names[i] : `${b.names[i]} (${end.label})`;
-        const prevName = `${b.names[i - 1]} (${end.label})`;
+        const curName = i === v.length - 1 ? boundaryName(i) : `${boundaryName(i)} (${end.label})`;
+        const prevName = `${boundaryName(i - 1)} (${end.label})`;
         if (cur <= prev) {
           add(
             'error',
             'speeds',
             'not-ascending',
-            `${curName} ${cur} must be above ${prevName} ${prev}`,
+            `${curName} ${speed(cur)} must be above ${prevName} ${speed(prev)}`,
             b.paths[i][end.key],
           );
         } else if (n >= 1 && cur - prev < MIN_BUCKET_ERROR_KT) {
@@ -154,7 +175,7 @@ export function validateProfile(p: Profile, opts: ValidateOptions = {}): Validat
             'error',
             'speeds',
             'bucket-too-narrow',
-            `${curName} ${cur} is less than ${MIN_BUCKET_ERROR_KT} kt above ${prevName} ${prev}`,
+            `${curName} ${speed(cur)} is less than ${speed(MIN_BUCKET_ERROR_KT)} above ${prevName} ${speed(prev)}`,
             b.paths[i][end.key],
           );
         } else if (n >= 1 && cur - prev < MIN_BUCKET_WARN_KT) {
@@ -162,7 +183,7 @@ export function validateProfile(p: Profile, opts: ValidateOptions = {}): Validat
             'warning',
             'speeds',
             'bucket-narrow',
-            `${curName} ${cur} is only ${Math.round((cur - prev) * 10) / 10} kt above ${prevName} ${prev}`,
+            narrowBand(i,end.key,cur-prev),
             b.paths[i][end.key],
           );
         }
@@ -176,7 +197,7 @@ export function validateProfile(p: Profile, opts: ValidateOptions = {}): Validat
       const no = b.no[i];
       const mx = b.max[i];
       if (isNum(no) && isNum(mx) && mx < no) {
-        add('warning', 'speeds', 'ballast-direction', `${b.names[i]}: Max Ballast ${mx} is below No Ballast ${no} (heavier normally means higher speeds)`, b.paths[i].max);
+        add('warning', 'speeds', 'ballast-direction', `${boundaryName(i)}: ${heavyLabel} ${speed(mx)} is below ${lightLabel} ${speed(no)} (heavier normally means higher speeds)`, b.paths[i].max);
       }
     };
     for (let i = 0; i < b.names.length - 1; i++) dirCheck(i);

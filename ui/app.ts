@@ -11,7 +11,7 @@ import { selectProfileId } from '../core/select';
 import { AGL_AVERAGE_MS, RollingAverage, effectiveBoundaries, smoothStep } from '../core/scale';
 import { clamp01, cloneProfile, exportProfileJson, parseProfileJson, profileLabel } from '../core/profile';
 import { defaultSettings } from '../core/settings';
-import { SimulatedSource } from '../adapters/simulated/simulated-source';
+import { SimulatedSource, primeDemoWeight, primeDemoFlaps } from '../adapters/simulated/simulated-source';
 import { PRESETS } from '../profiles';
 import { clear, h, setText, toggleClass } from './dom';
 import { StripView } from './strip';
@@ -81,6 +81,8 @@ export class App {
   private manualPick = false;
   private sessionRevision = -1;
   private sessionReady = false;
+  private devHost?: HTMLElement;
+  onDemoProfileChanged?: ()=>void;
   private pendingImport: ImportDraft | null = null;
 
   constructor(private deps: AppDeps) {}
@@ -124,6 +126,7 @@ export class App {
         }
       }
     }
+    this.usingSim = this.deps.info.source === 'simulated' || this.settings.ui.demo_mode || !this.deps.realSource;
     this.buildUi();
     void this.refreshPanelUpdateIndicator();
     this.installDrop();
@@ -138,7 +141,6 @@ export class App {
       else this.renderAll();
     }
 
-    this.usingSim = this.deps.info.source === 'simulated' || this.settings.ui.demo_mode || !this.deps.realSource;
     this.startSource();
     this.applyHostSettings();
     const bridge = window.flapHappyBridge;
@@ -217,11 +219,14 @@ export class App {
     this.settingsHost = h('div', { class: 'fh-settings-host' });
     root.appendChild(this.displayView);
     root.appendChild(this.settingsHost);
-    if (this.deps.info.dev && this.deps.mountDevPanel) {
-      const dev = h('div', { class: 'fh-dev' });
-      root.appendChild(dev);
-      this.deps.mountDevPanel(dev, this);
-    }
+    this.updateDemoControls();
+  }
+
+  private updateDemoControls():void {
+    if(!this.deps.mountDevPanel)return;
+    if(!this.usingSim){if(this.devHost)this.devHost.hidden=true;return;}
+    if(!this.devHost){this.devHost=h('div',{class:'fh-dev'});this.deps.root.appendChild(this.devHost);this.deps.mountDevPanel(this.devHost,this);}
+    this.devHost.hidden=false;
   }
 
   private installDrop(): void {
@@ -271,7 +276,7 @@ export class App {
     this.lastSample = null;
     if (d.info.mainWindow && d.realSource) {
       d.realSource.start((s) => this.onSample(s));
-      if (this.usingSim) d.sim.start(() => {}); // synthetic control updates only; the session emits samples
+      if (this.usingSim) {this.syncSimToProfile();d.sim.start(() => {});} // synthetic control updates only; the session emits samples
     } else if (this.usingSim) {
       this.syncSimToProfile();
       d.sim.start((s) => this.onSample(s));
@@ -284,17 +289,23 @@ export class App {
   setDemoMode(on: boolean): void {
     this.settings.ui.demo_mode = on;
     this.usingSim = on || this.deps.info.source === 'simulated' || !this.deps.realSource;
+    this.updateDemoControls();
     this.startSource();
     this.persistSoon();
     this.renderAll();
   }
 
-  /** Keep the simulated L var consistent with the active profile. The flap count stays at the sim's own setting. */
-  syncSimToProfile(): void {
-    const p = this.profile;
-    const sim = this.deps.sim;
-    if (!p) return;
-    sim.setLvarName(p.current_flap.lvar_name);
+  /** Synthetic controls follow the active saved profile, never an editor draft or real telemetry. */
+  syncSimToProfile():void {
+    const p=this.profile,sim=this.deps.sim;
+    sim.setLvarName(p?.current_flap.lvar_name??null);
+    if(!this.usingSim)return;
+    if(this.onDemoProfileChanged)this.onDemoProfileChanged();
+    else {
+      const changed=primeDemoFlaps(sim.controls,p);
+      const primed=primeDemoWeight(sim.controls,p);
+      if(changed||primed)sim.tick(0);
+    }
   }
 
   private onSample(s: SimSample): void {
@@ -360,8 +371,8 @@ export class App {
       this.smoothIas = this.smoothAgl = this.avgAgl = null;
       this.aglAverage.reset();
       this.smoothAt = 0;
-      this.syncSimToProfile();
     }
+    this.syncSimToProfile();
     if (this.profile) {
       this.settings.last_profile_id = this.profile.id;
       if (usesManualBallast(this.profile)) this.settings.ballast_by_profile[this.profile.id] = session.ballast;

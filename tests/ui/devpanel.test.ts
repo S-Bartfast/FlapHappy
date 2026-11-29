@@ -16,14 +16,14 @@ describe('dev control panel drives the simulated feed', () => {
     await page.fill('.fh-dev-iasnum', '95');
     await page.waitForTimeout(400);
     expect(await page.$eval('.fh-display .fh-readout', (e) => e.textContent)).toBe('95 kt');
-    await page.fill('.fh-dev-flap', '5');
+    await page.selectOption('.fh-dev-position', '5');
     await page.waitForTimeout(300);
     expect(await page.$$eval('.fh-display .fh-cell.current', (e) => e.map((x) => x.textContent))).toEqual(['5']);
-    await page.focus('.fh-dev-flap');
-    await page.keyboard.press('ArrowDown');
-    expect(await page.inputValue('.fh-dev-flap')).toBe('4');
-    await page.fill('.fh-dev-flap', '9');
-    expect(await page.inputValue('.fh-dev-flap')).toBe('7');
+    expect(await page.locator('.fh-dev-position option').count()).toBe(8);
+    expect(await page.locator('.fh-dev-position option[value="7"]').textContent()).toBe('L');
+    await page.selectOption('.fh-dev-position','7');
+    expect(await page.inputValue('.fh-dev-position')).toBe('7');
+    expect(await page.isVisible('.fh-dev-count')).toBe(false);
     await page.click('.fh-fault[data-fault="unreadable"]');
     await page.waitForTimeout(300);
     expect(await page.$eval('.fh-display .fh-badge', (e) => e.textContent)).toBe('FLAP ?');
@@ -39,6 +39,23 @@ describe('dev control panel drives the simulated feed', () => {
     await page.close();
   });
 
+  it('refreshes named physical positions for a different custom profile without using visible divider groups',async()=>{
+    const page=await env.newPage('?seed=demo');
+    await page.selectOption('.fh-dev-position','7');
+    await page.selectOption('.fh-dev-scen','1');await page.click('.fh-dev-play');
+    const result=await page.evaluate(async()=>{
+      const {app,sim}=(window as any).__flapHappy;
+      const p=structuredClone(app.profile);
+      p.id='demo-custom-four';p.flaps=p.flaps.slice(0,4);p.transitions=p.transitions.slice(0,3);p.transitions[0].exclude_from_display=true;p.handle_count=4;
+      await app.store.save(p);await app.activate(p.id,true);
+      return {index:sim.controls.flapIndex,count:sim.controls.flapCount};
+    });
+    expect(result).toEqual({index:3,count:4});
+    expect(await page.locator('.fh-devstate').last().textContent()).toBe('idle');
+    expect(await page.locator('.fh-dev-position option').count()).toBe(4);
+    expect(await page.locator('.fh-dev-position option[value="3"]').textContent()).toBe('L');
+    await page.close();
+  });
   it('scenarios run: the IAS sweep moves the marker across the whole bar, the lever sequence steps through every row', async () => {
     const page = await env.newPage('?seed=demo', { width: 820, height: 900 });
     await page.evaluate(() => {
@@ -71,19 +88,19 @@ describe('dev control panel drives the simulated feed', () => {
   it('remembers the control values for the next session', async () => {
     const page = await env.newPage('?seed=demo', { width: 820, height: 900 });
     await page.fill('.fh-dev-iasnum', '73');
-    await page.fill('.fh-dev-flap', '2');
+    await page.selectOption('.fh-dev-position', '2');
     await page.uncheck('.fh-dev-connected');
     await page.reload();
-    await page.waitForSelector('.fh-dev-flap');
+    await page.waitForSelector('.fh-dev-position');
     expect(await page.inputValue('.fh-dev-iasnum')).toBe('73');
-    expect(await page.inputValue('.fh-dev-flap')).toBe('2');
+    expect(await page.inputValue('.fh-dev-position')).toBe('2');
     expect(await page.isChecked('.fh-dev-connected')).toBe(false);
     expect(await page.$eval('.fh-display .fh-status', (e) => e.textContent)).toContain('Waiting for MSFS...');
     await page.close();
   });
 
   it('keeps the handle index inside the flap count, live and after a restart', async () => {
-    const page = await env.newPage('?seed=demo', { width: 820, height: 900 });
+    const page = await env.newPage('?seed=none', { width: 820, height: 900 });
     await page.fill('.fh-dev-count', '8');
     await page.fill('.fh-dev-flap', '7');
     expect(await page.inputValue('.fh-dev-flap')).toBe('7');
@@ -105,7 +122,7 @@ describe('dev control panel drives the simulated feed', () => {
   });
 
   it('resets the controls to their defaults, and the reset is remembered', async () => {
-    const page = await env.newPage('?seed=demo', { width: 820, height: 900 });
+    const page = await env.newPage('?seed=none', { width: 820, height: 900 });
     await page.fill('.fh-dev-iasnum', '73');
     await page.fill('.fh-dev-count', '4');
     await page.fill('.fh-dev-flap', '3');

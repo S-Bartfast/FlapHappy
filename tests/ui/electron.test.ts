@@ -818,7 +818,10 @@ describe.skipIf(!canRun)('visible control window and optional external panel', (
       await page.fill('[data-path="weight_kg.light"]','400');await page.fill('[data-path="weight_kg.heavy"]','600');
       await page.click('.fh-settings .fh-save');await page.waitForFunction(()=>document.querySelector('.fh-savestate')?.textContent==='Saved and applied');
       await external.waitForSelector('.fh-weight-row');expect(await external.locator('.fh-ballast-row').count()).toBe(0);
-      expect(await page.locator('.fh-liveline').textContent()).toContain('unavailable');
+      await page.waitForFunction(()=>document.querySelector('.fh-liveline')?.textContent?.includes('400 kg'));
+      await page.getByRole('spinbutton',{name:'Simulated weight (kg)'}).fill('');
+      await external.waitForFunction(()=>document.body.innerText.includes('Flying weight unavailable'));
+      await page.waitForFunction(()=>document.querySelector('.fh-liveline')?.textContent?.includes('unavailable'));
       await page.selectOption('.fh-weight-mode','manual');await page.click('.fh-settings .fh-save');await page.waitForFunction(()=>document.querySelector('.fh-savestate')?.textContent==='Saved and applied');
       await read(external, '50% 100 L', ['45', '59', '82']);
       expect(JSON.parse(fs.readFileSync(path.join(ud,'profiles',legacy.id+'.json'),'utf8')).weight_kg).toEqual({light:null,heavy:null});
@@ -922,4 +925,50 @@ it.skipIf(!canRun)('launch display units reach both panels and remain session-on
     expect(await page.locator('.fh-unitbtn.on:disabled').count()).toBe(0);
     expect(await page.locator('.fh-unitbtn.on').allTextContents()).toEqual(['km/h','ft','kg','Follow airspeed']);
   } finally {await browser?.close();await session.app.close().catch(()=>{});}
+});
+it.skipIf(!canRun)('opens About on demand in the native main window without losing the profile draft',async()=>{
+  const ud=fs.mkdtempSync(path.join(os.tmpdir(),'fh-about-dialog-'));
+  const profile=makeProfile(3,{id:'about-dialog-custom'});
+  fs.mkdirSync(path.join(ud,'profiles'));fs.writeFileSync(path.join(ud,'profiles',profile.id+'.json'),exportProfileJson(profile));
+  fs.writeFileSync(path.join(ud,'settings.json'),JSON.stringify({schema:'flaphappy.settings/1',last_profile_id:profile.id,active_by_title:{'Simulated glider':profile.id}}));
+  const {app,page}=await launch(ud);
+  try{
+    await page.click('.fh-main-settings');await page.waitForSelector('[data-path="flaps[0].label"]');
+    const field=page.locator('[data-path="flaps[0].label"]');await field.fill('My draft');
+    const before=await page.evaluate(()=>(window as any).__flapHappy.app.unsaved);
+    const about=page.getByRole('button',{name:'About',exact:true});expect(await page.locator('.fh-aboutbox').isVisible()).toBe(false);
+    await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setSize(480,360));
+    await about.focus();await page.keyboard.press('Enter');
+    const dialog=page.getByRole('dialog',{name:'About Flap Happy'});await dialog.waitFor();
+    expect(await dialog.locator('.fh-about-ver').textContent()).toBe('Version 1.1.0');
+    expect(await dialog.locator('img').evaluate((e:HTMLImageElement)=>e.complete&&e.naturalWidth>0)).toBe(true);
+    expect(await dialog.getByRole('button',{name:'Copy version info'}).count()).toBe(1);
+    expect(await dialog.evaluate(e=>{const b=e.getBoundingClientRect();return b.width<=innerWidth&&b.height<=innerHeight})).toBe(true);
+    await page.keyboard.press('Escape');await dialog.waitFor({state:'hidden'});
+    expect(await about.evaluate(e=>document.activeElement===e)).toBe(true);
+    expect(await field.inputValue()).toBe('My draft');expect(await page.evaluate(()=>(window as any).__flapHappy.app.unsaved)).toEqual(before);
+    await about.click();await dialog.getByRole('button',{name:'Close',exact:true}).click();await dialog.waitFor({state:'hidden'});
+    expect(await about.evaluate(e=>document.activeElement===e)).toBe(true);
+  }finally{await app.close();fs.rmSync(ud,{recursive:true,force:true});}
+});
+it.skipIf(!canRun)('switches missing-weight Replay to usable Demo and back without inventing live weight',async()=>{
+  const ud=fs.mkdtempSync(path.join(os.tmpdir(),'fh-demo-mode-weight-')),trace=path.join(ud,'missing-weight.jsonl');
+  const p=makeProfile(3,{id:'weight-mode-custom'});fs.mkdirSync(path.join(ud,'profiles'));fs.writeFileSync(path.join(ud,'profiles',p.id+'.json'),exportProfileJson(p));
+  fs.writeFileSync(path.join(ud,'settings.json'),JSON.stringify({schema:'flaphappy.settings/1',last_profile_id:p.id,active_by_title:{'Replay weight missing':p.id},ui:{show_transitions:true}}));
+  fs.writeFileSync(trace,Array.from({length:15},(_,i)=>JSON.stringify(sample({t:1000+i*100,totalWeightKg:null,flapCount:3,flapIndex:1,aircraftTitle:'Replay weight missing'}))).join('\n'));
+  const {app,page}=await launch(ud,['--source=replay','--trace='+trace,'--loop']);
+  try{
+    const ext=await openExternal(app,page);
+    await ext.waitForFunction(()=>document.body.innerText.includes('Flying weight unavailable'));
+    expect(await page.locator('.fh-devpanel').count()).toBe(0);
+    await page.click('.fh-main-settings');await page.getByText('Window and app',{exact:true}).click();
+    await page.locator('.fh-demo').check();
+    await page.getByRole('spinbutton',{name:'Simulated weight (kg)'}).waitFor();
+    await waitUntil(async()=>(await getFeed()).sample?.totalWeightKg===400,'Demo starts with Light weight');
+    await ext.waitForFunction(()=>document.querySelectorAll('.fh-ticktext').length>1);
+    await page.locator('.fh-demo').uncheck();
+    await waitUntil(async()=>{const s=await getFeed();return s.sample?.aircraftTitle==='Replay weight missing'&&s.sample.totalWeightKg===null;},'return to missing Replay weight');
+    await ext.waitForFunction(()=>document.body.innerText.includes('Flying weight unavailable')&&document.querySelectorAll('.fh-ticktext').length===0);
+    expect(await page.locator('.fh-devpanel').isVisible()).toBe(false);
+  }finally{await app.close();fs.rmSync(ud,{recursive:true,force:true});}
 });
