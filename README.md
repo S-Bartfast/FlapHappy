@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="ui/logo.png" alt="Flap Happy" width="640">
+</p>
+
 # Flap Happy
 
 Flap Happy has a visible main control window for MSFS 2024 gliders and an optional external flight ribbon, with the same ribbon in the sim (including VR). The ribbon shows indicated airspeed (IAS), flap speed ranges and actual flap position. Keep the main app running to use either panel. For profiles with both loaded reference weights, live total flying weight shifts the speeds automatically and the weight indicator is read-only. Profiles without both weights retain the original manual ballast slider.

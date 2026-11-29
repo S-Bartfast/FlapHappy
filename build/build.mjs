@@ -26,6 +26,7 @@ await build({
 copyFileSync(join(root, 'ui/index.html'), join(dist, 'renderer/index.html'));
 copyFileSync(join(root, 'ui/panel.html'), join(dist, 'renderer/panel.html'));
 copyFileSync(join(root, 'ui/styles.css'), join(dist, 'renderer/styles.css'));
+copyFileSync(join(root, 'ui/logo.png'), join(dist, 'renderer/logo.png'));
 
 await build({
   entryPoints: [join(root, 'ui/panel-client.ts')],

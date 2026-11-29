@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, shell, screen } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, shell, screen } from 'electron';
 import * as fs from 'fs';
 import * as path from 'path';
 import { parseCli } from './cli';
@@ -14,6 +14,13 @@ import { SimulatedSource, type SimControls } from '../adapters/simulated/simulat
 import { startPanelServer } from './panel-server';
 import { installCockpitPanel, removeCockpitPanel, panelInstallStatus } from './panel-install';
 import { normalizePanelDestination } from '../core/panel-install';
+
+/** The only addresses the About section can open. */
+const ABOUT_LINKS = {
+  project: 'https://github.com/S-Bartfast/FlapHappy',
+  issues: 'https://github.com/S-Bartfast/FlapHappy/issues/new',
+  wsg: 'https://wesimglide.org',
+} as const;
 
 function windowIcon(): string | undefined {
   const packed = path.join(process.resourcesPath, 'icon.ico');
@@ -267,6 +274,16 @@ function registerIpc(): void {
   ipcMain.handle('host:getExternalPanel', () => !!external && !external.isDestroyed());
   ipcMain.handle('host:setExternalPanel', (event, on: boolean) => event.sender === win?.webContents && typeof on === 'boolean' ? setExternalPanel(on) : false);
   ipcMain.handle('host:openProfilesFolder', () => shell.openPath(store.profilesDir));
+  ipcMain.handle('host:openLink', (event, target: unknown) => {
+    if (!win || event.sender !== win.webContents) return;
+    const url = target === 'project' || target === 'issues' || target === 'wsg' ? ABOUT_LINKS[target] : null;
+    if (url) void shell.openExternal(url);
+  });
+  ipcMain.handle('host:copyText', (event, text: unknown) => {
+    if (!win || event.sender !== win.webContents || typeof text !== 'string') return false;
+    clipboard.writeText(text);
+    return true;
+  });
   ipcMain.handle('host:quit', () => app.quit());
   const panelBundle=path.join(__dirname,'panel','flaphappy-ingamepanel');
   const assertMain=(e: Electron.IpcMainInvokeEvent)=>{if(!win||e.sender!==win.webContents)throw Error('Panel management is available only from the main window');};
