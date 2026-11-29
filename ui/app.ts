@@ -613,6 +613,12 @@ export class App {
     this.renderAll();
   }
 
+  setHighlightRecommended(on: boolean): void {
+    this.settings.ui.highlight_recommended = on;
+    this.persistSoon();
+    this.renderAll();
+  }
+
   setShowWind(on: boolean): void {
     this.settings.ui.show_wind = on;
     this.persistSoon();
@@ -728,7 +734,7 @@ export class App {
     const model = this.buildModelFor(this.profile, this.validation);
     this.lastModel = model;
     this.slider?.render(this.profile, model.weight, this.ballast, this.settings.weight_unit);
-    this.strip?.render(model, { profile: this.profile, zoom: this.settings.ui.zoom, showBallast: this.settings.ui.show_ballast, showAgl: this.settings.ui.show_agl, simpleFlap: this.settings.ui.simple_flap, showTransitions: this.settings.ui.show_transitions, showWind: this.settings.ui.show_wind, barShading: this.settings.ui.bar_shading });
+    this.strip?.render(model, { profile: this.profile, zoom: this.settings.ui.zoom, showBallast: this.settings.ui.show_ballast, showAgl: this.settings.ui.show_agl, simpleFlap: this.settings.ui.simple_flap, highlightRecommended: this.settings.ui.highlight_recommended, showTransitions: this.settings.ui.show_transitions, showWind: this.settings.ui.show_wind, barShading: this.settings.ui.bar_shading });
     setText(this.titleEl, this.profile?.demoExample?'Demo example · '+this.profile.id.slice(5):this.profile?.wsg?'WSG.org · '+this.profile.wsg.variantKey:this.profile?profileLabel(this.profile.id):this.deps.info.mainWindow?'No active profile':'Flap Happy');
     const bits: string[] = [];
     if (model.statusText) bits.push(model.statusText);
