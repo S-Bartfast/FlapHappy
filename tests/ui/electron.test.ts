@@ -987,6 +987,41 @@ it.skipIf(!canRun).each([false,true])('publishes a recovered cold-start WSG cata
     if(hasFallback)expect(fs.readFileSync(fallbackFile,'utf8')).toBe(before);
     expect((await getFeed()).profileSource).toBe('wsg');
     if(!hasFallback){
+      // The merged desktop status cards must retain the Auto and Manual
+      // profile controls inside the Active profile card at every supported width.
+      await page.click('.fh-main-settings');
+      const card=page.locator('[aria-label="Active profile"]');
+      const mode=card.getByRole('combobox',{name:'Profile mode'});
+      await mode.waitFor();
+      expect(await mode.inputValue()).toBe('auto');
+      expect(await card.locator('.fh-title').textContent()).toBe('WSG.org · '+variantKey);
+      const checkLayout=async()=>{
+        for(const width of [480,760,1200]){
+          await app!.evaluate(({BrowserWindow},w)=>BrowserWindow.getAllWindows()[0].setSize(w,560),width);
+          await page.waitForTimeout(150);
+          expect(await page.evaluate(()=>{
+            const card=document.querySelector('[aria-label="Active profile"]')!;
+            const bounds=card.getBoundingClientRect();
+            const pickers=Array.from(card.querySelectorAll('select'));
+            return document.documentElement.scrollWidth<=innerWidth&&pickers.length===2&&pickers.every(p=>{
+              const b=p.getBoundingClientRect();
+              return b.width>0&&b.left>=bounds.left&&b.right<=bounds.right+1;
+            });
+          })).toBe(true);
+        }
+      };
+      await checkLayout();
+      await mode.selectOption('manual');
+      const manual=card.getByRole('combobox',{name:'Active profile'});
+      await manual.waitFor();await manual.selectOption('WSG:'+variantKey);
+      await waitUntil(async()=> (await getFeed()).profile?.id==='WSG:'+variantKey,'manual WSG selection');
+      await checkLayout();
+      expect(await manual.inputValue()).toBe('WSG:'+variantKey);
+      await mode.selectOption('auto');
+      await fallbackPicker.waitFor();
+      await waitUntil(async()=> (await getFeed()).profile?.id==='WSG:'+variantKey,'return to Auto');
+      expect(await fallbackPicker.inputValue()).toBe('');
+      await page.click('.fh-main-settings');
       // A real second launch updates display units while this WSG draft is
       // open; the draft remains in canonical knots/kg, not the shown units.
       await editor.selectOption('WSG:'+variantKey);
@@ -1019,6 +1054,25 @@ it.skipIf(!canRun).each([false,true])('publishes a recovered cold-start WSG cata
     await app?.close().catch(()=>{});await new Promise<void>(resolve=>server.close(()=>resolve()));
     fs.rmSync(tmp,{recursive:true,force:true});
   }
+});
+
+it.skipIf(!canRun)('shows live main status cards and keeps external and Settings controls independent',async()=>{
+  const ud=fs.mkdtempSync(path.join(os.tmpdir(),'fh-main-cards-'));const {app,page}=await launch(ud);
+  try {
+    await page.waitForFunction(()=>document.querySelector('[aria-label="Detected aircraft"] .fh-main-value')?.textContent==='Simulated glider');
+    expect(await page.locator('[aria-label="Simulator connection"] .fh-status').textContent()).toContain('DEMO');
+    expect(await page.locator('[aria-label="Active profile"] .fh-title').textContent()).not.toBe('No active profile');
+    const ext=page.locator('[aria-label="External panel"] .fh-main-value');
+    expect(await ext.textContent()).toBe('Closed');
+    await openExternal(app,page);expect(await ext.textContent()).toBe('Open');
+    await page.click('.fh-main-settings');expect(await page.locator('.fh-main-settings').textContent()).toBe('Close settings');
+    await page.click('.fh-main-settings');await closeExternal(app,page);expect(await ext.textContent()).toBe('Closed');
+    for(const width of [480,760,1200]){
+       await app.evaluate(({BrowserWindow},width)=>BrowserWindow.getAllWindows()[0].setSize(width,560),width);
+       await page.waitForTimeout(150);
+       expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    }
+  } finally {await app.close();}
 });
 
 it.skipIf(!canRun)('launch display units reach both panels and remain session-only', async()=>{
