@@ -60,6 +60,7 @@ export interface DisplayModel {
   currentRow: number | null;
   /** Simple guidance uses the same ordered profile buckets as the IAS marker. */
   simple: { current: string | null; suggestion: { label: string; direction: 'slower' | 'faster' } | null };
+  recommendedRow:number|null;
 }
 
 export interface ModelInput {
@@ -125,6 +126,7 @@ export function buildDisplayModel(inp: ModelInput): DisplayModel {
     incompleteMessage: null,
     currentRow: null,
     simple: { current: null, suggestion: null },
+    recommendedRow:null,
   };
   if (!profile || !validation) {
     base.incompleteMessage = 'no profile: open settings';
@@ -193,6 +195,7 @@ export function buildDisplayModel(inp: ModelInput): DisplayModel {
       // A visual IAS lower bound is not a recommendation cutoff.
         const row = recommendationIas < boundaries[0] ? 0 : bucketIndex(recommendationIas, boundaries);
       if (base.currentRow !== null && row >= 0 && row < base.cells.length && row !== base.currentRow) {
+        base.recommendedRow = row;
         base.simple.suggestion = { label: base.cells[row].label, direction: row < base.currentRow ? 'slower' : 'faster' };
       }
     }
@@ -204,7 +207,7 @@ export function buildDisplayModel(inp: ModelInput): DisplayModel {
       } else {
         const m = mapMarker(ias, boundaries, base.edges);
         base.marker = { pos: m.pos, region: m.region, greyed: false };
-        base.alert = m.region === 'below' ? 'LOW' : m.region === 'above' ? 'FAST' : null;
+        base.alert = m.region === 'below' && profile.vs_min.no_ballast_kt!==null ? 'LOW' : m.region === 'above' ? 'FAST' : null;
       }
     }
   }
