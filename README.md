@@ -14,7 +14,9 @@ Spec: `docs/flap-display-proposal.md` (rev 12). Mockup: `media/ui-mockup.png`. S
 
 You need either the portable exe or a folder with these files plus Node.js.
 
-**Option A: portable exe.** Someone builds `FlapHappy-1.0.0-portable.exe` once (see "Build the exe" below). Put it anywhere and double-click it. Nothing is installed. Windows SmartScreen may warn "Windows protected your PC" because the exe is not code-signed: click **More info** then **Run anyway**.
+**Option A: portable exe.** Keep `FlapHappy-Portable.exe`, `Start Demo.cmd` and `Start Live.cmd` together in a writable folder (see "Build the exe" below). Double-click **Start Demo.cmd** to try simulated data without MSFS, or **Start Live.cmd** to use MSFS. Each launcher waits for this newly started app's visible main window and local panel feed, then closes its command window. If startup fails or an existing instance/port is in use, it reports the error and pauses rather than claiming success. If no confirmation arrives within 90 seconds, the launcher reports this without terminating the app. Nothing is installed.
+
+The portable EXE still opens directly with its normal startup behavior. Both launchers use the same profile/settings location as before (`%APPDATA%\FlapHappy` on Windows); optionally pass `--user-data="C:\Path To Separate Data"` to use a different profile directory. Start Live explicitly clears the saved Demo toggle and preserves other preferences. The scripts use only CMD and Windows' standard wait utility; the executable writes a temporary per-launch acknowledgment. Windows may show separate security warnings for downloaded unsigned CMD/EXE files. Follow normal Windows or organizational security policy; the launchers do not modify trust settings.
 
 **Option B: from this folder.**
 1. Install Node.js LTS from https://nodejs.org (accept the defaults).
@@ -119,11 +121,11 @@ Double-click **`Build portable exe.bat`**, or:
 
 ```
 npm install
-npm run dist:portable      # release\FlapHappy-1.0.0-portable.exe
+npm run dist:portable      # release\FlapHappy-Portable.exe + Start Demo.cmd + Start Live.cmd
 npm run dist:win           # portable + installer
 ```
 
-The exe is unsigned. Its icon is the same glider as the VR toolbar. The config was also cross-built once on Linux as a sanity check, but that exe has not been run on Windows.
+The portable filename is stable; its embedded Windows version comes from the app version in package.json. Distribute the three portable files together. The exe is unsigned. Its icon is the same glider as the VR toolbar.
 
 ## How it is organised
 
