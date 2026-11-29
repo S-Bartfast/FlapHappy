@@ -832,7 +832,7 @@ describe.skipIf(!canRun)('visible control window and optional external panel', (
   it('replay records real source samples and the cockpit panel follows changing flap positions', async () => {
     const ud=fs.mkdtempSync(path.join(os.tmpdir(),'flaphappy-e2e-'));
     fs.mkdirSync(path.join(ud,'profiles'),{recursive:true});
-    fs.copyFileSync(path.join(root,'profiles/as33-18m.json'),path.join(ud,'profiles/as33-18m.json'));
+    fs.copyFileSync(path.join(root,'profiles/as33-18-gf.json'),path.join(ud,'profiles/as33-18-gf.json'));
     const trace=path.join(root,'tests/fixtures/sample-trace.jsonl'), rec=path.join(ud,'recorded.jsonl');
     const {app,page}=await launch(ud,['--source=replay','--trace='+trace,'--speed=2','--loop','--record='+rec]);
     try {

@@ -1,19 +1,17 @@
 {
   "schema": "flaphappy.profile/3",
-  "id": "as33-18m",
+  "id": "js3-18-bc",
   "match": {
-    "title_contains": [
-      "Simulated glider"
-    ]
+    "title_contains": []
   },
   "units": "ms",
   "flaps": [
     {
-      "label": "5",
+      "label": "L",
       "handle_index": 5
     },
     {
-      "label": "N",
+      "label": "5",
       "handle_index": 4
     },
     {
@@ -33,35 +31,39 @@
       "handle_index": 0
     }
   ],
-  "handle_count": 8,
+  "handle_count": 6,
   "vs_min": {
-    "no_ballast_ms": 17.49,
-    "max_ballast_ms": 21.09
+    "no_ballast_ms": 19.19,
+    "max_ballast_ms": 24.44
   },
   "transitions": [
     {
-      "no_ballast_ms": 23.15,
-      "max_ballast_ms": 29.32
+      "no_ballast_ms": 21.4,
+      "max_ballast_ms": 26.13,
+      "exclude_from_display": true
     },
     {
-      "no_ballast_ms": 27.27,
-      "max_ballast_ms": 34.47
+      "no_ballast_ms": 23.3,
+      "max_ballast_ms": 29.17
     },
     {
-      "no_ballast_ms": 32.41,
-      "max_ballast_ms": 40.13
+      "no_ballast_ms": 28.6,
+      "max_ballast_ms": 34.73
     },
     {
-      "no_ballast_ms": 39.61,
-      "max_ballast_ms": 48.36
+      "no_ballast_ms": 31.38,
+      "max_ballast_ms": 38.89
     },
     {
-      "no_ballast_ms": 46.3,
+      "no_ballast_ms": 46.92,
       "max_ballast_ms": 55.56
     }
   ],
-  "vne_ms": 78.71,
-  "weight_kg": { "light": 485, "heavy": 600 },
+  "vne_ms": 81.13,
+  "weight_kg": {
+    "light": 378,
+    "heavy": 600
+  },
   "ballast": {
     "source": "manual",
     "default_fraction": 1,
@@ -69,13 +71,7 @@
     "max_ballast_litres": null,
     "dump_minutes": 4,
     "auto": {
-      "enabled": false,
-      "source_order": [
-        "tanks",
-        "total_mass",
-        "payload"
-      ],
-      "payload_stations": []
+      "enabled": false
     }
   },
   "current_flap": {
@@ -86,5 +82,5 @@
   "marker_smoothing_ms": 300,
   "bank_scaling": "off",
   "source": "user",
-  "notes": "Example speeds so the display can be tried without real data. Replace with your own numbers."
+  "notes": "Converted from WSG.org catalog revision 27 on 2026-11-29: Jonker JS3 Rapture 18m (B21-CalVR) (JS3-18-BC). VNE is WSG's TAS value (292 km/h). Stall and transition speeds are IAS. Aircraft title matching is not set."
 }

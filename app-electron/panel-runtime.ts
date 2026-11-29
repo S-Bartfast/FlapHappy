@@ -52,7 +52,7 @@ export class PanelRuntime {
     const settings = await this.store.getSettings();
     this.ballastByProfile = { ...settings.ballast_by_profile };
     if (!settings.last_profile_id && added) {
-      settings.last_profile_id = 'as33-18m';
+      settings.last_profile_id = 'as33-18-gf';
       await this.store.setSettings(settings);
     }
     this.preferences = settings;

@@ -23,7 +23,7 @@ describe('dev control panel drives the simulated feed', () => {
     await page.keyboard.press('ArrowDown');
     expect(await page.inputValue('.fh-dev-flap')).toBe('4');
     await page.fill('.fh-dev-flap', '9');
-    expect(await page.inputValue('.fh-dev-flap')).toBe('5');
+    expect(await page.inputValue('.fh-dev-flap')).toBe('7');
     await page.click('.fh-fault[data-fault="unreadable"]');
     await page.waitForTimeout(300);
     expect(await page.$eval('.fh-display .fh-badge', (e) => e.textContent)).toBe('FLAP ?');
@@ -41,7 +41,11 @@ describe('dev control panel drives the simulated feed', () => {
 
   it('scenarios run: the IAS sweep moves the marker across the whole bar, the lever sequence steps through every row', async () => {
     const page = await env.newPage('?seed=demo', { width: 820, height: 900 });
-    await page.evaluate(() => { (window as any).__flapHappy.app.profile.marker_smoothing_ms = 0; });
+    await page.evaluate(() => {
+      const p = (window as any).__flapHappy.app.profile;
+      p.marker_smoothing_ms = 0;
+      for (const t of p.transitions) t.exclude_from_display = false;
+    });
     await page.selectOption('.fh-dev-scen', '0');
     await page.click('.fh-dev-play');
     const xs: number[] = [];
@@ -103,19 +107,19 @@ describe('dev control panel drives the simulated feed', () => {
   it('resets the controls to their defaults, and the reset is remembered', async () => {
     const page = await env.newPage('?seed=demo', { width: 820, height: 900 });
     await page.fill('.fh-dev-iasnum', '73');
-    await page.fill('.fh-dev-count', '8');
-    await page.fill('.fh-dev-flap', '7');
+    await page.fill('.fh-dev-count', '4');
+    await page.fill('.fh-dev-flap', '3');
     await page.uncheck('.fh-dev-connected');
     await page.click('.fh-dev-reset');
     expect(await page.$$('.fh-devpanel')).toHaveLength(1);
     expect(await page.inputValue('.fh-dev-iasnum')).toBe('80');
-    expect(await page.inputValue('.fh-dev-count')).toBe('6');
+    expect(await page.inputValue('.fh-dev-count')).toBe('8');
     expect(await page.inputValue('.fh-dev-flap')).toBe('0');
     expect(await page.isChecked('.fh-dev-connected')).toBe(true);
     await page.reload();
     await page.waitForSelector('.fh-dev-flap');
     expect(await page.inputValue('.fh-dev-iasnum')).toBe('80');
-    expect(await page.inputValue('.fh-dev-count')).toBe('6');
+    expect(await page.inputValue('.fh-dev-count')).toBe('8');
     await page.waitForTimeout(400);
     expect(await page.$eval('.fh-display .fh-status', (e) => e.textContent)).not.toContain('Waiting for MSFS...');
     await page.screenshot({ path: `${SHOT_DIR}/flaphappy-devpanel-reset.png` });

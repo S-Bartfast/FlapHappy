@@ -194,12 +194,12 @@ describe('main-process panel session', () => {
     const store = new MemoryProfileStore();
     const runtime = new PanelRuntime(store, () => {}, () => {});
     await runtime.initialize();
-    expect((await store.list()).map(p => p.id).sort()).toEqual(['as33-15m','as33-18m','js3']);
-    expect(runtime.getState()).toMatchObject({ ready: true, profile: { id: 'as33-18m' }, sample: null });
-    const original = await store.load('as33-18m');
+    expect((await store.list()).map(p => p.id).sort()).toEqual(['as33-15-gf','as33-18-gf','js3-18-bc']);
+    expect(runtime.getState()).toMatchObject({ ready: true, profile: { id: 'as33-18-gf' }, sample: null });
+    const original = await store.load('as33-18-gf');
     original.notes = 'existing fixture';
     await store.save(original);
     await runtime.initialize();
-    expect((await store.load('as33-18m')).notes).toBe('existing fixture');
+    expect((await store.load('as33-18-gf')).notes).toBe('existing fixture');
   });
 });
