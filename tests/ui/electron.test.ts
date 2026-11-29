@@ -941,7 +941,7 @@ it.skipIf(!canRun)('opens About on demand in the native main window without losi
     await about.focus();await page.keyboard.press('Enter');
     const dialog=page.getByRole('dialog',{name:'About Flap Happy'});await dialog.waitFor();
     expect(await dialog.locator('.fh-about-ver').textContent()).toBe('Version 1.1.0');
-    expect(await dialog.locator('img').evaluate((e:HTMLImageElement)=>e.complete&&e.naturalWidth>0)).toBe(true);
+    expect(await dialog.locator('img').evaluate(async (e:HTMLImageElement)=>{await e.decode();return e.complete&&e.naturalWidth>0})).toBe(true);
     expect(await dialog.getByRole('button',{name:'Copy version info'}).count()).toBe(1);
     expect(await dialog.evaluate(e=>{const b=e.getBoundingClientRect();return b.width<=innerWidth&&b.height<=innerHeight})).toBe(true);
     await page.keyboard.press('Escape');await dialog.waitFor({state:'hidden'});

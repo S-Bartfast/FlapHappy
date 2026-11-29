@@ -250,7 +250,7 @@ describe('profile library: presets, import and export', () => {
     const dialog=page.getByRole('dialog',{name:'About Flap Happy'});await dialog.waitFor();
     expect(await dialog.locator('.fh-about-ver').textContent()).toMatch(/^Version /);
     expect(await dialog.textContent()).toContain('Slartibartfast and Major Dad');
-    expect(await dialog.locator('img').evaluate((img:HTMLImageElement)=>img.complete&&img.naturalWidth>0)).toBe(true);
+    expect(await dialog.locator('img').evaluate(async (img:HTMLImageElement)=>{await img.decode();return img.complete&&img.naturalWidth>0})).toBe(true);
     expect(await dialog.getByRole('button',{name:'Project page'}).count()).toBe(1);
     expect(await dialog.getByRole('button',{name:'Report a problem'}).count()).toBe(1);
     expect(await dialog.evaluate(e=>{const b=e.getBoundingClientRect();return b.width<=innerWidth&&b.height<=innerHeight&&e.scrollHeight>=e.clientHeight})).toBe(true);
