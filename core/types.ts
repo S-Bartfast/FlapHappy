@@ -7,9 +7,9 @@ export interface Speed {
   max_ballast_kt: number | null;
 }
 
+/** A row's sim handle index is its position from the fastest end: see `handleIndexOf`. */
 export interface FlapPosition {
   label: string;
-  handle_index: number | null;
 }
 
 export type CurrentFlapSource = 'index' | 'percent' | 'lvar';
@@ -98,10 +98,11 @@ export interface Settings {
   active_by_title: Record<string, string>;
   ballast_by_profile: Record<string, number>;
   /** How speeds are shown. Profile files are stored in metres per second. */
-  units: 'kt' | 'kmh';
+  units: import('./units').SpeedUnit;
   /** How height above ground is shown. */
   height: 'ft' | 'm';
   weight_unit: 'kg' | 'lb';
+  wind_unit: import('./units').WindUnit;
   /** AGL bar ends and the green band, in feet. */
   agl: { bottom_m: number; top_m: number; low_m: number; high_m: number };
   ui: {
@@ -122,6 +123,7 @@ export interface Settings {
     /** The transition speeds under the flap row. */
     show_transitions: boolean;
     group_hidden_flap_labels: boolean;
+    highlight_recommended: boolean;
     /** The wind speed drawn on the AGL bar. */
     show_wind: boolean;
     /** Cylinder shading on the IAS and AGL fills, including the white end line. */

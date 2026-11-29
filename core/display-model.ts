@@ -3,7 +3,7 @@ import type { SimSample } from './sim';
 import type { CurrentFlap } from './flapmap';
 import { bucketIndex, columnEdges, effectiveBoundaries, flapGroups, mapMarker, type MarkerRegion } from './scale';
 import { interpolationFraction, liveWeight, type WeightState } from './weight';
-import { aglMarkLabels, aglMarkPositions, defaultAglScale, formatAgl, formatIas, formatTick, type AglScale, type HeightUnit, type SpeedUnit } from './units';
+import { aglMarkLabels, aglMarkPositions, defaultAglScale, formatAgl, formatIas, formatTick, formatWind, speedUnit, windUnit, type AglScale, type HeightUnit, type SpeedUnit } from './units';
 
 export type LinkState = 'waiting' | 'nodata' | 'paused' | 'live';
 
@@ -60,6 +60,7 @@ export interface DisplayModel {
   currentRow: number | null;
   /** Simple guidance uses the same ordered profile buckets as the IAS marker. */
   simple: { current: string | null; suggestion: { label: string; direction: 'slower' | 'faster' } | null };
+  recommendedRow:number|null;
 }
 
 export interface ModelInput {
@@ -71,11 +72,14 @@ export interface ModelInput {
   manualBallast?: number;
   /** IAS after display smoothing (falls back to the raw sample when null). */
   ias: number | null;
-  /** Height after the same smoothing (falls back to the raw sample when null). */
+  /** Height for the bar, after the same smoothing (falls back to the readout height when null). */
   aglFt?: number | null;
+  /** Height for the readout (falls back to the raw sample when null). */
+  aglReadFt?: number | null;
   flap: CurrentFlap;
   /** Display unit. The profile's working speeds are knots. */
   units?: SpeedUnit;
+  windUnit?: import('./units').WindUnit;
   /** Merge label text only; physical groups and trigger geometry always stay intact. */
   groupHiddenFlapLabels?: boolean;
   /** Height unit for the AGL bar. */
@@ -94,7 +98,8 @@ const STATUS: Record<LinkState, string | null> = {
 export function buildDisplayModel(inp: ModelInput): DisplayModel {
   const { profile, validation, sample, link, flap } = inp;
   const weight = liveWeight(profile, sample, link === 'live');
-  const units = inp.units === 'kmh' ? 'kmh' : 'kt';
+  const units = speedUnit(inp.units);
+  const wind = windUnit(inp.windUnit);
   const height: HeightUnit = inp.height === 'm' ? 'm' : 'ft';
   const aglScale = inp.agl ?? defaultAglScale();
   const base: DisplayModel = {
@@ -114,13 +119,14 @@ export function buildDisplayModel(inp: ModelInput): DisplayModel {
     aglInBand: false,
     aglMarks: aglMarkLabels(height, aglScale),
     aglMarkPos: aglMarkPositions(aglScale),
-    windText: formatIas(null, units),
+    windText: formatWind(null, wind, units),
     marker: { pos: null, region: null, greyed: false },
     alert: null,
     badge: null,
     incompleteMessage: null,
     currentRow: null,
     simple: { current: null, suggestion: null },
+    recommendedRow:null,
   };
   if (!profile || !validation) {
     base.incompleteMessage = 'no profile: open settings';
@@ -133,15 +139,16 @@ export function buildDisplayModel(inp: ModelInput): DisplayModel {
   const shown = sample ? sample.iasKt : null;
   if (live && shown !== null && isFinite(shown)) base.iasText = formatIas(shown, units);
   if (live && sample && sample.aglFt !== null && isFinite(sample.aglFt)) {
-    const smoothed = inp.aglFt !== undefined && inp.aglFt !== null && isFinite(inp.aglFt) ? inp.aglFt : sample.aglFt;
-    const agl = formatAgl(sample.aglFt, height, aglScale);
+    const read = inp.aglReadFt !== undefined && inp.aglReadFt !== null && isFinite(inp.aglReadFt) ? inp.aglReadFt : sample.aglFt;
+    const smoothed = inp.aglFt !== undefined && inp.aglFt !== null && isFinite(inp.aglFt) ? inp.aglFt : read;
+    const agl = formatAgl(read, height, aglScale);
     const bar = formatAgl(smoothed, height, aglScale);
     base.aglText = agl.text;
     base.aglPos = bar.pos;
     base.aglInBand = bar.inBand;
   }
   if (live && sample && sample.windKt !== null && isFinite(sample.windKt)) {
-    base.windText = formatIas(Math.max(0, sample.windKt), units);
+    base.windText = formatWind(Math.max(0, sample.windKt), wind, units);
   }
 
   const n = profile.flaps.length;
@@ -188,6 +195,7 @@ export function buildDisplayModel(inp: ModelInput): DisplayModel {
       // A visual IAS lower bound is not a recommendation cutoff.
         const row = recommendationIas < boundaries[0] ? 0 : bucketIndex(recommendationIas, boundaries);
       if (base.currentRow !== null && row >= 0 && row < base.cells.length && row !== base.currentRow) {
+        base.recommendedRow = row;
         base.simple.suggestion = { label: base.cells[row].label, direction: row < base.currentRow ? 'slower' : 'faster' };
       }
     }
@@ -199,7 +207,7 @@ export function buildDisplayModel(inp: ModelInput): DisplayModel {
       } else {
         const m = mapMarker(ias, boundaries, base.edges);
         base.marker = { pos: m.pos, region: m.region, greyed: false };
-        base.alert = m.region === 'below' ? 'LOW' : m.region === 'above' ? 'FAST' : null;
+        base.alert = m.region === 'below' && profile.vs_min.no_ballast_kt!==null ? 'LOW' : m.region === 'above' ? 'FAST' : null;
       }
     }
   }

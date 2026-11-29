@@ -4,11 +4,13 @@ import {
   cloneProfile,
   deleteRow,
   exportProfileJson,
+  handleIndexOf,
   moveLabel,
   profileLabel,
+  rowForHandle,
   transitionName,
 } from '../core/profile';
-import { formatSpeedField, heightToMetres, heightUnitLabel, metresToHeight, unitLabel, unitToKnots, type SpeedUnit, type WeightUnit, formatWeightField, weightToKilograms, kilogramsToWeight } from '../core/units';
+import { formatSpeedField, heightToMetres, heightUnitLabel, metresToHeight, unitLabel, unitToKnots, type SpeedUnit, type WeightUnit, type WindUnit, formatWeightField, weightToKilograms, kilogramsToWeight } from '../core/units';
 import { validateProfile } from '../core/validate';
 import { deriveLink } from '../core/display-model';
 import { canSaveWeightMode, liveWeight, profileForWeightMode, weightModeForProfile, type WeightMode } from '../core/weight';
@@ -73,7 +75,7 @@ export class SettingsView {
     this.el = h(
       'div',
       { class: 'fh-settings' },
-      h('div', { class: 'fh-sethead' }, back, h('div', { class: 'fh-settitle' }, 'Settings'), this.saveBtn, this.saveState),
+      h('div', { class: 'fh-sethead' }, back, h('div', { class: 'fh-settitle' }, 'Settings'), this.saveState, this.saveBtn),
       this.profileBar,
       this.banner,
       this.table,
@@ -197,10 +199,18 @@ export class SettingsView {
   }
 
   private syncAglFields(): void {
-    const unit = this.app.settings.height === 'm' ? 'm' : 'ft';
+    const unit = this.app.displayUnits.height;
     const keys: Array<'bottom_m' | 'top_m' | 'low_m' | 'high_m'> = ['bottom_m', 'top_m', 'low_m', 'high_m'];
     for (let i = 0; i < this.aglInputs.length; i++) this.aglInputs[i].value = String(metresToHeight(this.app.settings.agl[keys[i]], unit));
     for (let i = 0; i < this.aglUnits.length; i++) setText(this.aglUnits[i], heightUnitLabel(unit));
+  }
+
+  launchUnitsChanged(): void {
+    this.renderProfileBar();
+    this.renderTable();
+    this.updateFieldStates();
+    this.syncAglFields();
+    this.updateLive();
   }
 
   private renderAll(): void {
@@ -218,23 +228,25 @@ export class SettingsView {
     const app = this.app;
     clear(this.profileBar);
     const files = app.host.capabilities.files;
-    const unit = app.settings.units === 'kmh' ? 'kmh' : 'kt';
-    const height = app.settings.height === 'm' ? 'm' : 'ft';
+    const unit = app.displayUnits.units;
+    const height = app.displayUnits.height;
     const unitBtn = (id: SpeedUnit, label: string) =>
-      h('button', { class: 'fh-btn fh-unitbtn' + (unit === id ? ' on' : ''), type: 'button', onclick: () => this.setUnits(id) }, label);
+      h('button', { class: 'fh-btn fh-unitbtn' + (unit === id ? ' on' : ''), type: 'button', disabled: app.launchUnits.units !== undefined, onclick: () => this.setUnits(id) }, label);
     const heightBtn = (id: 'ft' | 'm', label: string) =>
-      h('button', { class: 'fh-btn fh-unitbtn' + (height === id ? ' on' : ''), type: 'button', onclick: () => this.setHeight(id) }, label);
-    const weight = app.settings.weight_unit;
-    const weightBtn = (id: WeightUnit) => h('button', { class: 'fh-btn fh-unitbtn' + (weight === id ? ' on' : ''), type: 'button', 'data-weight-unit': id, onclick: () => { app.setWeightUnit(id); this.renderProfileBar(); this.renderTable(); this.updateFieldStates(); this.updateLive(); } }, id);
+      h('button', { class: 'fh-btn fh-unitbtn' + (height === id ? ' on' : ''), type: 'button', disabled: app.launchUnits.height !== undefined, onclick: () => this.setHeight(id) }, label);
+    const weight = app.displayUnits.weight_unit;
+    const weightBtn = (id: WeightUnit) => h('button', { class: 'fh-btn fh-unitbtn' + (weight === id ? ' on' : ''), type: 'button', 'data-weight-unit': id, disabled: app.launchUnits.weight_unit !== undefined, onclick: () => { app.setWeightUnit(id); this.renderProfileBar(); this.renderTable(); this.updateFieldStates(); this.updateLive(); } }, id);
+    const windBtn = (id: WindUnit, label: string) => h('button', { class: 'fh-btn fh-unitbtn' + (app.displayUnits.wind_unit === id ? ' on' : ''), type: 'button', disabled: app.launchUnits.wind_unit !== undefined, onclick: () => { app.setWindUnit(id); this.renderProfileBar(); } }, label);
     const shown = this.draft ? h('span', { class: 'fh-profilename' }, profileLabel(this.draft.id)) : null;
     const u = app.settings.ui;
     const sw = (cls: string, on: boolean, label: string, set: (v: boolean) => void, enabled = true) =>
       h('label', { class: 'fh-slide' + (enabled ? '' : ' off') }, h('input', { type: 'checkbox', class: cls, 'aria-label': label, checked: on, disabled: !enabled, onchange: (e: Event) => set((e.target as HTMLInputElement).checked) }), h('span', { class: 'fh-slidetrack' }, h('span', { class: 'fh-slideknob' })));
     const row = (label: string, control: HTMLElement, enabled = true) => h('div', { class: 'fh-optrow' }, h('span', { class: 'fh-unitlab' + (enabled ? '' : ' off') }, label), control);
-    const toggles = h('div', { class: 'fh-toggles' }, h('div', { class: 'fh-optrow' }, h('span', { class: 'fh-unitlab' }, 'Speed'), h('span', { class: 'fh-units' }, unitBtn('kt', 'kt'), unitBtn('kmh', 'km/h'))), h('div', { class: 'fh-optrow' }, h('span', { class: 'fh-unitlab' }, 'Altitude'), h('span', { class: 'fh-units fh-height' }, heightBtn('ft', 'ft'), heightBtn('m', 'm'))), row('Weight', h('span', { class: 'fh-units' }, weightBtn('kg'), weightBtn('lb'))), row('Group hidden flap labels', sw('fh-group-hidden-labels', u.group_hidden_flap_labels, 'Group hidden flap labels', (v) => app.setGroupHiddenFlapLabels(v))), row('Simple flap indicator', sw('fh-simple-flap', u.simple_flap, 'Simple flap indicator', (v) => { const focused = document.activeElement?.classList.contains('fh-simple-flap'); app.setSimpleFlap(v); this.renderProfileBar(); if (focused) this.profileBar.querySelector<HTMLInputElement>('.fh-simple-flap')?.focus(); })), row('Flap transitions', sw('fh-show-transitions', u.show_transitions, 'Flap transitions', (v) => app.setShowTransitions(v), !u.simple_flap), !u.simple_flap), row('Weight / ballast bar', sw('fh-show-ballast', u.show_ballast, 'Weight / ballast bar', (v) => app.setShowBallast(v))), h('div', { class: 'fh-optrow' }, h('span', { class: 'fh-unitlab' }, 'AGL bar'), sw('fh-show-agl', u.show_agl, 'AGL bar', (v) => { app.setShowAgl(v); this.renderProfileBar(); }), h('span', { class: 'fh-unitlab fh-beside' + (u.show_agl ? '' : ' off') }, 'Wind speed'), sw('fh-show-wind', u.show_wind, 'Wind speed', (v) => app.setShowWind(v), u.show_agl)));
+    const toggles = h('div', { class: 'fh-toggles' }, h('div', { class: 'fh-optrow' }, h('span', { class: 'fh-unitlab' }, 'Speed'), h('span', { class: 'fh-units' }, unitBtn('kt', 'kt'), unitBtn('kmh', 'km/h'), unitBtn('mph', 'mph'))), h('div', { class: 'fh-optrow' }, h('span', { class: 'fh-unitlab' }, 'Altitude'), h('span', { class: 'fh-units fh-height' }, heightBtn('ft', 'ft'), heightBtn('m', 'm'))), row('Weight', h('span', { class: 'fh-units' }, weightBtn('kg'), weightBtn('lb'))), row('Wind units', h('span', { class: 'fh-units' }, windBtn('auto', 'Follow airspeed'), windBtn('kt', 'kt'), windBtn('mps', 'm/s'))), row('Group hidden flap labels', sw('fh-group-hidden-labels', u.group_hidden_flap_labels, 'Group hidden flap labels', (v) => app.setGroupHiddenFlapLabels(v))), row('Simple flap indicator', sw('fh-simple-flap', u.simple_flap, 'Simple flap indicator', (v) => { const focused = document.activeElement?.classList.contains('fh-simple-flap'); app.setSimpleFlap(v); this.renderProfileBar(); if (focused) this.profileBar.querySelector<HTMLInputElement>('.fh-simple-flap')?.focus(); })), row('Flap transitions', sw('fh-show-transitions', u.show_transitions, 'Flap transitions', (v) => app.setShowTransitions(v), !u.simple_flap), !u.simple_flap), row('Highlight suggested flap', sw('fh-highlight-recommended', u.highlight_recommended, 'Highlight suggested flap', (v)=>app.setHighlightRecommended(v))), row('Weight / ballast bar', sw('fh-show-ballast', u.show_ballast, 'Weight / ballast bar', (v) => app.setShowBallast(v))), h('div', { class: 'fh-optrow' }, h('span', { class: 'fh-unitlab' }, 'AGL bar'), sw('fh-show-agl', u.show_agl, 'AGL bar', (v) => { app.setShowAgl(v); this.renderProfileBar(); }), h('span', { class: 'fh-unitlab fh-beside' + (u.show_agl ? '' : ' off') }, 'Wind speed'), sw('fh-show-wind', u.show_wind, 'Wind speed', (v) => app.setShowWind(v), u.show_agl)));
     this.saveAsBtn = files ? h('button', { class: 'fh-btn fh-saveas', type: 'button', disabled: !canSaveWeightMode(this.draft, this.weightMode), onclick: () => void this.saveAs() }, 'Save As...') as HTMLButtonElement : null;
     const profile = h('div', { class: 'fh-prow' }, h('label', null, 'Profile'), shown, files ? h('button', { class: 'fh-btn fh-open', type: 'button', onclick: () => void this.openFile() }, 'Open...') : null, this.saveAsBtn, app.host.capabilities.openFolder ? h('button', { class: 'fh-btn', type: 'button', onclick: () => app.host.openProfilesFolder() }, 'Open profiles folder') : null);
     this.profileBar.appendChild(toggles);
+    if (Object.keys(app.launchUnits).length) this.profileBar.appendChild(h('div', { class: 'fh-hint' }, 'Launch-supplied units are locked for this session. Your standalone preferences are retained.'));
     this.profileBar.appendChild(profile);
     if (!this.draft) {
       this.profileBar.appendChild(h('div', { class: 'fh-hint' }, 'No profile yet. Open a profile file to start.'));
@@ -271,22 +283,23 @@ export class SettingsView {
     if (!d) return;
     const n = d.flaps.length;
 
-    const unit = this.app.settings.units === 'kmh' ? 'kmh' : 'kt';
+    const unit = this.app.displayUnits.units;
     const storeSpeed = (text: string): number | null => {
       const n = numberOrNull(text);
       return n === null ? null : unitToKnots(n, unit);
     };
+    const withUnit = (inp: HTMLInputElement, text = unitLabel(unit), cls = '') => h('span', { class: 'fh-speedbox' + cls }, inp, h('span', { class: 'fh-insuffix', 'aria-hidden': 'true' }, h('span', {}, text)));
+    const [lightName, heavyName] = this.weightMode === 'live' ? ['Min weight', 'Max weight'] : ['No ballast', 'Max ballast'];
     const speedRow = (title: string, cls: string, nameEl: HTMLElement | null, get: () => { no_ballast_kt: number | null; max_ballast_kt: number | null }, path: string, isEnd: boolean) => {
       const s = get();
       return h(
         'div',
         { class: 'fh-erow fh-speedrow ' + cls },
         nameEl ?? h('div', { class: 'fh-rowname' }, title),
-        h('label', { class: 'fh-sub' }, 'Light / None'),
-        this.fieldInput(path + '.no_ballast_kt', formatSpeedField(s.no_ballast_kt, unit), { cls: 'fh-speed', step: '1', onInput: (t) => { get().no_ballast_kt = storeSpeed(t); }, label: title + ' Light weight / No Ballast' }),
-        h('label', { class: 'fh-sub' }, 'Heavy / Max'),
-        this.fieldInput(path + '.max_ballast_kt', formatSpeedField(s.max_ballast_kt, unit), { cls: 'fh-speed', step: '1', placeholder: isEnd ? 'same' : '', onInput: (t) => { get().max_ballast_kt = storeSpeed(t); }, label: title + ' Heavy weight / Max Ballast' }),
-        h('span', { class: 'fh-unit' }, unitLabel(unit)),
+        h('label', { class: 'fh-sub' }, lightName),
+        withUnit(this.fieldInput(path + '.no_ballast_kt', formatSpeedField(s.no_ballast_kt, unit), { cls: 'fh-speed', step: '1', onInput: (t) => { get().no_ballast_kt = storeSpeed(t); }, label: title + ' ' + lightName })),
+        h('label', { class: 'fh-sub' }, heavyName),
+        withUnit(this.fieldInput(path + '.max_ballast_kt', formatSpeedField(s.max_ballast_kt, unit), { cls: 'fh-speed', step: '1', placeholder: isEnd ? 'same' : '', onInput: (t) => { get().max_ballast_kt = storeSpeed(t); }, label: title + ' ' + heavyName })),
       );
     };
 
@@ -294,15 +307,16 @@ export class SettingsView {
       h('option', { value: 'manual' }, 'Manual ballast slider'), h('option', { value: 'live' }, 'Live flying weight')) as HTMLSelectElement;
     // The DOM helper sets value before appending options; select explicitly afterwards.
     mode.value = this.weightMode;
-    this.table.appendChild(h('div', { class: 'fh-erow' }, h('label', { class: 'fh-rowname' }, 'Weight mode'), mode));
-    if (this.weightMode === 'live') this.table.appendChild(h('div', { class: 'fh-erow' },
-      h('label', { class: 'fh-rowname' }, 'Flying weights (' + this.app.settings.weight_unit + ')'),
-      h('label', { class: 'fh-sub' }, 'Light'),
-      this.fieldInput('weight_kg.light', formatWeightField(d.weight_kg.light, this.app.settings.weight_unit), { cls: 'fh-speed', step: '1', label: 'Light flying weight (' + this.app.settings.weight_unit + ')', onInput: (t) => { const v = numberOrNull(t); d.weight_kg.light = v === null ? null : weightToKilograms(v, this.app.settings.weight_unit); } }),
+    const modeRow = h('div', { class: 'fh-erow' }, h('label', { class: 'fh-rowname' }, 'Weight mode'), mode);
+    this.table.appendChild(modeRow);
+    if (this.weightMode === 'live') modeRow.append(
+      h('label', { class: 'fh-sub fh-weightlab' }, 'Light'),
+      withUnit(this.fieldInput('weight_kg.light', formatWeightField(d.weight_kg.light, this.app.displayUnits.weight_unit), { cls: 'fh-speed', step: '1', label: 'Light flying weight (' + this.app.displayUnits.weight_unit + ')', onInput: (t) => { const v = numberOrNull(t); d.weight_kg.light = v === null ? null : weightToKilograms(v, this.app.displayUnits.weight_unit); } }), this.app.displayUnits.weight_unit, ' fh-weightbox'),
       h('label', { class: 'fh-sub' }, 'Heavy'),
-      this.fieldInput('weight_kg.heavy', formatWeightField(d.weight_kg.heavy, this.app.settings.weight_unit), { cls: 'fh-speed', step: '1', label: 'Heavy flying weight (' + this.app.settings.weight_unit + ')', onInput: (t) => { const v = numberOrNull(t); d.weight_kg.heavy = v === null ? null : weightToKilograms(v, this.app.settings.weight_unit); } })));
-    this.table.appendChild(h('div', { class: 'fh-hint' }, this.weightMode === 'live' ? 'Enter both positive loaded weights (Light below Heavy) before saving. The display uses live MSFS aircraft weight.' : 'No flying weights are required. The display uses the saved manual slider position with the No/Max Ballast speeds.'));
-    this.table.appendChild(speedRow('Min (stall)', 'fh-minrow', null, () => d.vs_min, 'vs_min', true));
+      withUnit(this.fieldInput('weight_kg.heavy', formatWeightField(d.weight_kg.heavy, this.app.displayUnits.weight_unit), { cls: 'fh-speed', step: '1', label: 'Heavy flying weight (' + this.app.displayUnits.weight_unit + ')', onInput: (t) => { const v = numberOrNull(t); d.weight_kg.heavy = v === null ? null : weightToKilograms(v, this.app.displayUnits.weight_unit); } }), this.app.displayUnits.weight_unit, ' fh-weightbox'));
+    this.table.appendChild(h('div', { class: 'fh-hint' }, this.weightMode === 'live' ? 'Enter both positive loaded weights (Light below Heavy) before saving. The display uses live MSFS aircraft weight.' : 'No flying weights are required. The display uses the saved manual slider position with the No ballast and Max ballast speeds.'));
+    // Built slowest first (the profile's order), then shown fastest at the top.
+    const rows: HTMLElement[] = [speedRow('Min (stall)', 'fh-minrow', null, () => d.vs_min, 'vs_min', true)];
 
     d.flaps.forEach((row, i) => {
       const labelIn = this.fieldInput(`flaps[${i}].label`, row.label, {
@@ -315,32 +329,20 @@ export class SettingsView {
         },
       });
       labelIn.setAttribute('maxlength', '8');
-      const indexIn = this.fieldInput(`flaps[${i}].handle_index`, row.handle_index === null ? '' : String(row.handle_index), {
-        cls: 'fh-handle',
-        step: '1',
-        label: 'Flap ' + (i + 1) + ' sim index',
-        onInput: (t) => {
-          const n = numberOrNull(t);
-          row.handle_index = n === null ? null : Math.round(n);
-          frow.setAttribute('data-handle', row.handle_index === null ? '' : String(row.handle_index));
-        },
-      });
-      indexIn.setAttribute('min', '0');
       const frow = h(
         'div',
-        { class: 'fh-erow fh-frow', 'data-handle': row.handle_index === null ? '' : String(row.handle_index), title: 'Drag to reorder' },
+        { class: 'fh-erow fh-frow', 'data-handle': String(handleIndexOf(d, i)), title: 'Drag to reorder' },
         h('span', { class: 'fh-grip', 'aria-hidden': 'true' }, '\u2630'),
         h('label', { class: 'fh-sub' }, 'Label'),
         labelIn,
-        h('label', { class: 'fh-sub' }, 'Sim index'),
-        indexIn,
+        h('span', { class: 'fh-sub fh-simidx' }, 'Sim index: ' + handleIndexOf(d, i)),
         h('span', { class: 'fh-rowbtns' },
           h('button', { class: 'fh-btn fh-remove', type: 'button', title: 'Remove this flap row', 'aria-label': 'Remove row', onclick: () => this.mutate(deleteRow(d, i), 'Deleted row "' + row.label + '"') }, '\u00d7'),
         ),
       );
       this.armRowDrag(frow, i);
       this.rowEls.push(frow);
-      this.table.appendChild(frow);
+      rows.push(frow);
       if (i < n - 1) {
         const nameEl = h('div', { class: 'fh-rowname fh-transname' }, 'Transition ' + transitionName(d, i));
         this.transNames.push(nameEl);
@@ -352,7 +354,8 @@ export class SettingsView {
           toggleClass(trow, 'fh-transition-hidden', !shown);
           for (const field of speedFields) {
             field.hidden = !shown;
-            if (field instanceof HTMLInputElement) field.disabled = !shown;
+            const input = field.querySelector('input');
+            if (input) input.disabled = !shown;
           }
         };
         nameEl.id = `fh-transition-name-${i}`;
@@ -366,32 +369,34 @@ export class SettingsView {
             this.edited(false);
           } });
         const control = h('label', { class: 'fh-transition-toggle', title: 'Turn off to merge adjacent flap bands without deleting transition speeds' },
-          h('span', { id: labelId }, 'Show divider'),
+          h('span', { id: labelId, hidden: true }, 'Show divider'),
           h('span', { class: 'fh-slide' }, check, h('span', { class: 'fh-slidetrack', 'aria-hidden': 'true' }, h('span', { class: 'fh-slideknob' }))));
-        trow.insertBefore(control, speedFields[0]);
+        trow.insertBefore(control, trow.firstChild);
         paint(shown);
-        this.table.appendChild(h('div', { class: 'fh-twrap' }, trow));
+        rows.push(h('div', { class: 'fh-twrap' }, trow));
       }
     });
     if (n > 0) {
-      this.table.appendChild(h(
+      rows.push(h(
         'div',
         { class: 'fh-erow fh-speedrow fh-maxrow' },
         h('div', { class: 'fh-rowname' }, 'Max (Vne)'),
         h('div', { class: 'fh-vneval' },
-          this.fieldInput('vne', formatSpeedField(d.vne, unit), {
+          withUnit(this.fieldInput('vne', formatSpeedField(d.vne, unit), {
             cls: 'fh-speed',
             step: '1',
             label: 'Max (Vne)',
             onInput: (t) => {
               d.vne = storeSpeed(t);
             },
-          }),
-          h('span', { class: 'fh-unit' }, unitLabel(unit)),
+          })),
         ),
       ));
+      for (let k = rows.length - 1; k >= 0; k--) this.table.appendChild(rows[k]);
+    } else {
+      this.table.appendChild(rows[0]);
+      this.table.appendChild(h('div', { class: 'fh-hint' }, 'No flap rows: the display shows "no flaps". Add a row to start.'));
     }
-    else this.table.appendChild(h('div', { class: 'fh-hint' }, 'No flap rows: the display shows "no flaps". Add a row to start.'));
   }
 
   private selectWeightMode(mode: WeightMode): void {
@@ -429,10 +434,12 @@ export class SettingsView {
         moved = true;
         drop = nearestSlot(slots, y);
         toggleClass(row, 'fh-dragging', true);
+        // Rows are shown fastest first, so a faster target (higher index) opens above, a slower one below.
         this.rowEls.forEach((el, k) => {
           const open = k === drop && k !== from;
           toggleClass(el, 'fh-drop', open);
-          el.style.marginTop = open ? gap + 'px' : '';
+          el.style.marginTop = open && k > from ? gap + 'px' : '';
+          el.style.marginBottom = open && k < from ? gap + 'px' : '';
         });
         ghost = placeGhost(row, ghost, x, y);
       };
@@ -449,6 +456,7 @@ export class SettingsView {
           this.rowEls.forEach((el) => {
             toggleClass(el, 'fh-drop', false);
             el.style.marginTop = '';
+            el.style.marginBottom = '';
           });
         }
       };
@@ -547,11 +555,11 @@ export class SettingsView {
     let liveIdx: number | null = null;
     if (s && s.connected && s.flapIndex !== null) {
       liveIdx = Math.round(s.flapIndex);
-      const row = !editingOther && d ? d.flaps.find((r) => r.handle_index === liveIdx) : undefined;
+      const row = !editingOther && d ? d.flaps[rowForHandle(d, liveIdx)] : undefined;
       live = `Live: handle index ${liveIdx}` + (s.flapCount !== null ? ` of ${s.flapCount}` : '') + (row ? ` [flap "${row.label}"]` : '');
     }
     const kg = liveWeight(null, s, deriveLink(s, app.lastRx, Date.now()) === 'live').kg;
-    const weight = kg === null ? 'unavailable' : `${Math.round(kilogramsToWeight(kg, app.settings.weight_unit))} ${app.settings.weight_unit}`;
+    const weight = kg === null ? 'unavailable' : `${Math.round(kilogramsToWeight(kg, app.displayUnits.weight_unit))} ${app.displayUnits.weight_unit}`;
     setText(this.liveLine, `${live} · Aircraft weight: ${weight}`);
     if (editingOther) this.liveLine.textContent += ' | Active flight profile: ' + (app.profile ? profileLabel(app.profile.id) : 'waiting') + ' (editing a separate draft)';
     this.rowEls.forEach((r) => toggleClass(r, 'live', !editingOther && liveIdx !== null && r.getAttribute('data-handle') === String(liveIdx)));
@@ -568,11 +576,11 @@ export class SettingsView {
     const text = (label: string, get: () => string, set: (v: string) => void, ph = '') =>
       h('div', { class: 'fh-arow' }, h('label', null, label), h('input', { class: 'fh-in fh-wide', type: 'text', value: get(), placeholder: ph, oninput: (e: Event) => { set((e.target as HTMLInputElement).value); this.edited(false); } }));
 
-    const height = this.app.settings.height === 'm' ? 'm' : 'ft';
+    const height = this.app.displayUnits.height;
     this.aglInputs = [];
     this.aglUnits = [];
     const aglField = (label: string, key: 'bottom_m' | 'top_m' | 'low_m' | 'high_m') => {
-      const input = h('input', { class: 'fh-in', type: 'number', min: '0', step: '1', value: String(metresToHeight(this.app.settings.agl[key], height)), oninput: (e: Event) => { const v = numberOrNull((e.target as HTMLInputElement).value); if (v === null || v < 0) return; this.app.setAglEdge(key, heightToMetres(v, this.app.settings.height === 'm' ? 'm' : 'ft')); } }) as HTMLInputElement;
+      const input = h('input', { class: 'fh-in', type: 'number', min: '0', step: '1', value: String(metresToHeight(this.app.settings.agl[key], height)), oninput: (e: Event) => { const v = numberOrNull((e.target as HTMLInputElement).value); if (v === null || v < 0) return; this.app.setAglEdge(key, heightToMetres(v, this.app.displayUnits.height)); } }) as HTMLInputElement;
       const unitEl = h('span', { class: 'fh-pct' }, heightUnitLabel(height));
       this.aglInputs.push(input);
       this.aglUnits.push(unitEl);
