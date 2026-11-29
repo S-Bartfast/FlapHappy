@@ -240,6 +240,17 @@ describe('profile library: presets, import and export', () => {
     await page.close();
   });
 
+  it('shows the About section with version and project links', async () => {
+    const page = await env.newPage('?seed=demo', { width: 900, height: 900 });
+    await page.click('.fh-cog');
+    await page.waitForSelector('.fh-about');
+    expect(await page.$eval('.fh-about-ver', (e) => e.textContent)).toMatch(/^Version /);
+    expect(await page.$eval('.fh-about', (e) => e.textContent)).toContain('Slartibartfast and Major Dad');
+    await page.click('.fh-about-btns .fh-btn >> text=Copy version info');
+    await page.waitForFunction(() => document.querySelector('.fh-about-copy')?.textContent === 'Copied');
+    await page.close();
+  });
+
   it('import lands as a draft the user must accept; an existing id is reused; bad files are rejected', async () => {
     const page = await env.newPage('?seed=demo', { width: 1100, height: 1000 });
     const good = exportProfileJson(makeProfile(3, { id: 'as33-18-gf' }));

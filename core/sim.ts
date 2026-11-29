@@ -92,6 +92,9 @@ export interface Host {
   setOpacity(opacity: number): void;
   setCompact(on: boolean): void;
   openProfilesFolder(): void;
+  /** Opens a fixed project page in the default browser. Only known targets are accepted. */
+  openLink?(target: 'project' | 'issues' | 'wsg'): void;
+  copyText?(text: string): Promise<boolean>;
   quit(): void;
   panelStatus?(choice: import('./panel-install').PanelDestination): Promise<import('./panel-install').PanelInstallStatus>;
   browsePanelParent?(): Promise<string | null>;

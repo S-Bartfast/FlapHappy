@@ -54,6 +54,7 @@ export class SettingsView {
   private validBox: HTMLElement;
   private advanced: HTMLElement;
   private appBox: HTMLElement;
+  private aboutBox: HTMLElement;
   private dragStop: (() => void) | null = null;
   private aglInputs: HTMLInputElement[] = [];
   private aglUnits: HTMLElement[] = [];
@@ -70,12 +71,14 @@ export class SettingsView {
     this.validBox = h('div', { class: 'fh-validbox' });
     this.advanced = h('div', { class: 'fh-advanced' });
     this.appBox = h('div', { class: 'fh-appbox' });
+    this.aboutBox = h('div', { class: 'fh-aboutbox' });
 
     const back = app.info.mainWindow ? null : h('button', { class: 'fh-btn fh-back', type: 'button', onclick: () => this.close() }, '\u2190 Back to display');
     this.el = h(
       'div',
       { class: 'fh-settings' },
       h('div', { class: 'fh-sethead' }, back, h('div', { class: 'fh-settitle' }, 'Settings'), this.saveState, this.saveBtn),
+      this.aboutBox,
       this.profileBar,
       this.banner,
       this.table,
@@ -220,6 +223,7 @@ export class SettingsView {
     this.renderValidation();
     this.renderAdvanced();
     this.renderAppBox();
+    this.renderAbout();
     this.updateFieldStates();
     this.updateLive();
   }
@@ -619,8 +623,39 @@ export class SettingsView {
       rows.push(h('div',{class:'fh-arow'},h('label',{class:'fh-check'},h('input',{type:'checkbox',class:'fh-auto-hide-external',checked:u.auto_hide_external,onchange:(e:Event)=>app.setAutoHideExternal((e.target as HTMLInputElement).checked)}),' Auto-hide from external views (in-sim panel only)')));
     }
     if (app.host.panelStatus) rows.push(this.panelInstallBox());
-    rows.push(h('div', { class: 'fh-hint' }, 'Version ' + app.info.version + ' | data source: ' + (app.usingSim ? 'simulated' : app.info.source)));
+    rows.push(h('div', { class: 'fh-hint' }, 'Data source: ' + (app.usingSim ? 'simulated' : app.info.source)));
     this.appBox.appendChild(h('details', { class: 'fh-details' }, h('summary', null, 'Window and app'), ...rows));
+  }
+
+  private renderAbout(): void {
+    const app = this.app;
+    clear(this.aboutBox);
+    const copyState = h('span', { class: 'fh-about-copy', 'aria-live': 'polite' });
+    const open = (target: 'project' | 'issues' | 'wsg') => () => app.host.openLink?.(target);
+    const wsg = h('button', { type: 'button', class: 'fh-linkbtn', onclick: open('wsg') }, 'WeSimGlide');
+    const copy = async () => {
+      if (!app.host.copyText) return;
+      const source = app.usingSim ? 'simulated' : app.info.source;
+      const text = `Flap Happy ${app.info.version}\nPlatform: ${app.info.platform}\nData source: ${source}`;
+      const ok = await app.host.copyText(text);
+      setText(copyState, ok ? 'Copied' : 'Could not copy');
+      if (ok) window.setTimeout(() => setText(copyState, ''), 2000);
+    };
+    this.aboutBox.appendChild(
+      h('section', { class: 'fh-about', 'aria-label': 'About Flap Happy' },
+        h('img', { class: 'fh-about-logo', src: 'logo.png', alt: '' }),
+        h('div', { class: 'fh-about-text' },
+          h('h2', null, 'Flap Happy'),
+          h('div', { class: 'fh-about-ver' }, 'Version ' + app.info.version),
+          h('p', null, 'Glider flap suggestion display for Microsoft Flight Simulator 2024.'),
+          h('p', null, 'By Slartibartfast and Major Dad.'),
+          h('p', { class: 'fh-about-muted' }, 'Free and open source under the MIT licence.'),
+          h('p', { class: 'fh-about-muted' }, 'Built-in glider profiles courtesy of ', wsg, '.'),
+          h('div', { class: 'fh-about-btns' },
+            h('button', { class: 'fh-btn', type: 'button', onclick: open('project') }, 'Project page'),
+            h('button', { class: 'fh-btn', type: 'button', onclick: open('issues') }, 'Report a problem'),
+            h('button', { class: 'fh-btn', type: 'button', onclick: () => void copy() }, 'Copy version info'),
+            copyState))));
   }
 
   private panelInstallBox(): HTMLElement {
