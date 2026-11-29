@@ -46,7 +46,7 @@ export function defaultControls(): SimControls {
     aglFt: 600,
     windKt: 12,
     flapIndex: 0,
-    flapCount: 6,
+    flapCount: 8,
     fault: 'none',
     title: 'Simulated glider',
   };

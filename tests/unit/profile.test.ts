@@ -13,12 +13,12 @@ const tcount = (n: number) => Math.max(n - 1, 0);
 
 describe('profile import / export', () => {
   it('ships the three built-in profiles and they normalise cleanly', () => {
-    expect(PRESETS.map((p) => p.id)).toEqual(['as33-18m', 'as33-15m', 'js3']);
+    expect(PRESETS.map((p) => p.id)).toEqual(['as33-18-gf', 'as33-15-gf', 'js3-18-bc']);
     expect(PRESETS.map(p => p.profile.weight_kg)).toEqual([{light:485,heavy:600},{light:475,heavy:550},{light:378,heavy:600}]);
     const as33 = PRESETS[0].profile;
-    expect(as33.flaps.map((f) => f.label)).toEqual(['5', 'N', '4', '3', '2', '1']);
-    expect(JSON.parse(exportProfileJson(as33)).flaps.map((f: { handle_index: number }) => f.handle_index)).toEqual([5, 4, 3, 2, 1, 0]);
-    expect(as33.transitions).toHaveLength(5);
+    expect(as33.flaps.map((f) => f.label)).toEqual(['L', '6', '5', 'N', '4', '3', '2', '1']);
+    expect(JSON.parse(exportProfileJson(as33)).flaps.map((f: { handle_index: number }) => f.handle_index)).toEqual([7, 6, 5, 4, 3, 2, 1, 0]);
+    expect(as33.transitions).toHaveLength(7);
     expect(as33.vne).not.toBeNull();
     for (const preset of PRESETS) {
       expect(preset.profile.transitions).toHaveLength(Math.max(preset.profile.flaps.length - 1, 0));

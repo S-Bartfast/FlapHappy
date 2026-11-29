@@ -1,13 +1,19 @@
 {
   "schema": "flaphappy.profile/3",
-  "id": "as33-15m",
+  "id": "as33-15-gf",
   "match": {
-    "title_contains": [
-      "Simulated glider"
-    ]
+    "title_contains": []
   },
   "units": "ms",
   "flaps": [
+    {
+      "label": "L",
+      "handle_index": 7
+    },
+    {
+      "label": "6",
+      "handle_index": 6
+    },
     {
       "label": "5",
       "handle_index": 5
@@ -35,33 +41,46 @@
   ],
   "handle_count": 8,
   "vs_min": {
-    "no_ballast_ms": 19.03,
-    "max_ballast_ms": 24.18
+    "no_ballast_ms": 19.7,
+    "max_ballast_ms": 22.79
   },
   "transitions": [
     {
-      "no_ballast_ms": 25.83,
+      "no_ballast_ms": 24.44,
+      "max_ballast_ms": 26.39,
+      "exclude_from_display": true
+    },
+    {
+      "no_ballast_ms": 26.39,
+      "max_ballast_ms": 28.6,
+      "exclude_from_display": true
+    },
+    {
+      "no_ballast_ms": 28.04,
       "max_ballast_ms": 30.56
     },
     {
-      "no_ballast_ms": 30.56,
+      "no_ballast_ms": 33.9,
       "max_ballast_ms": 36.94
     },
     {
-      "no_ballast_ms": 34.47,
+      "no_ballast_ms": 37.76,
       "max_ballast_ms": 40.85
     },
     {
-      "no_ballast_ms": 42.49,
+      "no_ballast_ms": 45.84,
       "max_ballast_ms": 48.87
     },
     {
-      "no_ballast_ms": 48.87,
+      "no_ballast_ms": 52.22,
       "max_ballast_ms": 55.56
     }
   ],
-  "vne_ms": 78.71,
-  "weight_kg": { "light": 475, "heavy": 550 },
+  "vne_ms": 78.35,
+  "weight_kg": {
+    "light": 475,
+    "heavy": 550
+  },
   "ballast": {
     "source": "manual",
     "default_fraction": 1,
@@ -69,13 +88,7 @@
     "max_ballast_litres": null,
     "dump_minutes": 4,
     "auto": {
-      "enabled": false,
-      "source_order": [
-        "tanks",
-        "total_mass",
-        "payload"
-      ],
-      "payload_stations": []
+      "enabled": false
     }
   },
   "current_flap": {
@@ -86,5 +99,5 @@
   "marker_smoothing_ms": 300,
   "bank_scaling": "off",
   "source": "user",
-  "notes": "Example speeds so the display can be tried without real data. Replace with your own numbers."
+  "notes": "Converted from WSG.org catalog revision 27 on 2026-11-29: Schleicher AS 33 Me 15m (GotFriends) (AS33-15-GF). VNE is WSG's TAS value (282 km/h). Stall and transition speeds are IAS. Aircraft title matching is not set."
 }
