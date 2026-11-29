@@ -261,3 +261,24 @@ it('coalesces concurrent requests and ignores a late aircraft result after manua
   runtime.stopProfileLookups();finish(match);await runtime.refresh();runtime.sample(s(),Date.now());
   expect(provider.aircraft).toHaveBeenCalledTimes(4);expect(runtime.getState().profile).toBeNull();
 });
+it('publishes a later validated cold catalog exactly once after offline startup',async()=>{
+  const dir=await mkdtemp(join(tmpdir(),'fh-wsg-cold-publication-'));
+  let response:'offline'|'invalid'|'valid'='offline',requests=0;
+  try{
+    const source=new CachedWsgSource(dir,async()=>{
+      requests++;
+      return response==='valid'?json(fixture()):response==='invalid'?json({schema:'wrong'}):new Response('offline',{status:503});
+    });
+    const revisions:number[]=[];
+    await source.startCatalog(c=>revisions.push(c.revision));
+    expect(revisions).toEqual([]);expect(await source.cachedCatalog()).toBeNull();
+    response='invalid';await expect(source.catalog()).rejects.toThrow();
+    expect(revisions).toEqual([]);
+    response='valid';
+    const [a,b]=await Promise.all([source.catalog(),source.catalog()]);
+    expect(a.revision).toBe(27);expect(b.revision).toBe(27);
+    expect(revisions).toEqual([27]);expect(requests).toBe(3);
+    expect(await source.catalog()).toEqual(a);expect(revisions).toEqual([27]);expect(requests).toBe(3);
+    expect((await source.cachedCatalog())?.revision).toBe(27);
+  }finally{await rm(dir,{recursive:true,force:true});}
+});

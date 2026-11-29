@@ -916,3 +916,78 @@ it.skipIf(!canRun)('keeps virtual Demo examples out of the editor and creates or
     await waitUntil(()=>settingsOnDisk(ud).profile_selection.manualId===null,'manual deleted reference cleared');
   }finally{await app.close();}
 });
+it.skipIf(!canRun).each([false,true])('publishes a recovered cold-start WSG catalog to both pickers (local fallback: %s)',async(hasFallback)=>{
+  // Local HTTP fixture and disposable Electron entry point. No production
+  // requests and no change to the app's fixed anonymous endpoint in production.
+  const {createServer}=await import('node:http');
+  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'fh-wsg-cold-start-'));
+  const ud=path.join(tmp,'user-data'),entry=path.join(tmp,'entry');
+  fs.mkdirSync(ud);fs.mkdirSync(entry);
+  const variantKey='AS33-18-GF', labels=['L','6','5','N','4','3','2','1'];
+  const catalog={schema:'wsg.flaphappy.catalog/2',revision:27,profiles:[{
+    schema:'wsg.flaphappy.profile/1',variantKey,handleCount:8,lightWeightKg:485,heavyWeightKg:600,lightStallIasKph:67,heavyStallIasKph:74,
+    bands:labels.map((label,i)=>({label,handleIndex:7-i,lightStartKt:i===0?0:35+i*8,heavyStartKt:i===0?0:40+i*8,excludeFromDisplay:i===1||i===2}))
+  }]};
+  const rules={ok:true,gliders:[{GliderKey:variantKey}],rules:[{RuleType:'EXACT',Pattern:'gotfriends_as33_18m',GliderKey:variantKey}]};
+  const reference={ok:true,schemaVersion:1,status:'matched',glider:{gliderKey:variantKey,hasFlaps:true,flapCount:8,flapLabels:Object.fromEntries(labels.map((label,i)=>[8-i,label])),vneTasKph:277.8}};
+  let online=false,catalogFailures=0,catalogSuccesses=0;
+  const server=createServer((req,res)=>{
+    const route=new URL(req.url??'/','http://localhost').pathname;
+    if(route==='/api/flap-happy/catalog-v2.json'){
+      if(!online){catalogFailures++;res.writeHead(503);res.end('offline');return;}
+      catalogSuccesses++;
+    }
+    const payload=route==='/api/flap-happy/catalog-v2.json'?catalog:route==='/api/GetGliderRules.php'?rules:route==='/api/GetGliderReference.php'?reference:null;
+    res.writeHead(payload?200:404,{'Content-Type':'application/json'});res.end(JSON.stringify(payload));
+  });
+  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const address=server.address() as import('node:net').AddressInfo;
+  const local='http://127.0.0.1:'+address.port;
+  fs.writeFileSync(path.join(entry,'package.json'),JSON.stringify({name:'flaphappy-catalog-fixture',version:'1.0.0',main:'index.cjs'}));
+  fs.writeFileSync(path.join(entry,'index.cjs'),[
+    'const original = globalThis.fetch;',
+    'globalThis.fetch = (input, options) => {const u = new URL(String(input)); return original(u.origin === "https://wesimglide.org" ? '+JSON.stringify(local)+'+u.pathname+u.search : input, options);};',
+    'require('+JSON.stringify(path.join(root,'dist/main.js'))+');'
+  ].join('\n'));
+  const trace=path.join(tmp,'as33.jsonl');
+  fs.writeFileSync(trace,Array.from({length:20},(_,i)=>JSON.stringify(sample({t:1000+i*100,aircraftTitle:'AS 33 Me 18 m',aircraftContainer:'gotfriends_as33',wingSpanM:18,totalWeightKg:500,flapCount:8,flapIndex:2}))).join('\n'));
+  // No catalog/rules/reference cache: optionally seed only a local
+  // fallback, as provided by a pilot who has already made a local profile.
+  const fallback=makeProfile(8,{id:'cold-local-fallback'});
+  const fallbackFile=path.join(ud,'profiles',fallback.id+'.json');
+  if(hasFallback){fs.mkdirSync(path.dirname(fallbackFile));fs.writeFileSync(fallbackFile,exportProfileJson(fallback));}
+  const before=hasFallback?fs.readFileSync(fallbackFile,'utf8'):null;
+  if(hasFallback)fs.writeFileSync(path.join(ud,'settings.json'),JSON.stringify({schema:'flaphappy.settings/1',profile_selection:{mode:'auto',manualId:null,fallbackId:fallback.id}}));
+  let app:ElectronApplication|undefined;
+  try{
+    app=await electron.launch({executablePath:electronBin,args:[entry,'--no-sandbox','--user-data='+ud,'--source=replay','--loop','--trace='+trace],cwd:root});
+    const page=await app.firstWindow();
+    await page.waitForFunction(()=>!!(window as any).__flapHappy);
+    await waitUntil(async()=>{const feed=await getFeed();return catalogFailures>0&&feed.ready&&(hasFallback?feed.profile?.id===fallback.id:feed.profile===null&&feed.profileMessage?.includes('Retrying'));},'offline session');
+    expect(await page.evaluate(()=>window.flapHappyBridge!.invoke('catalog:getPublishedWsg'))).toBeNull();
+    const fallbackPicker=page.getByRole('combobox',{name:'Fallback profile'});
+    await fallbackPicker.waitFor();expect(await fallbackPicker.inputValue()).toBe(hasFallback?fallback.id:'');
+    expect(await fallbackPicker.locator('option[value^="WSG:"]').count()).toBe(0);
+    if(await page.locator('.fh-main-settings').textContent()!=='Close settings')await page.click('.fh-main-settings');
+    const editor=page.getByRole('combobox',{name:'Edit profile'});
+    await editor.waitFor();expect(await editor.inputValue()).toBe(hasFallback?fallback.id:'');
+    expect(await editor.locator('option[value^="WSG:"]').count()).toBe(0);
+    const edit=page.locator('[data-path="flaps[0].label"]');
+    if(hasFallback)await edit.fill('My draft');
+    online=true;
+    await waitUntil(async()=>catalogSuccesses>0&&(await getFeed()).profile?.id==='WSG:'+variantKey,'automatic WSG recovery');
+    // A later successful catalog() must publish through startup's IPC owner.
+    const published=await page.evaluate(()=>window.flapHappyBridge!.invoke('catalog:getPublishedWsg')) as {revision:number}|null;
+    expect(published?.revision).toBe(27);
+    await fallbackPicker.locator('option[value="WSG:'+variantKey+'"]').waitFor({state:'attached'});
+    await editor.locator('option[value="WSG:'+variantKey+'"]').waitFor({state:'attached'});
+    expect(await fallbackPicker.inputValue()).toBe(hasFallback?fallback.id:'');
+    expect(await editor.inputValue()).toBe(hasFallback?fallback.id:'');
+    if(hasFallback)expect(await edit.inputValue()).toBe('My draft');
+    if(hasFallback)expect(fs.readFileSync(fallbackFile,'utf8')).toBe(before);
+    expect((await getFeed()).profileSource).toBe('wsg');
+  }finally{
+    await app?.close().catch(()=>{});await new Promise<void>(resolve=>server.close(()=>resolve()));
+    fs.rmSync(tmp,{recursive:true,force:true});
+  }
+});
