@@ -394,6 +394,16 @@ export class SettingsView {
               d.vne = storeSpeed(t);
             },
           })),
+          h('select', { class: 'fh-in fh-vne-kind', 'aria-label': 'VNE speed reference',
+            title: 'Only explicitly selected TAS enables a true airspeed warning.',
+            onchange: (e: Event) => {
+              if ((e.target as HTMLSelectElement).value === 'tas') d.vne_kind = 'tas';
+              else delete d.vne_kind;
+              this.edited(false);
+            } },
+            h('option', { value: 'legacy', selected: d.vne_kind !== 'tas' }, 'Legacy IAS scale'),
+            h('option', { value: 'tas', selected: d.vne_kind === 'tas' }, 'TAS'),
+          ),
         ),
       ));
       for (let k = rows.length - 1; k >= 0; k--) this.table.appendChild(rows[k]);

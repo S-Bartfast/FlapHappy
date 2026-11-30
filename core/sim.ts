@@ -5,6 +5,10 @@ export interface SimSample {
   connected: boolean;
   inFlight: boolean;
   iasKt: number | null;
+  /** Optional true airspeed, knots (AIRSPEED TRUE); missing in older recordings. */
+  tasKt?: number | null;
+  /** Optional ambient density, kg/m³ (AMBIENT DENSITY). */
+  airDensityKgM3?: number | null;
   /** Actual loaded aircraft weight in kilograms. Null when unavailable. */
   totalWeightKg: number | null;
   /** Height above the ground, in feet. `PLANE ALT ABOVE GROUND`. */
@@ -27,6 +31,8 @@ export function emptySample(t = 0): SimSample {
     connected: false,
     inFlight: false,
     iasKt: null,
+    tasKt: null,
+    airDensityKgM3: null,
     totalWeightKg: null,
     aglFt: null,
     windKt: null,

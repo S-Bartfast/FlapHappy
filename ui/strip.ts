@@ -27,6 +27,10 @@ export class StripView {
   private cols!: HTMLElement;
   private fill!: HTMLElement;
   private marker!: HTMLElement;
+  private vneRegion!: HTMLElement;
+  private vneMarker!: HTMLElement;
+  private vneLabel!: HTMLElement;
+  private vneWarning!: HTMLElement;
   private barMsg!: HTMLElement;
   private readout!: HTMLElement;
   private aglTrack!: HTMLElement;
@@ -70,6 +74,12 @@ export class StripView {
     this.barMsg = h('div', { class: 'fh-barmsg' });
     this.track.appendChild(this.cols);
     this.track.appendChild(this.fill);
+    this.vneRegion = h('div', { class: 'fh-vne-region' });
+    this.vneMarker = h('div', { class: 'fh-vne-marker' });
+    this.vneLabel = h('div', { class: 'fh-vne-label' });
+    this.track.appendChild(this.vneRegion);
+    this.track.appendChild(this.vneMarker);
+    this.track.appendChild(this.vneLabel);
     this.track.appendChild(this.marker);
     this.track.appendChild(this.barMsg);
     this.readout = h('div', { class: 'fh-readout' }, '--- kt');
@@ -104,6 +114,8 @@ export class StripView {
     this.tickRow = h('div', { class: 'fh-row fh-tick-row' }, h('div', { class: 'fh-label' }), this.tickLabels);
 
     clear(this.panel);
+    this.vneWarning = h('div', { class: 'fh-vne-warning', role: 'status' }, 'VNE exceeded (TAS)');
+    this.panel.appendChild(this.vneWarning);
     this.panel.appendChild(this.iasRow);
     this.panel.appendChild(this.flapsRow);
     this.panel.appendChild(this.simple.el);
@@ -207,6 +219,15 @@ export class StripView {
       toggleClass(t, 'last', model.ticks ? i === model.ticks.length - 1 : false);
     });
 
+    const limit = model.vneLimit;
+    for (const el of [this.vneRegion, this.vneMarker, this.vneLabel]) el.style.display = limit ? '' : 'none';
+    if (limit) {
+      this.vneMarker.style.left = pct(limit.pos);
+      this.vneRegion.style.left = pct(limit.pos);
+      this.vneMarker.title = limit.text;
+      setText(this.vneLabel, limit.text);
+    }
+    this.vneWarning.style.display = model.vneExceeded ? '' : 'none';
     const m = model.marker;
     toggleClass(this.track, 'grey', m.greyed || model.link !== 'live');
     if (model.barVisible && m.pos !== null) {

@@ -326,6 +326,45 @@ describe.skipIf(!canRun)('visible control window and optional external panel', (
     }finally{await browser?.close();await session.app.close().catch(()=>{});fs.rmSync(ud,{recursive:true,force:true});}
   });
 
+  it('shows a raw TAS VNE warning on the external and cockpit panel during recorded telemetry, clearing on stale data', async()=>{
+    const ud=fs.mkdtempSync(path.join(os.tmpdir(),'fh-tas-vne-'));
+    const fixture=makeProfile(6,{id:'tas-vne-fixture'});fixture.vne=150;fixture.vne_kind='tas';
+    fs.mkdirSync(path.join(ud,'profiles'));
+    fs.writeFileSync(path.join(ud,'profiles',fixture.id+'.json'),exportProfileJson(fixture));
+    fs.writeFileSync(path.join(ud,'settings.json'),JSON.stringify({schema:'flaphappy.settings/1',last_profile_id:fixture.id,active_by_title:{'Test glider':fixture.id},ui:{external_panel_on_launch:true,show_transitions:true}}));
+    const trace=path.join(ud,'trace.jsonl');
+    const samples=[];for(let t=0;t<=6500;t+=100)samples.push(sample({t,flapCount:6,flapIndex:3,iasKt:90,tasKt:151,airDensityKgM3:.45}));
+    fs.writeFileSync(trace,samples.map(s=>JSON.stringify(s)).join('\n'));
+    const {app,page}=await launch(ud,['--source=replay','--trace='+trace]);
+    let browser:import('playwright-core').Browser|undefined;
+    try{
+      const external=await panelPage(app);
+      const {chromium}=await import('playwright-core'),{chromePath}=await import('./browser-env');
+      browser=await chromium.launch({executablePath:chromePath(),args:['--no-sandbox']});
+      const cockpit=await browser.newPage();await cockpit.goto(panelUrl+'/panel.html');
+      for(const host of [external,cockpit]){
+        await host.locator('.fh-vne-warning').waitFor({state:'visible'});
+        expect(await host.locator('.fh-vne-marker').isVisible()).toBe(true);
+        expect(await host.locator('.fh-cell').count()).toBe(6);
+        expect(await host.locator('.fh-vne-label').textContent()).toContain('IAS');
+      }
+      await page.click('.fh-main-settings');
+      expect(await page.locator('.fh-vne-kind').inputValue()).toBe('tas');
+      for(const host of [external,cockpit]){
+        await host.locator('.fh-vne-warning').waitFor({state:'hidden',timeout:12000});
+        expect(await host.locator('.fh-vne-marker').isVisible()).toBe(false);
+      }
+      const field=page.locator('.fh-vne-kind');
+      await field.selectOption('legacy');
+      await page.locator('.fh-settings .fh-save').click();
+      const profileFile=path.join(ud,'profiles',fixture.id+'.json');
+      await waitUntil(()=>JSON.parse(fs.readFileSync(profileFile,'utf8')).vne_kind===undefined);
+      await field.selectOption('tas');
+      await page.locator('.fh-settings .fh-save').click();
+      await waitUntil(()=>JSON.parse(fs.readFileSync(profileFile,'utf8')).vne_kind==='tas');
+    } finally {await browser?.close();await app.close();fs.rmSync(ud,{recursive:true,force:true});}
+  });
+
   it('starts visibly with no ribbon, opens/closes/reopens the common panel and keeps feeding while minimized', async () => {
     const ud = fs.mkdtempSync(path.join(os.tmpdir(), 'flaphappy-main-window-'));
     const fixture = makeProfile(2, { id: 'panel-fixture' });

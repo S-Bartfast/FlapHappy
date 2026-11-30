@@ -54,6 +54,10 @@ export interface DisplayModel {
   windText: string;
   marker: { pos: number | null; region: MarkerRegion | null; greyed: boolean };
   alert: 'LOW' | 'FAST' | null;
+  /** Explicit TAS VNE: raw TAS comparison, independent of IAS/weight/air density. */
+  vneExceeded: boolean;
+  /** Approximate IAS limit solely for drawing, never for the warning. */
+  vneLimit: { iasKt: number; pos: number; text: string } | null;
   badge: FlapBadge | null;
   incompleteMessage: string | null;
   /** Row of the highlighted cell, or null. */
@@ -122,6 +126,8 @@ export function buildDisplayModel(inp: ModelInput): DisplayModel {
     windText: formatWind(null, wind, units),
     marker: { pos: null, region: null, greyed: false },
     alert: null,
+    vneExceeded: false,
+    vneLimit: null,
     badge: null,
     incompleteMessage: null,
     currentRow: null,
@@ -134,6 +140,15 @@ export function buildDisplayModel(inp: ModelInput): DisplayModel {
   }
 
   const live = link === 'live';
+  const typedTas = profile.vne_kind === 'tas' && typeof profile.vne === 'number' && isFinite(profile.vne) && profile.vne > 0;
+  const tas = sample?.tasKt;
+  const density = sample?.airDensityKgM3;
+  // The equivalent is a visual low-Mach approximation, not a conversion
+  // used for deciding whether the simulator's TAS exceeds VNE.
+  const vizLimit = live && typedTas && typeof density === 'number' && isFinite(density) && density > 0
+    ? profile.vne! * Math.sqrt(density / 1.225) : null;
+  base.vneExceeded = live && typedTas && typeof tas === 'number' && isFinite(tas) && tas >= 0 && tas > profile.vne!;
+  if (base.vneExceeded) base.alert = 'FAST';
   const rawIas = inp.ias ?? (sample ? sample.iasKt : null);
   const hasIas = live && rawIas !== null && isFinite(rawIas);
   const shown = sample ? sample.iasKt : null;
@@ -183,17 +198,29 @@ export function buildDisplayModel(inp: ModelInput): DisplayModel {
   else if (live && flap.status === 'unlisted') base.simple.current = flap.label;
 
   if (boundaries) {
+    // Recommendations remain based on the profile IAS boundaries, not
+    // the density-dependent display extent.
+    const recommendationBoundaries = boundaries.slice();
+    // Keep the full IAS trigger geometry. Extend only if the displayed
+    // equivalent is beyond the existing nominal visual extent.
+    if (vizLimit !== null && isFinite(vizLimit) && vizLimit > boundaries[boundaries.length - 1]) {
+      boundaries[boundaries.length - 1] = vizLimit;
+    }
     base.barVisible = true;
     base.boundaries = boundaries;
     base.edges = columnEdges(boundaries);
     base.cellEdges = base.edges;
     base.ticks = boundaries.map((b) => formatTick(b, units));
+    if (vizLimit !== null && isFinite(vizLimit)) {
+      const lo = boundaries[0], hi = boundaries[boundaries.length - 1];
+      base.vneLimit = { iasKt: vizLimit, pos: Math.min(1, Math.max(0, (vizLimit - lo) / (hi - lo))), text: 'VNE ≈ ' + formatIas(vizLimit, units) + ' IAS' };
+    }
     // Recommendations use the same received IAS in desktop and cockpit; smoothing is visual only.
     const recommendationIas = sample ? sample.iasKt : null;
     if (mappedRow !== null && sample && sample.onGround !== true &&
         recommendationIas !== null && isFinite(recommendationIas) && recommendationIas >= 0) {
       // A visual IAS lower bound is not a recommendation cutoff.
-        const row = recommendationIas < boundaries[0] ? 0 : bucketIndex(recommendationIas, boundaries);
+        const row = recommendationIas < recommendationBoundaries[0] ? 0 : bucketIndex(recommendationIas, recommendationBoundaries);
       if (base.currentRow !== null && row >= 0 && row < base.cells.length && row !== base.currentRow) {
         base.recommendedRow = row;
         base.simple.suggestion = { label: base.cells[row].label, direction: row < base.currentRow ? 'slower' : 'faster' };
@@ -207,7 +234,7 @@ export function buildDisplayModel(inp: ModelInput): DisplayModel {
       } else {
         const m = mapMarker(ias, boundaries, base.edges);
         base.marker = { pos: m.pos, region: m.region, greyed: false };
-        base.alert = m.region === 'below' && profile.vs_min.no_ballast_kt!==null ? 'LOW' : m.region === 'above' ? 'FAST' : null;
+        if (!base.vneExceeded) base.alert = m.region === 'below' && profile.vs_min.no_ballast_kt!==null ? 'LOW' : m.region === 'above' && !typedTas ? 'FAST' : null;
       }
     }
   }

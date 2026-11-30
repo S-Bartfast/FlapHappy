@@ -33,17 +33,18 @@ describe('SimConnect flying weight', () => {
         ['AIRSPEED INDICATED', 'knots'], ['FLAPS HANDLE INDEX', 'number'],
         ['FLAPS NUM HANDLE POSITIONS', 'number'], ['FLAPS HANDLE PERCENT', 'percent over 100'],
         ['SIM ON GROUND', 'bool'], ['TOTAL WEIGHT', 'kilograms'], ['PLANE ALT ABOVE GROUND', 'feet'],
-        ['AMBIENT WIND VELOCITY', 'knots'], ['TITLE', null],
+        ['AMBIENT WIND VELOCITY', 'knots'], ['AIRSPEED TRUE', 'knots'], ['AMBIENT DENSITY', 'slugs per cubic feet'], ['TITLE', null],
       ]);
-      const receive = (weight: number) => {
-        const values = [75, 2, 8, 0.25, 0, weight, 637.5, 14.25];
+      const receive = (weight: number, tas = 140, density = 0.8) => {
+        const values = [75, 2, 8, 0.25, 0, weight, 637.5, 14.25, tas, density / 515.3788184];
         events.get('simObjectData')!({
           requestID: 1,
           data: { readFloat64: () => values.shift(), readString256: () => 'fixture' },
         });
       };
       receive(537.25);
-      expect(samples.at(-1)).toMatchObject({ totalWeightKg: 537.25, aglFt: 637.5, windKt: 14.25, iasKt: 75, flapIndex: 2, aircraftTitle: 'fixture' });
+      expect(samples.at(-1)).toMatchObject({ totalWeightKg: 537.25, aglFt: 637.5, windKt: 14.25, iasKt: 75, tasKt: 140, flapIndex: 2, aircraftTitle: 'fixture' });
+      expect(samples.at(-1)!.airDensityKgM3).toBeCloseTo(0.8);
       const timestamp = samples.at(-1)!.t;
       await vi.advanceTimersByTimeAsync(2000);
       expect(samples.at(-1)!.t).toBe(timestamp);
@@ -51,10 +52,20 @@ describe('SimConnect flying weight', () => {
         receive(invalid);
         expect(samples.at(-1)!.totalWeightKg).toBeNull();
       }
+      receive(400, NaN, 0);
+      expect(samples.at(-1)).toMatchObject({tasKt:null,airDensityKgM3:null});
+      receive(400, 0, Infinity);
+      expect(samples.at(-1)).toMatchObject({tasKt:0,airDensityKgM3:null});
       receive(400);
       expect(samples.at(-1)!.totalWeightKg).toBe(400);
       events.get('quit')!();
-      expect(samples.at(-1)).toMatchObject({ connected: false, totalWeightKg: null });
+      expect(samples.at(-1)).toMatchObject({ connected: false, totalWeightKg: null, tasKt: null, airDensityKgM3: null });
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(vi.mocked(open).mock.calls.length).toBeGreaterThan(1);
+      receive(400, 125, 0.9);
+      expect(samples.at(-1)).toMatchObject({connected:true,tasKt:125});
+      expect(samples.at(-1)!.airDensityKgM3).toBeCloseTo(.9);
+
     } finally {
       source.stop();
     }

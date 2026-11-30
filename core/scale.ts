@@ -38,6 +38,15 @@ export function effectiveBoundaries(p: Profile, f: number): number[] | null {
   if (stall === null && p.vs_min.max_ballast_kt !== null) return null;
   if (stall !== null && !isFinite(stall)) return null;
   out.unshift(stall ?? visualLowerBound(out.slice(0, -1)));
+  if (p.vne_kind === 'tas') {
+    // The nominal TAS number is only a convenient visual extent. It must
+    // never truncate IAS flap bands (including the last band).
+    const last = out.length - 1;
+    if (out[last] <= out[last - 1]) {
+      const previousGap = last >= 2 ? out[last - 1] - out[last - 2] : 0;
+      out[last] = out[last - 1] + Math.max(4, previousGap);
+    }
+  }
   for (let i = 1; i < out.length; i++) if (out[i] <= out[i - 1]) return null;
   return out;
 }

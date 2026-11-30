@@ -42,6 +42,8 @@ export interface Profile {
   transitions: Array<Speed & { exclude_from_display?: boolean }>;
   /** Knots. Saved files store this as a single `vne_ms`, with no ballast split. */
   vne: number | null;
+  /** Only explicit TAS enables a true-airspeed limit. Omitted means legacy IAS-scale behaviour. */
+  vne_kind?: 'tas';
   /** Loaded flying weights for the existing light/heavy speed columns (kg). */
   weight_kg: { light: number | null; heavy: number | null };
   /** Manual ballast settings used only when either loaded-weight anchor is missing. */
