@@ -80,9 +80,26 @@ export class PanelRuntime {
       added = true;
     }
     const settings = await this.store.getSettings();
+    // Upstream 1.1.0 renamed its bundled examples. Only migrate virtual
+    // Demo choices; real user profile IDs and aircraft assignments stay intact.
+    if (this.published) {
+      const renamed: Record<string, string> = {
+        'Demo:as33-18m': 'Demo:as33-18-gf',
+        'Demo:as33-15m': 'Demo:as33-15-gf',
+        'Demo:js3': 'Demo:js3-18-bc',
+      };
+      const migrate = (id: string | null) => id && renamed[id] ? renamed[id] : id;
+      const last = migrate(settings.last_profile_id);
+      const manual = migrate(settings.profile_selection.manualId);
+      if (last !== settings.last_profile_id || manual !== settings.profile_selection.manualId) {
+        settings.last_profile_id = last;
+        settings.profile_selection.manualId = manual;
+        await this.store.setSettings(settings);
+      }
+    }
     this.ballastByProfile = { ...settings.ballast_by_profile };
     if (!settings.last_profile_id && added) {
-      settings.last_profile_id = 'as33-18m';
+      settings.last_profile_id = 'as33-18-gf';
       await this.store.setSettings(settings);
     }
     this.preferences = settings;
@@ -383,7 +400,7 @@ export class PanelRuntime {
       if(demo&&settings.last_profile_id?.startsWith('Demo:'))await apply(settings.last_profile_id,'demo');
       if(demo&&settings.last_profile_id?.startsWith('WSG:'))await apply(settings.last_profile_id,'wsg');
       if(!profile&&id)await apply(id,'local');
-      if(!profile&&demo)await apply('Demo:as33-18m','demo');
+      if(!profile&&demo)await apply('Demo:'+PRESETS[0].id,'demo');
     }
     if(g!==this.generation)return;
     // Async assignments above can have changed profile; never reuse a different aircraft's state.

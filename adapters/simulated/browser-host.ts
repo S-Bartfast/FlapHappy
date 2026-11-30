@@ -41,5 +41,26 @@ export class BrowserHost implements Host {
   setOpacity(): void {}
   setCompact(): void {}
   openProfilesFolder(): void {}
+  openLink(target: 'project' | 'issues' | 'wsg'): void {
+    const urls = {
+      project: 'https://github.com/S-Bartfast/FlapHappy',
+      issues: 'https://github.com/S-Bartfast/FlapHappy/issues/new',
+      wsg: 'https://wesimglide.org',
+    };
+    window.open(urls[target], '_blank', 'noopener');
+  }
+  async copyText(text: string): Promise<boolean> {
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.left = '-9999px';
+    document.body.appendChild(area);
+    area.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch { ok = false; }
+    document.body.removeChild(area);
+    return ok;
+  }
   quit(): void {}
 }

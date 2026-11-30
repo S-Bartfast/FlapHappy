@@ -835,7 +835,7 @@ describe.skipIf(!canRun)('visible control window and optional external panel', (
   it('replay records real source samples and the cockpit panel follows changing flap positions', async () => {
     const ud=fs.mkdtempSync(path.join(os.tmpdir(),'flaphappy-e2e-'));
     fs.mkdirSync(path.join(ud,'profiles'),{recursive:true});
-    fs.copyFileSync(path.join(root,'profiles/as33-18m.json'),path.join(ud,'profiles/as33-18m.json'));
+    fs.copyFileSync(path.join(root,'profiles/as33-18-gf.json'),path.join(ud,'profiles/as33-18-gf.json'));
     const trace=path.join(root,'tests/fixtures/sample-trace.jsonl'), rec=path.join(ud,'recorded.jsonl');
     const {app,page}=await launch(ud,['--source=replay','--trace='+trace,'--speed=2','--loop','--record='+rec]);
     try {
@@ -897,8 +897,8 @@ it.skipIf(!canRun)('keeps virtual Demo examples out of the editor and creates or
   const {app,page}=await launch(ud);
   try{
     await page.getByRole('combobox',{name:'Profile mode'}).selectOption('manual');
-    await page.getByRole('combobox',{name:'Active profile'}).selectOption('Demo:js3');
-    await page.waitForFunction(()=> (window as any).__flapHappy.app.profile?.id==='Demo:js3'&&(window as any).__flapHappy.sim.controls.flapCount===(window as any).__flapHappy.app.profile.flaps.length);
+    await page.getByRole('combobox',{name:'Active profile'}).selectOption('Demo:js3-18-bc');
+    await page.waitForFunction(()=> (window as any).__flapHappy.app.profile?.id==='Demo:js3-18-bc'&&(window as any).__flapHappy.sim.controls.flapCount===(window as any).__flapHappy.app.profile.flaps.length);
     expect(fs.readdirSync(path.join(ud,'profiles'))).toEqual([]);
     if(await page.locator('.fh-main-settings').textContent()!=='Close settings')await page.click('.fh-main-settings');
     expect(await page.locator('.fh-profile-editor-picker option[value^="Demo:"]').count()).toBe(0);

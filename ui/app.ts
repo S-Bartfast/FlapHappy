@@ -126,7 +126,7 @@ export class App {
       if (added) {
         this.metas = await this.deps.store.list();
         if (!this.settings.last_profile_id) {
-          const preferred = this.metas.find((m) => m.id === 'as33-18m');
+          const preferred = this.metas.find((m) => m.id === 'as33-18-gf');
           if (preferred) {
             this.settings.last_profile_id = preferred.id;
             await this.deps.store.setSettings(this.settings);

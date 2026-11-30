@@ -231,27 +231,38 @@ describe('profile library: presets, import and export', () => {
     const page = await env.newPage('?seed=demo', { width: 1100, height: 900 });
     await page.click('.fh-cog');
     await page.waitForSelector('.fh-settings .fh-profilename');
-    expect(await page.$eval('.fh-settings .fh-profilename', (e) => e.textContent)).toBe('as33-18m');
-    expect(await page.$eval('.fh-dev-count', (e) => (e as HTMLInputElement).value)).toBe('6');
-    expect(await page.$eval('.fh-settings .fh-liveline', (e) => e.textContent)).toContain('of 6');
+    expect(await page.$eval('.fh-settings .fh-profilename', (e) => e.textContent)).toBe('as33-18-gf');
+    expect(await page.$eval('.fh-dev-count', (e) => (e as HTMLInputElement).value)).toBe('8');
+    expect(await page.$eval('.fh-settings .fh-liveline', (e) => e.textContent)).toContain('of 8');
     expect(await page.$('.fh-settings .fh-new')).toBeNull();
     expect(await page.$('.fh-settings .fh-profile-select')).toBeNull();
     expect(await page.$('.fh-settings .fh-name')).toBeNull();
     await page.close();
   });
 
+  it('shows the About section with version and project links', async () => {
+    const page = await env.newPage('?seed=demo', { width: 900, height: 900 });
+    await page.click('.fh-cog');
+    await page.waitForSelector('.fh-about');
+    expect(await page.$eval('.fh-about-ver', (e) => e.textContent)).toMatch(/^Version /);
+    expect(await page.$eval('.fh-about', (e) => e.textContent)).toContain('Slartibartfast and Major Dad');
+    await page.click('.fh-about-btns .fh-btn >> text=Copy version info');
+    await page.waitForFunction(() => document.querySelector('.fh-about-copy')?.textContent === 'Copied');
+    await page.close();
+  });
+
   it('import lands as a draft the user must accept; an existing id is reused; bad files are rejected', async () => {
     const page = await env.newPage('?seed=demo', { width: 1100, height: 1000 });
-    const good = exportProfileJson(makeProfile(3, { id: 'as33-18m' }));
+    const good = exportProfileJson(makeProfile(3, { id: 'as33-18-gf' }));
     await page.evaluate((t) => (window as any).__flapHappy.app.importText(t, 'friend.flaphappy.json'), good);
     await page.waitForSelector('.fh-settings .fh-importbox');
     expect(await page.$eval('.fh-settings .fh-importbox', (e) => e.textContent)).toContain('valid');
     expect((await page.evaluate(async () => (await (window as any).__flapHappy.app.store.list()).length))).toBe(3);
     await page.click('.fh-settings .fh-accept');
-    await page.waitForFunction(() => document.querySelector('.fh-settings .fh-profilename')?.textContent === 'as33-18m');
+    await page.waitForFunction(() => document.querySelector('.fh-settings .fh-profilename')?.textContent === 'as33-18-gf');
     const ids = await page.evaluate(async () => (await (window as any).__flapHappy.app.store.list()).map((m: { id: string }) => m.id));
-    expect(ids).toContain('as33-18m');
-    expect(ids).not.toContain('as33-18m-2');
+    expect(ids).toContain('as33-18-gf');
+    expect(ids).not.toContain('as33-18-gf-2');
     expect(ids).toHaveLength(3);
 
     const bad = JSON.parse(good);

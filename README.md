@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="ui/logo.png" alt="Flap Happy" width="640">
+</p>
+
 # Flap Happy
 
 Flap Happy has a visible main control window for MSFS 2024 gliders and an optional external flight ribbon, with the same ribbon in the sim (including VR). The ribbon shows indicated airspeed (IAS), flap speed ranges and actual flap position. Keep the main app running to use either panel. For profiles with both loaded reference weights, live total flying weight shifts the speeds automatically and the weight indicator is read-only. Profiles without both weights retain the original manual ballast slider.
@@ -161,7 +165,7 @@ A profile has N flap rows (any N from 0 up; each row: a label; its sim handle in
 - Extra warnings were added when the profile has more rows than the sim reports handle positions for ("live count" check).
 - The renderer is compiled with esbuild target `es2015` (not newer) to match the Coherent engine.
 - There is no `--serve` mode; the browser harness is `npm run harness`.
-- `profiles/as33-18m.json`, `profiles/as33-15m.json`, and `profiles/js3.json` are copied into an empty profile folder on first launch. AS33-18m opens first. An id that is already present is not written again.
+- The bundled AS33-18-GF, AS33-15-GF and JS3-18-BC profiles are available as virtual offline Demo examples. Legacy virtual Demo selections are migrated to their renamed example IDs; existing personal profile files and aircraft assignments are retained.
 - The dev panel, scenarios and fault injection (index missing/out of range, percent only, L: var only, unreadable, stale) exist so the whole fallback chain can be exercised without the sim.
 
 ## Tests

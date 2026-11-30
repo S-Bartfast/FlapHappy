@@ -148,8 +148,8 @@ it('preserves the legacy saved files and assignments and never reseeds a missing
  const root=await mkdtemp(join(tmpdir(),'fh-wsg-upgrade-'));
  try{
    const old=new FileProfileStore(root);
-   const untouched={...PRESETS[1].profile,source:'user' as const};
-   const modified={...PRESETS[0].profile,source:'user' as const,notes:'personal edits'};
+   const untouched={...PRESETS[1].profile,id:'as33-15m',source:'user' as const};
+   const modified={...PRESETS[0].profile,id:'as33-18m',source:'user' as const,notes:'personal edits'};
    await old.save(untouched);await old.save(modified);
    const settings=await old.getSettings();settings.active_by_title['My aircraft']=modified.id;settings.last_profile_id=modified.id;await old.setSettings(settings);
    const before=await Promise.all([untouched.id,modified.id].map(id=>readFile(join(old.profilesDir,id+'.json'),'utf8')));
@@ -159,14 +159,21 @@ it('preserves the legacy saved files and assignments and never reseeds a missing
    runtime.sample(sample({aircraftTitle:'My aircraft',aircraftContainer:'vendor_model',wingSpanM:18,flapCount:8}),1000);
    await vi.waitFor(()=>expect(runtime.getState().profile?.id).toBe(modified.id));
    await runtime.setSourceKind('simulated');
-   await runtime.chooseProfileSelection('manual','Demo:js3',null);
+   await runtime.chooseProfileSelection('manual','Demo:js3-18-bc',null);
    expect(runtime.getState().profile?.demoExample).toBe(true);
    await runtime.flush();
    expect((await store.list()).map(m=>m.id).sort()).toEqual([untouched.id,modified.id].sort());
    expect(await Promise.all([untouched.id,modified.id].map(id=>readFile(join(old.profilesDir,id+'.json'),'utf8')))).toEqual(before);
    expect((await store.getSettings()).active_by_title['My aircraft']).toBe(modified.id);
-   const restarted=new PanelRuntime(new FileProfileStore(root),()=>{},()=>{},offline,'simulated');await restarted.initialize();
-   expect(restarted.getState().profile?.id).toBe('Demo:js3');
+   // A previous PR build stored the original virtual example ID.
+   const persisted=await store.getSettings();
+   persisted.profile_selection.manualId='Demo:js3';
+   persisted.last_profile_id='Demo:js3';
+   await store.setSettings(persisted);
+   const restartStore=new FileProfileStore(root);
+   const restarted=new PanelRuntime(restartStore,()=>{},()=>{},offline,'simulated');await restarted.initialize();
+   expect((await restartStore.getSettings()).profile_selection.manualId).toBe('Demo:js3-18-bc');
+   expect(restarted.getState().profile?.id).toBe('Demo:js3-18-bc');
  }finally{await rm(root,{recursive:true,force:true});}
 });
 it.each(['503','invalid-reference','invalid-rules'])('recovers the same aircraft after an uncached published reference temporarily fails (%s)',async(failure)=>{
