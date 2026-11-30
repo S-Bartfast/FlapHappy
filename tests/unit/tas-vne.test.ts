@@ -1,3 +1,4 @@
+import {SimulatedSource} from '../../adapters/simulated/simulated-source';
 import {describe,it,expect} from 'vitest';
 import {buildDisplayModel,deriveLink} from '../../core/display-model';
 import {CurrentFlapResolver} from '../../core/flapmap';
@@ -28,6 +29,33 @@ describe('explicit TAS VNE',()=>{
   expect(display(p,above).simple.suggestion).toBeNull();
   expect(display(p,{...high,tasKt:150}).vneExceeded).toBe(false);
   expect(display(p,{...high,tasKt:149,iasKt:180},180).alert).toBeNull();
+ });
+ it('models Demo altitude independently of AGL and supports exact TAS thresholds',()=>{
+  const sim=new SimulatedSource(()=>1000);
+  Object.assign(sim.controls,{iasKt:120,aglFt:450,totalWeightKg:400,flapCount:6});
+  const sea=sim.snapshot();
+  expect(sea).toMatchObject({iasKt:120,tasKt:120,airDensityKgM3:1.225,aglFt:450});
+  expect(display(p,sea).vneExceeded).toBe(false);
+  sim.controls.mslFt=20000;
+  const high=sim.snapshot();
+  expect(high.iasKt).toBe(120);
+  expect(high.aglFt).toBe(450);
+  expect(high.airDensityKgM3).toBeCloseTo(.653,2);
+  expect(display(p,high).vneExceeded).toBe(true);
+  expect(display(p,high).vneLimit!.pos).toBeLessThan(display(p,sea).vneLimit!.pos);
+  sim.controls.mslFt=-2000;
+  expect(sim.snapshot().airDensityKgM3).toBeGreaterThan(1.225);
+  sim.controls.densityOverrideKgM3=1.225;
+  sim.controls.iasKt=p.vne!;
+  expect(sim.snapshot().tasKt).toBe(p.vne);
+  expect(display(p,sim.snapshot()).vneExceeded).toBe(false);
+  sim.controls.iasKt+=.001;
+  expect(display(p,sim.snapshot()).vneExceeded).toBe(true);
+  sim.controls.densityOverrideKgM3=1.5;
+  expect(display(p,sim.snapshot()).vneLimit!.pos).toBe(1);
+  expect(display(p,sim.snapshot()).vneExceeded).toBe(false);
+  sim.controls.connected=false;
+  expect(sim.snapshot()).toMatchObject({tasKt:null,airDensityKgM3:null});
  });
  it('warns with TAS alone; clears warning and marker on invalid, stale, paused or disconnected samples',()=>{
   const onlyTas={...high,iasKt:null,airDensityKgM3:null,totalWeightKg:null};

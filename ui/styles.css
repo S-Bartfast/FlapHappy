@@ -251,7 +251,8 @@ button, input, select { font-family: inherit; font-size: 14px; }
 .fh-devrow { display: flex; align-items: center; flex-wrap: wrap; margin: 4px 0; }
 .fh-devrow > * { margin-right: 8px; margin-top: 2px; margin-bottom: 2px; }
 .fh-devlab { color: #b8a77a; }
-.fh-dev-ias, .fh-dev-aglrange { width: 260px; }
+.fh-dev-ias, .fh-dev-aglrange, .fh-dev-mslrange { width: 260px; }
+.fh-dev-msl, .fh-dev-density { width: 84px; }
 .fh-dev-iasnum, .fh-dev-count, .fh-dev-flap, .fh-dev-agl { width: 72px; }
 .fh-dev-title { width: 180px; }
 .fh-devrow .fh-btn { margin-left: 0; padding: 3px 8px; }

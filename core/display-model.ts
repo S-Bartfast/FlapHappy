@@ -3,7 +3,7 @@ import type { SimSample } from './sim';
 import type { CurrentFlap } from './flapmap';
 import { bucketIndex, columnEdges, effectiveBoundaries, flapGroups, mapMarker, type MarkerRegion } from './scale';
 import { interpolationFraction, liveWeight, type WeightState } from './weight';
-import { aglMarkLabels, aglMarkPositions, defaultAglScale, formatAgl, formatIas, formatTick, formatWind, speedUnit, windUnit, type AglScale, type HeightUnit, type SpeedUnit } from './units';
+import { STANDARD_SEA_LEVEL_DENSITY_KG_M3, aglMarkLabels, aglMarkPositions, defaultAglScale, formatAgl, formatIas, formatTick, formatWind, speedUnit, windUnit, type AglScale, type HeightUnit, type SpeedUnit } from './units';
 
 export type LinkState = 'waiting' | 'nodata' | 'paused' | 'live';
 
@@ -146,7 +146,7 @@ export function buildDisplayModel(inp: ModelInput): DisplayModel {
   // The equivalent is a visual low-Mach approximation, not a conversion
   // used for deciding whether the simulator's TAS exceeds VNE.
   const vizLimit = live && typedTas && typeof density === 'number' && isFinite(density) && density > 0
-    ? profile.vne! * Math.sqrt(density / 1.225) : null;
+    ? profile.vne! * Math.sqrt(density / STANDARD_SEA_LEVEL_DENSITY_KG_M3) : null;
   base.vneExceeded = live && typedTas && typeof tas === 'number' && isFinite(tas) && tas >= 0 && tas > profile.vne!;
   if (base.vneExceeded) base.alert = 'FAST';
   const rawIas = inp.ias ?? (sample ? sample.iasKt : null);

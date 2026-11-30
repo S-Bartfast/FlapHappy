@@ -97,6 +97,13 @@ Use these after `npm start --` or on the Windows executable. Flags with values a
 
 A launcher may supply any combination of these options. Invalid or omitted values leave the effective choices unchanged. Launch-supplied choices are locked for the process and preserve saved standalone preferences. A second launch applies only valid supplied units to the running session. Standalone Wind units can follow airspeed (the default), use knots, or use m/s. Both panels share the effective units. Demo inputs remain explicitly labelled in native test units.
 
+### Try TAS VNE in Demo
+
+Select a TAS-typed profile, open the external panel, and leave the IAS control fixed while changing **MSL altitude**. Demo estimates density using the standard atmosphere from -2,000 to 36,000 ft MSL. The separate AGL input still drives the height bar. **Density override** accepts 0.20 to 1.60 kg/m³ when you want to enter an exact density. Clear it to use the altitude estimate again. The readout shows the synthetic density and derived TAS. At sea level in the standard atmosphere (1.225 kg/m³), synthetic TAS equals IAS. Increasing altitude at fixed IAS moves the estimated IAS VNE marker left and increases TAS. The warning appears when the derived TAS exceeds the profile's TAS VNE.
+
+For the bundled AS33-18-GF profile, try 120 kt IAS at 0 ft, then 20,000 ft. For an exact boundary, set density to 1.225 and enter the profile's TAS limit in knots in the numeric IAS field. Demo inputs are remembered separately from profiles and can be cleared with **Reset Demo controls**.
+
+
 On a second launch, the existing instance is restored; data source, replay, recording and
 developer arguments do not reconfigure that running instance.
 
