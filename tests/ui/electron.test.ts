@@ -333,7 +333,7 @@ describe.skipIf(!canRun)('visible control window and optional external panel', (
     fs.writeFileSync(path.join(ud,'profiles',fixture.id+'.json'),exportProfileJson(fixture));
     fs.writeFileSync(path.join(ud,'settings.json'),JSON.stringify({schema:'flaphappy.settings/1',last_profile_id:fixture.id,active_by_title:{'Test glider':fixture.id},ui:{external_panel_on_launch:true,show_transitions:true}}));
     const trace=path.join(ud,'trace.jsonl');
-    const samples=[];for(let t=0;t<=6500;t+=100)samples.push(sample({t,flapCount:6,flapIndex:3,iasKt:90,tasKt:151,airDensityKgM3:.45}));
+    const samples=[];for(let t=0;t<=6500;t+=100)samples.push(sample({t,flapCount:6,flapIndex:3,iasKt:95,tasKt:151,airDensityKgM3:.45}));
     fs.writeFileSync(trace,samples.map(s=>JSON.stringify(s)).join('\n'));
     const {app,page}=await launch(ud,['--source=replay','--trace='+trace]);
     let browser:import('playwright-core').Browser|undefined;
@@ -343,15 +343,17 @@ describe.skipIf(!canRun)('visible control window and optional external panel', (
       browser=await chromium.launch({executablePath:chromePath(),args:['--no-sandbox']});
       const cockpit=await browser.newPage();await cockpit.goto(panelUrl+'/panel.html');
       for(const host of [external,cockpit]){
-        await host.locator('.fh-vne-warning').waitFor({state:'visible'});
+        await host.locator('.fh-panel.tas-exceeded').waitFor({state:'visible'});
         expect(await host.locator('.fh-vne-marker').isVisible()).toBe(true);
         expect(await host.locator('.fh-cell').count()).toBe(6);
-        expect(await host.locator('.fh-vne-label').textContent()).toContain('IAS');
+        expect(await host.locator('.fh-vne-marker').getAttribute('title')).toContain('IAS');
+        await host.locator('.fh-vne-fill').waitFor({state:'visible'});
+        expect(await host.locator('.fh-vne-status').textContent()).toBe('VNE exceeded (TAS)');
       }
       await page.click('.fh-main-settings');
       expect(await page.locator('.fh-vne-kind').inputValue()).toBe('tas');
       for(const host of [external,cockpit]){
-        await host.locator('.fh-vne-warning').waitFor({state:'hidden',timeout:12000});
+        await host.locator('.fh-panel.tas-exceeded').waitFor({state:'hidden',timeout:12000});
         expect(await host.locator('.fh-vne-marker').isVisible()).toBe(false);
       }
       const field=page.locator('.fh-vne-kind');

@@ -54,10 +54,13 @@ button, input, select { font-family: inherit; font-size: 14px; }
 .fh-readout { font-size: 28px; font-weight: 700; color: #fff; }
 .fh-readout.low { color: #ffb84d; }
 .fh-readout.fast { color: #ff5a5a; }
-.fh-vne-region { position: absolute; top: 0; bottom: 0; right: 0; background: rgba(255, 50, 50, .23); pointer-events: none; }
-.fh-vne-marker { position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -3px; background: #ff5a5a; }
-.fh-vne-label { position: absolute; left: 8px; top: 2px; color: #ff9a9a; font-size: 13px; font-weight: 700; text-shadow: 0 0 4px #000; }
-.fh-vne-warning { text-align: center; font-weight: 700; font-size: 19px; color: #ff7878; margin-bottom: 4px; }
+.fh-vne-fill { display: none; position: absolute; top: 0; bottom: 0; background: #d83e3e; pointer-events: none; }
+.fh-vne-marker { display: none; position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1px; background: #ff5a5a; }
+.fh-vne-marker.start { margin-left: 0; }
+.fh-vne-marker.end { margin-left: -3px; }
+.fh-vne-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+.fh-panel.tas-exceeded .fh-track { border-color: #ff5a5a; opacity: 1; }
+.fh-panel.tas-exceeded .fh-simple-current { box-shadow: inset 0 0 0 2px #ff5a5a; }
 .fh-readout.dim, .fh-aglread.dim { color: #5e6b7a; }
 .fh-agl-row { margin-bottom: 0; }
 .fh-agltrack { flex: 1; position: relative; height: 44px; background: #161d28; overflow: hidden; border: 1px solid #2a3647; }

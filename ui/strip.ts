@@ -27,10 +27,9 @@ export class StripView {
   private cols!: HTMLElement;
   private fill!: HTMLElement;
   private marker!: HTMLElement;
-  private vneRegion!: HTMLElement;
+  private vneFill!: HTMLElement;
   private vneMarker!: HTMLElement;
-  private vneLabel!: HTMLElement;
-  private vneWarning!: HTMLElement;
+  private vneStatus!: HTMLElement;
   private barMsg!: HTMLElement;
   private readout!: HTMLElement;
   private aglTrack!: HTMLElement;
@@ -74,13 +73,11 @@ export class StripView {
     this.barMsg = h('div', { class: 'fh-barmsg' });
     this.track.appendChild(this.cols);
     this.track.appendChild(this.fill);
-    this.vneRegion = h('div', { class: 'fh-vne-region' });
+    this.vneFill = h('div', { class: 'fh-vne-fill', 'aria-hidden': 'true' });
     this.vneMarker = h('div', { class: 'fh-vne-marker' });
-    this.vneLabel = h('div', { class: 'fh-vne-label' });
-    this.track.appendChild(this.vneRegion);
-    this.track.appendChild(this.vneMarker);
-    this.track.appendChild(this.vneLabel);
+    this.track.appendChild(this.vneFill);
     this.track.appendChild(this.marker);
+    this.track.appendChild(this.vneMarker);
     this.track.appendChild(this.barMsg);
     this.readout = h('div', { class: 'fh-readout' }, '--- kt');
     this.track.appendChild(h('div', { class: 'fh-barread' }, this.readout));
@@ -114,8 +111,8 @@ export class StripView {
     this.tickRow = h('div', { class: 'fh-row fh-tick-row' }, h('div', { class: 'fh-label' }), this.tickLabels);
 
     clear(this.panel);
-    this.vneWarning = h('div', { class: 'fh-vne-warning', role: 'status' }, 'VNE exceeded (TAS)');
-    this.panel.appendChild(this.vneWarning);
+    this.vneStatus = h('div', { class: 'fh-vne-status', role: 'status', 'aria-atomic': 'true' });
+    this.panel.appendChild(this.vneStatus);
     this.panel.appendChild(this.iasRow);
     this.panel.appendChild(this.flapsRow);
     this.panel.appendChild(this.simple.el);
@@ -220,15 +217,24 @@ export class StripView {
     });
 
     const limit = model.vneLimit;
-    for (const el of [this.vneRegion, this.vneMarker, this.vneLabel]) el.style.display = limit ? '' : 'none';
+    const m = model.marker;
+    this.vneMarker.style.display = limit ? 'block' : 'none';
     if (limit) {
       this.vneMarker.style.left = pct(limit.pos);
-      this.vneRegion.style.left = pct(limit.pos);
       this.vneMarker.title = limit.text;
-      setText(this.vneLabel, limit.text);
+      toggleClass(this.vneMarker, 'start', limit.pos === 0);
+      toggleClass(this.vneMarker, 'end', limit.pos === 1);
     }
-    this.vneWarning.style.display = model.vneExceeded ? '' : 'none';
-    const m = model.marker;
+    // Color only the part that the existing IAS fill has reached.
+    const overflow = model.barVisible && limit && m.pos !== null ? m.pos - limit.pos : 0;
+    this.vneFill.style.display = overflow > 0 ? 'block' : 'none';
+    if (limit && overflow > 0) {
+      this.vneFill.style.left = pct(limit.pos);
+      this.vneFill.style.width = pct(overflow);
+    }
+    // This cue follows raw TAS even if the IAS line or fill is unavailable.
+    toggleClass(this.panel, 'tas-exceeded', model.vneExceeded);
+    setText(this.vneStatus, model.vneExceeded ? 'VNE exceeded (TAS)' : '');
     toggleClass(this.track, 'grey', m.greyed || model.link !== 'live');
     if (model.barVisible && m.pos !== null) {
       this.fill.style.width = pct(m.pos);
