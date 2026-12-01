@@ -12,6 +12,7 @@ export function defaultSettings(): Settings {
     ballast_by_profile: {},
     profile_selection: { mode: 'auto', manualId: null, fallbackId: null },
     wsg_profile_overrides: {},
+    wsg_custom_aircraft: {},
     units: 'kt',
     weight_unit: 'kg',
     wind_unit: 'auto',
@@ -36,6 +37,12 @@ export function normalizeSettings(raw: unknown): Settings {
   const ui = obj(r.ui);
   const selection=obj(r.profile_selection);
   const profileId=(value:unknown)=>typeof value==='string'&&value.trim()&&value.length<=200?value:null;
+  const customAircraft: Record<string,string> = {};
+  const rawAircraft=obj(r.wsg_custom_aircraft);
+  for(const k of Object.keys(rawAircraft)){
+    const variant=rawAircraft[k];
+    if(k.length<=220&&typeof variant==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(variant))customAircraft[k]=variant;
+  }
   const byTitle: Record<string, string> = {};
   const t = obj(r.active_by_title);
   for (const k of Object.keys(t)) if (typeof t[k] === 'string') byTitle[k] = t[k] as string;
@@ -64,6 +71,7 @@ export function normalizeSettings(raw: unknown): Settings {
     ballast_by_profile: ballast,
     profile_selection: {mode:selection.mode==='manual'?'manual':'auto',manualId:profileId(selection.manualId),fallbackId:profileId(selection.fallbackId)},
     wsg_profile_overrides: normalizeWsgOverrides(r.wsg_profile_overrides),
+    wsg_custom_aircraft: customAircraft,
     units,
     weight_unit: r.weight_unit === 'lb' ? 'lb' : 'kg',
     wind_unit: windUnit(r.wind_unit),

@@ -233,7 +233,11 @@ async function showDesktop(): Promise<void> {
 function registerIpc(): void {
   ipcMain.handle('store:list', () => store.list());
   ipcMain.handle('store:load', (_e, id: string) => store.load(id));
-  ipcMain.handle('store:save', async (_e, p: Profile) => { if(p.wsg||p.bundledDefault||p.id.startsWith('WSG:')||p.id.startsWith('Demo:')||p.id.startsWith('Bundled:'))throw Error('Select or save a local custom profile instead'); await store.save(p); await panelRuntime?.refresh(); });
+  ipcMain.handle('store:save', async (_e, p: Profile) => {
+    if(p.wsg||p.bundledDefault||p.id.startsWith('WSG:')||p.id.startsWith('Demo:')||p.id.startsWith('Bundled:')||p.wsgReference?.customized||
+      (await store.list()).some(m=>m.id.toLowerCase()===p.id.toLowerCase()&&m.wsgCustomization))throw Error('Use the WSG customization save action.');
+    await store.save(p);await panelRuntime?.refresh();
+  });
   ipcMain.handle('store:remove', async (_e, id: string) => { await panelRuntime?.removeLocalProfile(id); });
   ipcMain.handle('store:getSettings', () => panelRuntime ? panelRuntime.settings() : store.getSettings());
   ipcMain.handle('store:flushSettings', () => panelRuntime?.flush());
@@ -306,8 +310,9 @@ function registerIpc(): void {
   ipcMain.handle('panel:getSession', () => panelRuntime?.getSession());
   ipcMain.handle('catalog:getPublishedWsg', () => publishedWsgCatalog);
   ipcMain.handle('panel:chooseProfileSelection',(_e,mode,manualId,fallbackId)=>panelRuntime?.chooseProfileSelection(mode,manualId,fallbackId));
-  ipcMain.handle('panel:editWsgProfile',(e,key,legacy)=>{assertMain(e);return panelRuntime?.editWsgProfile(key,legacy===true);});
-  ipcMain.handle('panel:copyWsgProfile',(e,draft,name,confirmedWeights)=>{assertMain(e);return panelRuntime?.copyWsgProfile(draft,name,confirmedWeights===true);});
+  ipcMain.handle('panel:editWsgProfile',(e,key,legacy,official)=>{assertMain(e);return panelRuntime?.editWsgProfile(key,legacy===true,official===true);});
+  ipcMain.handle('panel:saveWsgCustomization',(e,draft,confirmedWeights,imported,replaceExisting)=>{assertMain(e);return panelRuntime?.saveWsgCustomization(draft,confirmedWeights===true,imported===true,replaceExisting===true);});
+  ipcMain.handle('panel:resetWsgCustomization',(e,key)=>{assertMain(e);return panelRuntime?.resetWsgCustomization(key);});
   ipcMain.handle('panel:selectProfile', (_e, id: string, manual: boolean) => quitting || !panelRuntime ? null : panelRuntime.selectProfile(id, manual));
   ipcMain.handle('panel:setBallast', (_e, profileId: string, f: number) => quitting ? false : panelRuntime?.setBallast(f, profileId));
 

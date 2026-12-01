@@ -181,7 +181,7 @@ export function normalizeProfile(input: unknown): ParseResult {
     transitions: transIn.map((row) => ({ ...normSpeed(row), ...(isObj(row) && row.exclude_from_display === true ? { exclude_from_display:true } : {}) })),
     vne: normVne(r),
     ...(reference && typeof reference.variant_key === 'string' && reference.variant_key.length > 0 && reference.variant_key.length <= 100
-      ? { wsgReference: { variantKey: reference.variant_key, visualMaxKt: referenceMax !== null && referenceMax > 0 ? referenceMax : null, ...(referenceWeights ? {referenceWeights} : {}) } } : {}),
+      ? { wsgReference: { variantKey: reference.variant_key, visualMaxKt: referenceMax !== null && referenceMax > 0 ? referenceMax : null, ...(referenceWeights ? {referenceWeights} : {}), ...(reference.customized===true?{customized:true}:{}) } } : {}),
     weight_kg: { light: numOrNull(weights.light), heavy: numOrNull(weights.heavy) },
     ballast: {
       ...base.ballast,
@@ -246,6 +246,7 @@ export function exportProfileJson(p: Profile): string {
     vne_ms: p.vne === null ? null : knotsToMs(p.vne),
     ...(p.wsgReference ? { wsg_reference: { variant_key: p.wsgReference.variantKey,
       visual_vne_ms: p.wsgReference.visualMaxKt === null ? null : knotsToMs(p.wsgReference.visualMaxKt),
+      ...(p.wsgReference.customized===true?{customized:true}:{}),
       ...(p.wsgReference.referenceWeights ? {weight_kg:{light:Math.round(p.wsgReference.referenceWeights[0]*100)/100,heavy:Math.round(p.wsgReference.referenceWeights[1]*100)/100}} : {}) } } : {}),
     weight_kg: { light: p.weight_kg.light === null ? null : Math.round(p.weight_kg.light * 100) / 100, heavy: p.weight_kg.heavy === null ? null : Math.round(p.weight_kg.heavy * 100) / 100 },
     ballast: p.ballast,

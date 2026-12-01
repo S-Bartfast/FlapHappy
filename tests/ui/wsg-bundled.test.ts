@@ -39,6 +39,8 @@ it.skipIf(!canRun)('uses exact bundled and custom profiles instead of stale disk
  const api='https://wesimglide.org/api/';
  const alias='gotfriends_schleicher_as_33_me_18m';
  const disk=JSON.parse(JSON.stringify(catalog));disk.revision=26;disk.profiles[0].bands[3].lightStartKt=53;
+ catalog.profiles[0].bands[3].lightStartKt=54;
+ fs.writeFileSync(path.join(user,'settings.json'),JSON.stringify({schema:'flaphappy.settings/1',ui:{show_transitions:true}}));
  const seed=(url:string,data:unknown)=>fs.writeFileSync(path.join(cache,createHash('sha256').update(url).digest('hex')+'.json'),JSON.stringify(data));
  seed(api+'flap-happy/catalog-v2.json',disk);seed(api+'GetGliderRules.php',rules);
  seed(api+'GetGliderReference.php?'+new URLSearchParams({type:alias,wingMeters:'18'}),reference);
@@ -69,6 +71,7 @@ it.skipIf(!canRun)('uses exact bundled and custom profiles instead of stale disk
  const originalCustom=fs.readFileSync(customFile,'utf8');
  const unchanged=()=>expect(Object.fromEntries(fs.readdirSync(cache).map(f=>[f,fs.readFileSync(path.join(cache,f),'utf8')]))).toEqual(originalCache);
  let app:import('playwright-core').ElectronApplication|undefined;
+ let browser:import('playwright-core').Browser|undefined;
  const releaseOffline=()=>{hold=false;for(const r of waiting.splice(0)){r.writeHead(503);r.end('offline');}};
  try{
   const launch=async(extra:string[]=args)=>{app=await electron.launch({executablePath:bin,args:extra,cwd:root});return app.firstWindow();};
@@ -84,11 +87,17 @@ it.skipIf(!canRun)('uses exact bundled and custom profiles instead of stale disk
   const panel=await wait(async()=>app!.windows().find(w=>w.url().endsWith('/panel.html')),'external panel');
   await panel.waitForSelector('.fh-cell.current');
   expect(await panel.locator('.fh-cell').count()).toBe(6);
+  browser=await chromium.launch({executablePath:chromePath(),args:['--no-sandbox']});
+  const cockpit=await browser.newPage();await cockpit.goto('http://127.0.0.1:47321/panel.html');
+  await cockpit.waitForSelector('.fh-cell.current');
+  for(const view of [panel,cockpit])await view.waitForFunction(()=>Array.from(document.querySelectorAll('.fh-ticktext')).some(e=>e.textContent==='52'));
   unchanged();
   // Real retry path, same connected replay aircraft, no restart.
   online=true;
   await wait(async()=> (await feed()).profile?.id===id,'fresh WSG recovery');
-  expect((await feed()).profile.transitions[2].no_ballast_kt).toBe(light[3]);
+  expect((await feed()).profile.transitions[2].no_ballast_kt).toBe(54);
+  for(const view of [panel,cockpit])await view.waitForFunction(()=>Array.from(document.querySelectorAll('.fh-ticktext')).some(e=>e.textContent==='54'));
+  await browser.close();browser=undefined;
   expect((await page.evaluate(()=>window.flapHappyBridge!.invoke('catalog:getPublishedWsg')) as any)?.revision).toBe(27);
   const mode=page.getByRole('combobox',{name:'Profile mode'});
   await mode.selectOption('manual');
@@ -139,10 +148,25 @@ it.skipIf(!canRun)('uses exact bundled and custom profiles instead of stale disk
   await wait(async()=> (await feed()).profile?.id==='Bundled:as33-18-gf','offline Demo default');
   await page.getByRole('combobox',{name:'Profile mode'}).selectOption('manual');
   const picker=page.getByRole('combobox',{name:'Active profile'});
-  expect(await picker.locator('optgroup[label="Bundled defaults (offline)"] option').count()).toBe(3);
-  await picker.selectOption('Bundled:js3-18-bc');
+  expect(await picker.locator('optgroup[label="WSG.org profiles"] option').count()).toBe(3);
+  await picker.selectOption('WSG:JS3-18-BC');
   await wait(async()=> {const f=await feed();return f.profile?.id==='Bundled:js3-18-bc'&&f.sample?.flapCount===6;},'same bundled JS3 in Demo');
   expect(fs.readdirSync(path.join(demo,'profiles'))).toEqual([]);
+  await app!.close();app=undefined;
+  // A slow catalog on a fresh Demo startup also replaces the same logical
+  // default immediately when it arrives, without creating another choice.
+  const demoSlow=path.join(tmp,'demo-slow');fs.mkdirSync(demoSlow);
+  hold=true;online=false;
+  page=await launch([entry,'--no-sandbox','--user-data='+demoSlow,'--source=simulated']);
+  await wait(async()=> (await feed()).profile?.id==='Bundled:as33-18-gf'&&waiting.length>0,'Demo bundled while fetch pending');
+  hold=false;online=true;
+  for(const r of waiting.splice(0)){r.writeHead(200,{'Content-Type':'application/json'});r.end(JSON.stringify(catalog));}
+  await wait(async()=> (await feed()).profile?.id===id,'current WSG replaces fresh Demo bundle');
+  expect((await feed()).profile.transitions[2].no_ballast_kt).toBe(54);
+  await page.getByRole('combobox',{name:'Profile mode'}).selectOption('manual');
+  const logical=page.getByRole('combobox',{name:'Active profile'});
+  expect(await logical.locator('option[value="WSG:AS33-18-GF"]').count()).toBe(1);
+  expect(await logical.locator('option[value^="Bundled:"]').count()).toBe(0);
   unchanged();
- }finally{releaseOffline();await app?.close();await new Promise<void>(r=>server.close(()=>r()));fs.rmSync(tmp,{recursive:true,force:true});}
+ }finally{releaseOffline();await browser?.close();await app?.close();await new Promise<void>(r=>server.close(()=>r()));fs.rmSync(tmp,{recursive:true,force:true});}
 });

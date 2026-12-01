@@ -56,7 +56,7 @@ export interface Profile {
   bundledDefault?: boolean;
   /** Persisted provenance and display-only TAS reference for a pilot-owned copy.
    * No link to subsequent catalog refreshes or automatic aircraft matching. */
-  wsgReference?: { variantKey: string; visualMaxKt: number | null; referenceWeights?: [number, number] };
+  wsgReference?: { variantKey: string; visualMaxKt: number | null; referenceWeights?: [number, number]; customized?: boolean };
 }
 
 export type IssueLevel = 'error' | 'warning';
@@ -89,6 +89,8 @@ export interface ProfileMeta {
   match: string[];
   source: 'user' | 'preset';
   error?: string;
+  /** Managed local WSG customization for exactly this variant. */
+  wsgCustomization?: string;
 }
 
 export interface WindowBounds {
@@ -105,6 +107,8 @@ export interface Settings {
   ballast_by_profile: Record<string, number>;
   profile_selection: { mode: 'auto' | 'manual'; manualId: string | null; fallbackId: string | null };
   wsg_profile_overrides: import('./wsg-overrides').WsgOverrideMap;
+  /** Exact simulator container/span keys verified against the public variant. */
+  wsg_custom_aircraft: Record<string, string>;
   /** How speeds are shown. Profile files are stored in metres per second. */
   units: import('./units').SpeedUnit;
   /** How height above ground is shown. */

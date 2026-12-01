@@ -11,6 +11,7 @@ export function metaOf(p: Profile): ProfileMeta {
     incomplete: !validateProfile(p).ok,
     match: p.match.title_contains.slice(),
     source: p.source,
+    ...(p.wsgReference?.customized?{wsgCustomization:p.wsgReference.variantKey}:{}),
   };
 }
 

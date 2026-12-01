@@ -57,6 +57,7 @@ export class FileProfileStore implements ProfileStore {
           incomplete: !validateProfile(p).ok,
           match: p.match.title_contains.slice(),
           source: p.source,
+          ...(p.wsgReference?.customized?{wsgCustomization:p.wsgReference.variantKey}:{}),
         });
       } catch (e) {
         out.push({ id, filename: name, incomplete: true, match: [], source: 'user', error: e instanceof Error ? e.message : String(e) });
@@ -87,7 +88,10 @@ export class FileProfileStore implements ProfileStore {
 
   async remove(id: string): Promise<void> {
     const f = this.fileFor(id);
-    if (fs.existsSync(f)) fs.renameSync(f, f + '.deleted.bak');
+    if (!fs.existsSync(f)) return;
+    let archive=f+'.deleted.bak';
+    for(let n=1;fs.existsSync(archive);n++)archive=f+'.deleted.'+n+'.bak';
+    fs.renameSync(f,archive);
   }
 
   async getSettings(): Promise<Settings> {

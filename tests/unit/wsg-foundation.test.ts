@@ -116,16 +116,28 @@ it('uses the authoritative main session for exact auto match, aircraft switches,
   runtime.sample(sample({aircraftTitle:'AS33',aircraftContainer:'publisher_model',wingSpanM:18,flapCount:4}),1000);
   await vi.waitFor(()=>expect(runtime.getState().profile?.id).toBe('WSG:'+base.variantKey));
   const draft=await runtime.editWsgProfile(base.variantKey);draft!.transitions[2].no_ballast_kt=72;
-  const copy=await runtime.copyWsgProfile(draft!,'pilot-copy',false);
-  expect(copy).toMatchObject({id:'pilot-copy',source:'user',wsgReference:{variantKey:base.variantKey}});
+  const copy=await runtime.saveWsgCustomization(draft!,false);
+  expect(copy).toMatchObject({source:'user',wsgReference:{variantKey:base.variantKey,customized:true}});
   expect(copy.wsg).toBeUndefined();expect(copy.vne).toBeNull();
   expect(copy.transitions[2].no_ballast_kt).toBeCloseTo(72,1);
-  expect(runtime.getState().profile?.transitions[2].no_ballast_kt).toBe(70);
-  expect((await runtime.editWsgProfile(base.variantKey))?.transitions[2].no_ballast_kt).toBe(70);
+  expect(runtime.getState().profile?.id).toBe(copy.id);
+  expect((await runtime.editWsgProfile(base.variantKey,false,true))?.transitions[2].no_ballast_kt).toBe(70);
   expect((await store.getSettings()).wsg_profile_overrides).toEqual({});
-  await expect(runtime.copyWsgProfile(draft!,'pilot-copy',false)).rejects.toThrow('exists');
-  // Copying alone never assigns another aircraft a different profile.
-  expect(runtime.getState().profile?.id).toBe('WSG:'+base.variantKey);
+  await expect(runtime.saveWsgCustomization(draft!,false)).rejects.toThrow('exists');
+  copy.transitions[2].no_ballast_kt=73;
+  const saved=await runtime.saveWsgCustomization(copy,false);
+  expect(saved.id).toBe(copy.id);expect(runtime.getState().profile?.transitions[2].no_ballast_kt).toBeCloseTo(73,1);
+  expect((await store.list()).filter(m=>m.wsgCustomization===base.variantKey)).toHaveLength(1);
+  // A non-bundled customization still works offline on restart using only a
+  // previously verified exact container/span, even if the livery title changes.
+  const offline={aircraft:vi.fn(async()=>{throw Error('offline');}),variant:vi.fn(async()=>{throw Error('offline');})};
+  const restarted=new PanelRuntime(store,()=>{},()=>{},offline,'simconnect');await restarted.initialize();
+  restarted.sample(sample({aircraftTitle:'Different livery',aircraftContainer:'publisher_model',wingSpanM:18,flapCount:4}),Date.now());
+  await vi.waitFor(()=>expect(restarted.getState().profile?.id).toBe(saved.id));
+  expect(offline.aircraft).not.toHaveBeenCalled();
+  restarted.sample(sample({aircraftTitle:'Different livery',aircraftContainer:'publisher_model',wingSpanM:15,flapCount:4}),Date.now());
+  await vi.waitFor(()=>expect(restarted.getState()).toMatchObject({ready:true,profile:null}));
+  restarted.stopProfileLookups();
   runtime.sample(sample({aircraftTitle:'AS33',aircraftContainer:'publisher_model',wingSpanM:15,flapCount:4}),1100);
   await vi.waitFor(()=>expect(runtime.getState()).toMatchObject({ready:true,profile:null}));
   await runtime.selectProfile(custom.id,true);expect(runtime.getState().profile?.id).toBe(custom.id);
@@ -151,7 +163,7 @@ it('retains a previous override and copies it explicitly with its manual ballast
   expect(official?.transitions[2].no_ballast_kt).toBe(70);
   const old=await runtime.editWsgProfile(base.variantKey,true);
   expect(old?.wsg?.legacyPreview).toBe(true);expect(old?.transitions[2].no_ballast_kt).toBe(72);
-  const copy=await runtime.copyWsgProfile(old!,'legacy-copy',false);
+  const copy=await runtime.saveWsgCustomization(old!,false);
   expect(copy.weight_kg).toEqual({light:null,heavy:null});
   expect(copy.wsgReference?.referenceWeights).toEqual([400,600]);
   expect(copy.ballast.default_fraction).toBe(0.4);
@@ -161,7 +173,7 @@ it('retains a previous override and copies it explicitly with its manual ballast
   const model=buildDisplayModel({profile:copy,sample:s,link:'live',ias:s.iasKt,units:'kt',height:'ft',manualBallast:0.4,validation:validateProfile(copy),flap:new CurrentFlapResolver().resolve(copy,s,0)});
   expect(model.alert).not.toBe('FAST');
   expect((await store.getSettings()).wsg_profile_overrides).toEqual(previous);
-  expect((await runtime.editWsgProfile(base.variantKey))?.transitions[2].no_ballast_kt).toBe(70);
+  expect((await runtime.editWsgProfile(base.variantKey,false,true))?.transitions[2].no_ballast_kt).toBe(70);
   // Changed physical mapping must never apply the archived transition to another row.
   match.profile={...base,bands:base.bands.map((b,i)=>i===2?{...b,label:'X'}:b)};
   expect(await runtime.editWsgProfile(base.variantKey,true)).toBeNull();
@@ -200,7 +212,7 @@ it('preserves the legacy saved files and assignments and never reseeds a missing
    runtime.sample(sample({aircraftTitle:'My aircraft',aircraftContainer:'vendor_model',wingSpanM:18,flapCount:8}),1000);
    await vi.waitFor(()=>expect(runtime.getState().profile?.id).toBe(modified.id));
    await runtime.setSourceKind('simulated');
-   await runtime.chooseProfileSelection('manual','Bundled:js3-18-bc',null);
+   await runtime.chooseProfileSelection('manual','WSG:JS3-18-BC',null);
    expect(runtime.getState().profile?.bundledDefault).toBe(true);
    await runtime.flush();
    expect((await store.list()).map(m=>m.id).sort()).toEqual([untouched.id,modified.id].sort());
@@ -213,8 +225,8 @@ it('preserves the legacy saved files and assignments and never reseeds a missing
    await store.setSettings(persisted);
    const restartStore=new FileProfileStore(root);
    const restarted=new PanelRuntime(restartStore,()=>{},()=>{},offline,'simulated');await restarted.initialize();
-   expect((await restartStore.getSettings()).profile_selection.manualId).toBe('Bundled:js3-18-bc');
-   expect(restarted.getState().profile?.id).toBe('Bundled:js3-18-bc');
+   expect((await restartStore.getSettings()).profile_selection.manualId).toBe('WSG:JS3-18-BC');
+   await vi.waitFor(()=>expect(restarted.getState().profile?.id).toBe('Bundled:js3-18-bc'));
  }finally{await rm(root,{recursive:true,force:true});}
 });
 it.each(['503','invalid-reference','invalid-rules'])('recovers the same aircraft after an uncached published reference temporarily fails (%s)',async(failure)=>{

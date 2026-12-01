@@ -897,8 +897,8 @@ it.skipIf(!canRun)('keeps virtual Demo examples out of the editor and creates or
   const {app,page}=await launch(ud);
   try{
     await page.getByRole('combobox',{name:'Profile mode'}).selectOption('manual');
-    await page.getByRole('combobox',{name:'Active profile'}).selectOption('Bundled:js3-18-bc');
-    await page.waitForFunction(()=> (window as any).__flapHappy.app.profile?.id==='Bundled:js3-18-bc'&&(window as any).__flapHappy.sim.controls.flapCount===(window as any).__flapHappy.app.profile.flaps.length);
+    await page.getByRole('combobox',{name:'Active profile'}).selectOption('WSG:JS3-18-BC');
+    await page.waitForFunction(()=> ((window as any).__flapHappy.app.profile?.wsgReference?.variantKey==='JS3-18-BC'||(window as any).__flapHappy.app.profile?.wsg?.variantKey==='JS3-18-BC')&&(window as any).__flapHappy.sim.controls.flapCount===(window as any).__flapHappy.app.profile.flaps.length);
     expect(fs.readdirSync(path.join(ud,'profiles'))).toEqual([]);
     if(await page.locator('.fh-main-settings').textContent()!=='Close settings')await page.click('.fh-main-settings');
     expect(await page.locator('.fh-profile-editor-picker option[value^="Bundled:"]').count()).toBe(0);

@@ -90,14 +90,24 @@ export class App {
   private profileControlsSignature='';
   onDemoProfileChanged?: (id:string,count:number,virtual:boolean)=>void;
   get wsgCatalog():WsgCatalog|null{return this.publishedCatalog;}
-  async openWsgDraft(key:string,legacy=false):Promise<Profile|null>{return await window.flapHappyBridge?.invoke('panel:editWsgProfile',key,legacy) as Profile|null;}
-  async copyWsgDraft(draft:Profile,name:string):Promise<Profile>{
-    if(!draft.wsg||!window.flapHappyBridge)throw Error('Published profile unavailable.');
-    const differs=draft.weight_kg.light!==draft.wsg.originalWeights[0]||draft.weight_kg.heavy!==draft.wsg.originalWeights[1];
-    if(differs&&!window.confirm('Confirm all transition speeds and any landing stall IAS are applicable at these flying weights. Cancel to correct them.'))throw Error('Profile not saved.');
-    const p=await window.flapHappyBridge.invoke('panel:copyWsgProfile',draft,name,differs) as Profile;
+  wsgChoices(includeBundled=false):Array<{id:string;label:string}>{
+    const fetched=new Set((this.publishedCatalog?.profiles??[]).map(p=>p.variantKey));
+    const keys=new Set(fetched);
+    if(includeBundled)for(const p of PRESETS)keys.add(p.label);
+    for(const m of this.metas)if(m.wsgCustomization)keys.add(m.wsgCustomization);
+    return Array.from(keys).sort().map(key=>({id:'WSG:'+key,label:key+
+      (this.metas.some(m=>m.wsgCustomization===key)?' (Customized)':fetched.has(key)?' (WSG default)':' (Bundled default)')}));
+  }
+  async openWsgDraft(key:string,legacy=false,official=false):Promise<Profile|null>{return await window.flapHappyBridge?.invoke('panel:editWsgProfile',key,legacy,official) as Profile|null;}
+  async saveWsgCustomization(draft:Profile,confirmedWeights:boolean,imported=false,replaceExisting=false):Promise<Profile>{
+    if(!window.flapHappyBridge)throw Error('Published profile unavailable.');
+    const p=await window.flapHappyBridge.invoke('panel:saveWsgCustomization',draft,confirmedWeights,imported,replaceExisting) as Profile;
     await this.refreshMetas();
     return p;
+  }
+  async resetWsgCustomization(key:string):Promise<void>{
+    await window.flapHappyBridge?.invoke('panel:resetWsgCustomization',key);
+    await this.refreshMetas();
   }
 
   constructor(private deps: AppDeps) {}
@@ -267,9 +277,8 @@ export class App {
     const group=(label:string,options:Array<{id:string;label:string}>)=>{
       if(options.length)choices.appendChild(h('optgroup',{label},...options.map(o=>h('option',{value:o.id},o.label))));
     };
-    group('WSG.org defaults',(this.publishedCatalog?.profiles??[]).map(p=>({id:'WSG:'+p.variantKey,label:p.variantKey})));
-    if(manual)group('Bundled defaults (offline)',PRESETS.map(p=>({id:'Bundled:'+p.id,label:p.label})));
-    group('Custom profiles',this.metas.filter(m=>!m.error).map(m=>({id:m.id,label:profileLabel(m.id)})));
+    group('WSG.org profiles',this.wsgChoices(manual));
+    group('Custom profiles',this.metas.filter(m=>!m.error&&!m.wsgCustomization).map(m=>({id:m.id,label:profileLabel(m.id)})));
     if(selected&&!Array.from(choices.options).some(o=>o.value===selected))choices.appendChild(h('option',{value:selected},selected+' (unavailable)'));
     choices.value=selected??'';
     choices.onchange=()=>void submit(state.mode,manual?choices.value||null:state.manualId,manual?state.fallbackId:choices.value||null);
@@ -484,7 +493,16 @@ export class App {
     if (!draft || !canSaveWeightMode(draft, weightMode)) return false;
     const d = profileForWeightMode(draft, weightMode);
     if(d.bundledDefault)throw Error('Bundled defaults are read-only.');
-    if(d.wsg)throw Error('Save the WSG profile as a named custom copy.');
+    if(d.wsg||d.wsgReference?.customized){
+      if(d.wsg&&(d.weight_kg.light!==d.wsg.originalWeights[0]||d.weight_kg.heavy!==d.wsg.originalWeights[1])){
+        this.openSettings(); // inline weight confirmation, never a save dialog
+        return false;
+      }
+      const original=JSON.stringify(draft);
+      const saved=await this.saveWsgCustomization(d,true);
+      if(JSON.stringify(this.unsaved)===original)this.setUnsaved(null);
+      return this.profile?.id===saved.id;
+    }
     await this.deps.store.save(d);
     await this.refreshMetas();
     if (this.deps.info.mainWindow && window.flapHappyBridge) {
@@ -766,7 +784,7 @@ export class App {
     this.lastModel = model;
     this.slider?.render(this.profile, model.weight, this.ballast, this.displayUnits.weight_unit);
     this.strip?.render(model, { profile: this.profile, zoom: this.settings.ui.zoom, showBallast: this.settings.ui.show_ballast, showAgl: this.settings.ui.show_agl, simpleFlap: this.settings.ui.simple_flap, highlightRecommended: this.settings.ui.highlight_recommended, showTransitions: this.settings.ui.show_transitions, showWind: this.settings.ui.show_wind, barShading: this.settings.ui.bar_shading });
-    setText(this.titleEl, this.profile?.bundledDefault?'Bundled default · '+this.profile.id.slice(8):this.profile?.wsg?'WSG.org · '+this.profile.wsg.variantKey:this.profile?(this.profile.wsgReference?'Custom · ':'')+profileLabel(this.profile.id):this.deps.info.mainWindow?'No active profile':'Flap Happy');
+    setText(this.titleEl, this.profile?.bundledDefault?'Bundled default · '+this.profile.id.slice(8):this.profile?.wsg?'WSG.org · '+this.profile.wsg.variantKey:this.profile?(this.profile.wsgReference?.customized?'Customized · '+this.profile.wsgReference.variantKey:(this.profile.wsgReference?'Custom · ':'')+profileLabel(this.profile.id)):this.deps.info.mainWindow?'No active profile':'Flap Happy');
     const bits: string[] = [];
     if (model.statusText) bits.push(model.statusText);
     if(this.profileMessage&&this.deps.info.mainWindow)bits.push(this.profileMessage);
