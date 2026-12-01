@@ -58,11 +58,6 @@ export function resolveWsgOverrides(base:WsgPublishedProfile, all:WsgOverrideMap
   } catch { return {state:'invalid'}; }
 }
 
-/** Reset removes only the local variant record, never public data. */
-export function resetWsgOverrides(all:WsgOverrideMap,variantKey:string):WsgOverrideMap {
-  const result={...all}; delete result[variantKey]; return result;
-}
-
 /** Settings decoder: preserve well-formed local records even if a later catalog
  * changes their mapping. Never accept arbitrary imported object properties. */
 export function normalizeWsgOverrides(raw:unknown):WsgOverrideMap {

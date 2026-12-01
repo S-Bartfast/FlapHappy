@@ -1,4 +1,5 @@
-import { createBlankProfile } from './profile';
+import { createBlankProfile, exportProfileJson, parseProfileJson, sanitizeId } from './profile';
+import { validateProfile } from './validate';
 import { nativeMappingCompatible } from './wsg-catalog';
 import type { WsgAircraftMatch } from './wsg-reference';
 import { resolveWsgOverrides, mappingIdentity, transitionIdentity, wsgStallContext, type WsgOverrideMap, type WsgOverrides } from './wsg-overrides';
@@ -20,8 +21,8 @@ export function wsgFlightProfile(match: WsgAircraftMatch, overrides: WsgOverride
   profile.wsg={variantKey:p.variantKey,visualMaxKt:match.visualVneTasKph?match.visualVneTasKph/1.852:null,ballastMode:resolved.ballastMode,baseline:JSON.stringify(match.profile),originalWeights:[p.lightWeightKg,p.heavyWeightKg]};
   return profile;
 }
-/** Save only a field-level overlay. A replaced catalog or mapping must be
- * reopened before saving, so untouched defaults are never accidentally frozen. */
+/** Build a temporary field-level adjustment to validate the copy. A replaced
+ * catalog or mapping must be reopened before saving. */
 export function draftWsgOverrides(match:WsgAircraftMatch,draft:Profile,current:WsgOverrideMap,confirmedWeights:boolean):WsgOverrideMap {
   const base=match.profile;
   if(!base||!draft.wsg||draft.wsg.variantKey!==base.variantKey||draft.wsg.baseline!==JSON.stringify(base))throw Error('Published profile changed. Reopen it before saving.');
@@ -63,4 +64,20 @@ export function draftWsgOverrides(match:WsgAircraftMatch,draft:Profile,current:W
   const next={...current,[base.variantKey]:row};
   if(resolveWsgOverrides(base,next).state!=='ok')throw Error('The adjusted profile is not valid. Check weight, stall and ordered IAS thresholds.');
   return next;
+}
+/** Freeze a validated editor draft into a normal, pilot-owned profile.
+ * The optional reference stores only provenance and visual geometry, never
+ * the catalog identity or a false IAS limit. Revalidate the serialized form. */
+export function customFromWsgDraft(match:WsgAircraftMatch,draft:Profile,id:string,confirmedWeights:boolean,previous:WsgOverrideMap):Profile {
+  const safe=sanitizeId(id);
+  if(!safe||safe!==id)throw Error('Enter a unique custom profile name.');
+  const next=draftWsgOverrides(match,draft,draft.wsg?.legacyPreview?previous:{},confirmedWeights);
+  const source=wsgFlightProfile(match,next);
+  if(!source||!source.wsg||!validateProfile(source).ok)throw Error('Adjusted WSG profile is not valid.');
+  const {wsg,...copy}=source;
+  const custom:Profile={...copy,id,source:'user',wsgReference:{variantKey:wsg.variantKey,visualMaxKt:wsg.visualMaxKt,referenceWeights:wsg.originalWeights},
+    weight_kg:wsg.ballastMode==='manual'?{light:null,heavy:null}:source.weight_kg};
+  const saved=parseProfileJson(exportProfileJson(custom)).profile;
+  if(!saved||!validateProfile(saved).ok)throw Error('The custom profile is not valid after saving. Check the speed and weight values.');
+  return saved;
 }

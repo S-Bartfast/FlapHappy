@@ -1,4 +1,4 @@
-import type { ProfileStore } from '../../core/sim';
+import type { ProfileStore, SaveOptions } from '../../core/sim';
 import type { Profile, ProfileMeta, Settings } from '../../core/types';
 import { cloneProfile, profileFileName } from '../../core/profile';
 import { defaultSettings, normalizeSettings } from '../../core/settings';
@@ -32,7 +32,8 @@ export class MemoryProfileStore implements ProfileStore {
     return cloneProfile(p);
   }
 
-  async save(p: Profile): Promise<void> {
+  async save(p: Profile, opts?: SaveOptions): Promise<void> {
+    if(opts?.createOnly&&this.profiles.has(p.id))throw Error("Profile name already exists.");
     this.profiles.set(p.id, cloneProfile(p));
   }
 

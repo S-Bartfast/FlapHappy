@@ -138,7 +138,7 @@ export function mountDevPanel(container: HTMLElement, app: App, storage?: DevPan
   const reset = () => {
     stop();
     Object.assign(c, defaultControls());
-    if(app.profile?.wsg||app.profile?.demoExample){c.flapCount=app.profile.flaps.length;clampFlapIndex(c);}
+    if(app.profile?.wsg||app.profile?.wsgReference||app.profile?.demoExample){c.flapCount=app.profile.flaps.length;clampFlapIndex(c);}
     save();
     container.removeChild(panel);
     mountDevPanel(container, app, storage);

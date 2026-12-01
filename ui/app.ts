@@ -90,8 +90,15 @@ export class App {
   private profileControlsSignature='';
   onDemoProfileChanged?: (id:string,count:number,virtual:boolean)=>void;
   get wsgCatalog():WsgCatalog|null{return this.publishedCatalog;}
-  async openWsgDraft(key:string):Promise<Profile|null>{return await window.flapHappyBridge?.invoke('panel:editWsgProfile',key) as Profile|null;}
-  async resetWsgDraft(key:string):Promise<Profile|null>{return await window.flapHappyBridge?.invoke('panel:resetWsgProfile',key) as Profile|null;}
+  async openWsgDraft(key:string,legacy=false):Promise<Profile|null>{return await window.flapHappyBridge?.invoke('panel:editWsgProfile',key,legacy) as Profile|null;}
+  async copyWsgDraft(draft:Profile,name:string):Promise<Profile>{
+    if(!draft.wsg||!window.flapHappyBridge)throw Error('Published profile unavailable.');
+    const differs=draft.weight_kg.light!==draft.wsg.originalWeights[0]||draft.weight_kg.heavy!==draft.wsg.originalWeights[1];
+    if(differs&&!window.confirm('Confirm all transition speeds and any landing stall IAS are applicable at these flying weights. Cancel to correct them.'))throw Error('Profile not saved.');
+    const p=await window.flapHappyBridge.invoke('panel:copyWsgProfile',draft,name,differs) as Profile;
+    await this.refreshMetas();
+    return p;
+  }
 
   constructor(private deps: AppDeps) {}
 
@@ -477,12 +484,7 @@ export class App {
     if (!draft || !canSaveWeightMode(draft, weightMode)) return false;
     const d = profileForWeightMode(draft, weightMode);
     if(d.demoExample)throw Error('Demo examples are read-only.');
-    if(d.wsg&&window.flapHappyBridge){
-      const differs=d.weight_kg.light!==d.wsg.originalWeights[0]||d.weight_kg.heavy!==d.wsg.originalWeights[1];
-      if(differs&&!window.confirm('Confirm all transition speeds and any landing stall IAS are applicable at these flying weights. Cancel to correct them.'))throw Error('Profile not saved.');
-      this.receiveSession(await window.flapHappyBridge.invoke('panel:saveWsgProfile',d,differs) as ActiveSession);
-      this.setUnsaved(null);return this.profile?.id===d.id;
-    }
+    if(d.wsg)throw Error('Save the WSG profile as a named custom copy.');
     await this.deps.store.save(d);
     await this.refreshMetas();
     if (this.deps.info.mainWindow && window.flapHappyBridge) {
@@ -764,10 +766,11 @@ export class App {
     this.lastModel = model;
     this.slider?.render(this.profile, model.weight, this.ballast, this.displayUnits.weight_unit);
     this.strip?.render(model, { profile: this.profile, zoom: this.settings.ui.zoom, showBallast: this.settings.ui.show_ballast, showAgl: this.settings.ui.show_agl, simpleFlap: this.settings.ui.simple_flap, highlightRecommended: this.settings.ui.highlight_recommended, showTransitions: this.settings.ui.show_transitions, showWind: this.settings.ui.show_wind, barShading: this.settings.ui.bar_shading });
-    setText(this.titleEl, this.profile?.demoExample?'Demo example · '+this.profile.id.slice(5):this.profile?.wsg?'WSG.org · '+this.profile.wsg.variantKey:this.profile?profileLabel(this.profile.id):this.deps.info.mainWindow?'No active profile':'Flap Happy');
+    setText(this.titleEl, this.profile?.demoExample?'Demo example · '+this.profile.id.slice(5):this.profile?.wsg?'WSG.org · '+this.profile.wsg.variantKey:this.profile?(this.profile.wsgReference?'Custom · ':'')+profileLabel(this.profile.id):this.deps.info.mainWindow?'No active profile':'Flap Happy');
     const bits: string[] = [];
     if (model.statusText) bits.push(model.statusText);
     if(this.profileMessage&&this.deps.info.mainWindow)bits.push(this.profileMessage);
+    if(this.profile?.wsg&&this.settings.wsg_profile_overrides[this.profile.wsg.variantKey])bits.push('Previous WSG adjustments available in Settings');
     if(this.profileSource==='fallback')bits.push('Explicit fallback profile');
     else if (this.deps.info.mainWindow && model.link === 'live'&&!model.statusText) bits.push('Connected');
     if (this.usingSim) bits.push('DEMO');

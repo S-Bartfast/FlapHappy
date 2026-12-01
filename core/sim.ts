@@ -53,6 +53,8 @@ export interface DataSource {
 export interface SaveOptions {
   /** Informational only; the store recomputes it when listing. */
   incomplete?: boolean;
+  /** A named copy must never overwrite an existing personal file. */
+  createOnly?: boolean;
 }
 
 export interface ProfileStore {

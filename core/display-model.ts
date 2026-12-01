@@ -153,7 +153,7 @@ export function buildDisplayModel(inp: ModelInput): DisplayModel {
 
   const n = profile.flaps.length;
   const fraction = interpolationFraction(profile, weight, inp.manualBallast);
-  const wsgMappingReady=!profile.wsg||!live||sample?.flapCount===n;
+  const wsgMappingReady=!(profile.wsg||profile.wsgReference)||!live||sample?.flapCount===n;
   const boundaries = validation.ok && wsgMappingReady && fraction !== null ? effectiveBoundaries(profile, fraction) : null;
   base.mode = n === 0 ? 'noflaps' : validation.ok&&wsgMappingReady ? 'ok' : 'incomplete';
   if (base.mode === 'incomplete') base.incompleteMessage = !wsgMappingReady?'Flap count mismatch: expected '+n+', received '+(sample?.flapCount??'unavailable'):validation.errors.find(e=>e.code==='wsg-live-count')?.message ?? 'profile incomplete: open settings';
@@ -194,7 +194,7 @@ export function buildDisplayModel(inp: ModelInput): DisplayModel {
     if (mappedRow !== null && sample && sample.onGround !== true &&
         recommendationIas !== null && isFinite(recommendationIas) && recommendationIas >= 0) {
       // A visual IAS lower bound is not a recommendation cutoff.
-        const row = recommendationIas < boundaries[0] ? 0 : profile.wsg && profile.vne===null && recommendationIas>=boundaries[boundaries.length-1] ? boundaries.length-2 : bucketIndex(recommendationIas, boundaries);
+        const row = recommendationIas < boundaries[0] ? 0 : (profile.wsg||profile.wsgReference) && profile.vne===null && recommendationIas>=boundaries[boundaries.length-1] ? boundaries.length-2 : bucketIndex(recommendationIas, boundaries);
       if (base.currentRow !== null && row >= 0 && row < base.cells.length && row !== base.currentRow) {
         base.recommendedRow = row;
         base.simple.suggestion = { label: base.cells[row].label, direction: row < base.currentRow ? 'slower' : 'faster' };
@@ -208,7 +208,7 @@ export function buildDisplayModel(inp: ModelInput): DisplayModel {
       } else {
         const m = mapMarker(ias, boundaries, base.edges);
         base.marker = { pos: m.pos, region: m.region, greyed: false };
-        base.alert = m.region === 'below' && profile.vs_min.no_ballast_kt!==null ? 'LOW' : m.region === 'above' && (!profile.wsg || profile.vne!==null) ? 'FAST' : null;
+        base.alert = m.region === 'below' && profile.vs_min.no_ballast_kt!==null ? 'LOW' : m.region === 'above' && (!(profile.wsg||profile.wsgReference) || profile.vne!==null) ? 'FAST' : null;
       }
     }
   }

@@ -77,15 +77,15 @@ export function validateProfile(p: Profile, opts: ValidateOptions = {}): Validat
         add('error', 'structure', 'label-duplicate', `Label "${label}" is used more than once`, path + '.label');
       }
       seenLabels.push(label);
-      if (label.length > (p.wsg ? 12 : MAX_LABEL_CHARS)) {
-        add('error', 'structure', 'label-long', `Label "${label}" is longer than ${p.wsg ? 12 : MAX_LABEL_CHARS} characters`, path + '.label');
+      if (label.length > ((p.wsg || p.wsgReference) ? 12 : MAX_LABEL_CHARS)) {
+        add('error', 'structure', 'label-long', `Label "${label}" is longer than ${(p.wsg || p.wsgReference) ? 12 : MAX_LABEL_CHARS} characters`, path + '.label');
       } else if (label.length > RECOMMENDED_LABEL_CHARS) {
         add('warning', 'structure', 'label-long-warn', `Label "${label}" is longer than ${RECOMMENDED_LABEL_CHARS} characters and will be shown smaller`, path + '.label');
       }
     }
   }
   const count = opts.liveHandleCount ?? p.handle_count;
-  if(p.wsg && opts.liveHandleCount!=null && opts.liveHandleCount!==n)add('error','structure','wsg-live-count', 'Flap count mismatch: expected '+n+', received '+opts.liveHandleCount);
+  if((p.wsg || p.wsgReference) && opts.liveHandleCount!=null && opts.liveHandleCount!==n)add('error','structure','wsg-live-count', 'Flap count mismatch: expected '+n+', received '+opts.liveHandleCount);
   if (count !== null && count !== undefined && count > 0 && n > count) {
     const where = isNum(opts.liveHandleCount) ? 'the sim reports' : 'this profile expects';
     add('warning', 'structure', 'index-range', `${n} flap rows but ${where} only ${count} handle positions`);
@@ -111,7 +111,7 @@ export function validateProfile(p: Profile, opts: ValidateOptions = {}): Validat
     b.names.forEach((name, i) => {
       const isVne = i === b.names.length - 1;
       if (isVne) {
-        if(p.wsg&&p.vne===null)return;
+        if((p.wsg || p.wsgReference)&&p.vne===null)return;
         if (!isNum(b.no[i]) || (b.no[i] as number) <= 0) {
           add('error', 'speeds', 'speed-missing', `${name} speed is required`, 'vne');
         }
@@ -186,7 +186,7 @@ export function validateProfile(p: Profile, opts: ValidateOptions = {}): Validat
   }
   if (n > SOFT_MAX_ROWS) add('warning', 'other', 'many-rows', `More than ${SOFT_MAX_ROWS} flap rows: cells get narrow for VR`);
 
-  if(p.wsg&&(!effectiveBoundaries(p,0)||!effectiveBoundaries(p,1)))add('error','speeds','wsg-bounds','Invalid published profile ribbon bounds');
+  if((p.wsg || p.wsgReference)&&(!effectiveBoundaries(p,0)||!effectiveBoundaries(p,1)))add('error','speeds','wsg-bounds','Invalid profile ribbon bounds');
   const errors = issues.filter((i) => i.level === 'error');
   const warnings = issues.filter((i) => i.level === 'warning');
   return {

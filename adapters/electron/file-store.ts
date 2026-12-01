@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { randomUUID } from 'node:crypto';
 import type { ProfileStore, SaveOptions } from '../../core/sim';
 import type { Profile, ProfileMeta, Settings } from '../../core/types';
 import { exportProfileJson, normalizeProfile, sanitizeId } from '../../core/profile';
@@ -73,8 +74,15 @@ export class FileProfileStore implements ProfileStore {
     return r.profile;
   }
 
-  async save(p: Profile, _opts?: SaveOptions): Promise<void> {
-    atomicWrite(this.fileFor(p.id), exportProfileJson(p));
+  async save(p: Profile, opts?: SaveOptions): Promise<void> {
+    const file=this.fileFor(p.id);
+    if(!opts?.createOnly){atomicWrite(file,exportProfileJson(p));return;}
+    // The exclusive copy also protects a file created outside the app
+    // between listing names and saving the new profile.
+    const temporary=file+'.'+randomUUID()+'.new.tmp';
+    fs.writeFileSync(temporary,exportProfileJson(p),{encoding:'utf8',flag:'wx'});
+    try{fs.copyFileSync(temporary,file,fs.constants.COPYFILE_EXCL);}
+    finally{fs.unlinkSync(temporary);}
   }
 
   async remove(id: string): Promise<void> {

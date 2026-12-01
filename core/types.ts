@@ -52,8 +52,11 @@ export interface Profile {
   source: 'user' | 'preset';
   notes: string;
   /** Runtime-only catalog metadata; never written to a standalone profile JSON. */
-  wsg?: { variantKey: string; visualMaxKt: number | null; ballastMode: 'manual' | 'live'; baseline: string; originalWeights: [number,number]; overrideConflict?:boolean };
+  wsg?: { variantKey: string; visualMaxKt: number | null; ballastMode: 'manual' | 'live'; baseline: string; originalWeights: [number,number]; legacyPreview?:boolean };
   demoExample?: boolean;
+  /** Persisted provenance and display-only TAS reference for a pilot-owned copy.
+   * No link to subsequent catalog refreshes or automatic aircraft matching. */
+  wsgReference?: { variantKey: string; visualMaxKt: number | null; referenceWeights?: [number, number] };
 }
 
 export type IssueLevel = 'error' | 'warning';

@@ -160,6 +160,11 @@ export function normalizeProfile(input: unknown): ParseResult {
   delete autoIn.mass_no_ballast_kg;
   delete autoIn.mass_max_ballast_kg;
   const src = cfIn.source;
+  const reference = isObj(r.wsg_reference) ? r.wsg_reference : null;
+  const referenceMax = reference && fileSpeed(reference.visual_vne_ms);
+  const copiedWeights = reference && isObj(reference.weight_kg) ? reference.weight_kg : {};
+  const light = numOrNull(copiedWeights.light), heavy = numOrNull(copiedWeights.heavy);
+  const referenceWeights: [number,number] | undefined = light !== null && heavy !== null && light > 0 && heavy > light ? [light,heavy] : undefined;
 
   const profile: Profile = {
     schema: PROFILE_SCHEMA,
@@ -175,6 +180,8 @@ export function normalizeProfile(input: unknown): ParseResult {
     vs_min: normSpeed(r.vs_min),
     transitions: transIn.map((row) => ({ ...normSpeed(row), ...(isObj(row) && row.exclude_from_display === true ? { exclude_from_display:true } : {}) })),
     vne: normVne(r),
+    ...(reference && typeof reference.variant_key === 'string' && reference.variant_key.length > 0 && reference.variant_key.length <= 100
+      ? { wsgReference: { variantKey: reference.variant_key, visualMaxKt: referenceMax !== null && referenceMax > 0 ? referenceMax : null, ...(referenceWeights ? {referenceWeights} : {}) } } : {}),
     weight_kg: { light: numOrNull(weights.light), heavy: numOrNull(weights.heavy) },
     ballast: {
       ...base.ballast,
@@ -237,6 +244,9 @@ export function exportProfileJson(p: Profile): string {
     vs_min: speedToFile(p.vs_min),
     transitions: p.transitions.map(t => ({ ...speedToFile(t), ...(t.exclude_from_display === true ? { exclude_from_display:true } : {}) })),
     vne_ms: p.vne === null ? null : knotsToMs(p.vne),
+    ...(p.wsgReference ? { wsg_reference: { variant_key: p.wsgReference.variantKey,
+      visual_vne_ms: p.wsgReference.visualMaxKt === null ? null : knotsToMs(p.wsgReference.visualMaxKt),
+      ...(p.wsgReference.referenceWeights ? {weight_kg:{light:Math.round(p.wsgReference.referenceWeights[0]*100)/100,heavy:Math.round(p.wsgReference.referenceWeights[1]*100)/100}} : {}) } } : {}),
     weight_kg: { light: p.weight_kg.light === null ? null : Math.round(p.weight_kg.light * 100) / 100, heavy: p.weight_kg.heavy === null ? null : Math.round(p.weight_kg.heavy * 100) / 100 },
     ballast: p.ballast,
     current_flap: p.current_flap,

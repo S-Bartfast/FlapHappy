@@ -6,8 +6,8 @@ import type { Profile, Settings } from '../core/types';
 import { initialBallast } from '../core/ballast';
 import { clamp01 } from '../core/profile';
 import { selectProfileId } from '../core/select';
-import { wsgFlightProfile, draftWsgOverrides } from '../core/wsg-flight';
-import { resetWsgOverrides } from '../core/wsg-overrides';
+import { wsgFlightProfile, customFromWsgDraft } from '../core/wsg-flight';
+import { wsgStallContext } from '../core/wsg-overrides';
 import type { WsgAircraftMatch } from '../core/wsg-reference';
 import { profileMatchesTitle } from '../core/profile';
 import { validateProfile } from '../core/validate';
@@ -254,7 +254,7 @@ export class PanelRuntime {
   }
   private async loadChoice(id:string):Promise<Profile|null>{
     if(this.published&&id.startsWith('WSG:')){
-      try{const match=await this.published.variant(id.slice(4));return match?wsgFlightProfile(match,this.preferences.wsg_profile_overrides):null;}catch{return null;}
+      try{const match=await this.published.variant(id.slice(4));return match?wsgFlightProfile(match,{}):null;}catch{return null;}
     }
     if(this.published&&id.startsWith('Demo:')){
       const preset=this.sourceKind==='simulated'?presetById(id.slice(5)):null;
@@ -297,31 +297,35 @@ export class PanelRuntime {
     this.preferences={...this.preferences,active_by_title:assigned,profile_selection:selection,last_profile_id:this.preferences.last_profile_id===id?null:this.preferences.last_profile_id};
     this.schedulePersist();await this.refresh();await this.flush();
   }
-  async editWsgProfile(key:string):Promise<Profile|null>{
+  async editWsgProfile(key:string,legacy=false):Promise<Profile|null>{
     if(!this.published)return null;
     const match=await this.published.variant(key);
     if(!match)return null;
-    const effective=wsgFlightProfile(match,this.preferences.wsg_profile_overrides);if(effective)return effective;
-    const base=wsgFlightProfile(match,{});if(base?.wsg)base.wsg.overrideConflict=true;return base;
+    const previous=this.preferences.wsg_profile_overrides;
+    if(legacy){
+      const record=previous[key];
+      if(!record||!match.profile)return null;
+      // A legacy stall adjustment with a different weight/detent context
+      // cannot be silently dropped while reconstructing the old draft.
+      if((record.lightStallIasKph!==undefined||record.heavyStallIasKph!==undefined)&&
+         record.stallContext!==wsgStallContext(match.profile,record))return null;
+    }
+    const profile=wsgFlightProfile(match,legacy?previous:{});
+    if(legacy&&profile?.wsg)profile.wsg.legacyPreview=true;
+    return profile;
   }
-  async saveWsgProfile(draft:Profile,confirmedWeights:boolean):Promise<ActiveSession>{
+  async copyWsgProfile(draft:Profile,name:string,confirmedWeights:boolean):Promise<Profile>{
     const key=draft.wsg?.variantKey;
-    if(draft.demoExample)throw Error('Demo examples are read-only.');
-    if(!key||!this.published)throw Error('Published profile unavailable.');
+    if(draft.demoExample||!key||!this.published)throw Error('Published profile unavailable.');
     const match=await this.published.variant(key);
     if(!match)throw Error('Published profile unavailable.');
-    const next=draftWsgOverrides(match,draft,this.preferences.wsg_profile_overrides,confirmedWeights);
-    const effective=wsgFlightProfile(match,next);
-    if(!effective||!validateProfile(effective).ok)throw Error('Adjusted WSG profile is not valid.');
-    this.preferences={...this.preferences,wsg_profile_overrides:next};this.schedulePersist();await this.refresh();await this.flush();return this.getSession();
-  }
-  async resetWsgProfile(key:string):Promise<Profile|null>{
-    if(!this.published)return null;
-    const match=await this.published.variant(key);
-    if(!match)return null;
-    const profile=wsgFlightProfile(match,{});if(!profile)return null;
-    this.preferences={...this.preferences,wsg_profile_overrides:resetWsgOverrides(this.preferences.wsg_profile_overrides,key)};
-    this.schedulePersist();await this.refresh();await this.flush();return profile;
+    const custom=customFromWsgDraft(match,draft,name,confirmedWeights,this.preferences.wsg_profile_overrides);
+    if((await this.store.list()).some(m=>m.id.toLowerCase()===custom.id.toLowerCase()))throw Error('A profile with that name already exists.');
+    if(draft.wsg?.legacyPreview&&usesManualBallast(custom)){
+      custom.ballast.default_fraction=this.ballastByProfile['WSG:'+key]??custom.ballast.default_fraction;
+    }
+    await this.store.save(custom,{createOnly:true});
+    return custom;
   }
   async setSourceKind(kind:string):Promise<void>{
     if(this.sourceKind===kind)return;
@@ -381,7 +385,7 @@ export class PanelRuntime {
         const lookup=await this.lookupAircraft(sample);
         if(g!==this.generation||this.lookupsStopped)return;
         const matched=lookup?.match??null;
-        const p=matched?wsgFlightProfile(matched,this.preferences.wsg_profile_overrides):null;
+        const p=matched?wsgFlightProfile(matched,{}):null;
         if(p){
           const validation=validateProfile(p,options);
           if(liveHandleCount!==null&&validation.ok){profile=p;profileSource='wsg';}

@@ -306,9 +306,8 @@ function registerIpc(): void {
   ipcMain.handle('panel:getSession', () => panelRuntime?.getSession());
   ipcMain.handle('catalog:getPublishedWsg', () => publishedWsgCatalog);
   ipcMain.handle('panel:chooseProfileSelection',(_e,mode,manualId,fallbackId)=>panelRuntime?.chooseProfileSelection(mode,manualId,fallbackId));
-  ipcMain.handle('panel:editWsgProfile',(_e,key)=>panelRuntime?.editWsgProfile(key));
-  ipcMain.handle('panel:saveWsgProfile',(_e,draft,confirmedWeights)=>panelRuntime?.saveWsgProfile(draft,confirmedWeights===true));
-  ipcMain.handle('panel:resetWsgProfile',(_e,key)=>panelRuntime?.resetWsgProfile(key));
+  ipcMain.handle('panel:editWsgProfile',(e,key,legacy)=>{assertMain(e);return panelRuntime?.editWsgProfile(key,legacy===true);});
+  ipcMain.handle('panel:copyWsgProfile',(e,draft,name,confirmedWeights)=>{assertMain(e);return panelRuntime?.copyWsgProfile(draft,name,confirmedWeights===true);});
   ipcMain.handle('panel:selectProfile', (_e, id: string, manual: boolean) => quitting || !panelRuntime ? null : panelRuntime.selectProfile(id, manual));
   ipcMain.handle('panel:setBallast', (_e, profileId: string, f: number) => quitting ? false : panelRuntime?.setBallast(f, profileId));
 

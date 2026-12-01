@@ -124,8 +124,16 @@ it('uses the authoritative main session for exact auto match, aircraft switches,
   runtime.sample(sample({aircraftTitle:'AS33',aircraftContainer:'publisher_model',wingSpanM:18,flapCount:4}),1000);
   await vi.waitFor(()=>expect(runtime.getState().profile?.id).toBe('WSG:'+base.variantKey));
   const draft=await runtime.editWsgProfile(base.variantKey);draft!.transitions[2].no_ballast_kt=72;
-  await runtime.saveWsgProfile(draft!,false);expect(runtime.getState().profile?.transitions[2].no_ballast_kt).toBe(72);
-  await runtime.resetWsgProfile(base.variantKey);expect(runtime.getState().profile?.transitions[2].no_ballast_kt).toBe(70);
+  const copy=await runtime.copyWsgProfile(draft!,'pilot-copy',false);
+  expect(copy).toMatchObject({id:'pilot-copy',source:'user',wsgReference:{variantKey:base.variantKey}});
+  expect(copy.wsg).toBeUndefined();expect(copy.vne).toBeNull();
+  expect(copy.transitions[2].no_ballast_kt).toBeCloseTo(72,1);
+  expect(runtime.getState().profile?.transitions[2].no_ballast_kt).toBe(70);
+  expect((await runtime.editWsgProfile(base.variantKey))?.transitions[2].no_ballast_kt).toBe(70);
+  expect((await store.getSettings()).wsg_profile_overrides).toEqual({});
+  await expect(runtime.copyWsgProfile(draft!,'pilot-copy',false)).rejects.toThrow('exists');
+  // Copying alone never assigns another aircraft a different profile.
+  expect(runtime.getState().profile?.id).toBe('WSG:'+base.variantKey);
   runtime.sample(sample({aircraftTitle:'AS33',aircraftContainer:'publisher_model',wingSpanM:15,flapCount:4}),1100);
   await vi.waitFor(()=>expect(runtime.getState()).toMatchObject({ready:true,profile:null}));
   await runtime.selectProfile(custom.id,true);expect(runtime.getState().profile?.id).toBe(custom.id);
@@ -135,6 +143,47 @@ it('uses the authoritative main session for exact auto match, aircraft switches,
   await runtime.chooseProfileSelection('manual',custom.id,null);expect(runtime.getState().profile?.id).toBe(custom.id);
   expect(await runtime.setBallast(0.35,custom.id)).toBe(true);
   await runtime.flush();expect((await store.getSettings()).ballast_by_profile[custom.id]).toBe(0.35);
+});
+it('retains a previous override and copies it explicitly with its manual ballast and missing IAS limit',async()=>{
+  const base=parseWsgCatalog(fixture()).profiles[0];
+  const match={variantKey:base.variantKey,displayName:'Test',profile:base,visualVneTasKph:277.8};
+  const draft=wsgFlightProfile(match,{})!;
+  draft.transitions[2].no_ballast_kt=72;draft.wsg!.ballastMode='manual';
+  const previous=draftWsgOverrides(match,draft,{},false);
+  const store=new MemoryProfileStore();
+  const settings=await store.getSettings();settings.wsg_profile_overrides=previous;
+  settings.ballast_by_profile['WSG:'+base.variantKey]=0.4;await store.setSettings(settings);
+  const provider={aircraft:async()=>match,variant:async()=>match};
+  const runtime=new PanelRuntime(store,()=>{},()=>{},provider,'simconnect');await runtime.initialize();
+  const official=await runtime.editWsgProfile(base.variantKey);
+  expect(official?.transitions[2].no_ballast_kt).toBe(70);
+  const old=await runtime.editWsgProfile(base.variantKey,true);
+  expect(old?.wsg?.legacyPreview).toBe(true);expect(old?.transitions[2].no_ballast_kt).toBe(72);
+  const copy=await runtime.copyWsgProfile(old!,'legacy-copy',false);
+  expect(copy.weight_kg).toEqual({light:null,heavy:null});
+  expect(copy.wsgReference?.referenceWeights).toEqual([400,600]);
+  expect(copy.ballast.default_fraction).toBe(0.4);
+  expect(copy.vne).toBeNull();expect(effectiveBoundaries(copy,0)?.slice(-1)[0]).toBeCloseTo(150,1);
+  expect(validateProfile(copy,{liveHandleCount:3}).ok).toBe(false);
+  const s=sample({flapCount:4,iasKt:180,flapIndex:2,totalWeightKg:400});
+  const model=buildDisplayModel({profile:copy,sample:s,link:'live',ias:s.iasKt,units:'kt',height:'ft',manualBallast:0.4,validation:validateProfile(copy),flap:new CurrentFlapResolver().resolve(copy,s,0)});
+  expect(model.alert).not.toBe('FAST');
+  expect((await store.getSettings()).wsg_profile_overrides).toEqual(previous);
+  expect((await runtime.editWsgProfile(base.variantKey))?.transitions[2].no_ballast_kt).toBe(70);
+  // Changed physical mapping must never apply the archived transition to another row.
+  match.profile={...base,bands:base.bands.map((b,i)=>i===2?{...b,label:'X'}:b)};
+  expect(await runtime.editWsgProfile(base.variantKey,true)).toBeNull();
+  expect((await store.getSettings()).wsg_profile_overrides).toEqual(previous);
+  // An old stall pair may also have an obsolete weight/detent context even
+  // if the physical mapping is unchanged. Do not silently replace the pair.
+  match.profile=base;
+  const obsolete={...previous[base.variantKey],lightStallIasKph:65,heavyStallIasKph:75,stallContext:'old context'};
+  const legacySettings=await store.getSettings();
+  legacySettings.wsg_profile_overrides={[base.variantKey]:obsolete};
+  await store.setSettings(legacySettings);
+  const restarted=new PanelRuntime(store,()=>{},()=>{},provider,'simconnect');await restarted.initialize();
+  expect(await restarted.editWsgProfile(base.variantKey,true)).toBeNull();
+  expect((await store.getSettings()).wsg_profile_overrides[base.variantKey]).toEqual(obsolete);
 });
 it('keeps exact long WSG labels without loosening native custom label validation',()=>{
  const data=fixture();data.profiles[0].bands[1].label='Partial';
