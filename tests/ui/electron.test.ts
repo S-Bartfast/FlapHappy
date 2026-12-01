@@ -868,7 +868,7 @@ it.skipIf(!canRun)('fits main window controls as the actual Windows client width
  }}finally{await app.close();}
 });
 
-it.skipIf(!canRun)('loads a published catalog cache in the main session without replacing the selected Demo profile',async()=>{
+it.skipIf(!canRun)('leaves old disk downloads and the selected local Demo profile untouched',async()=>{
   const ud=fs.mkdtempSync(path.join(os.tmpdir(),'fh-wsg-catalog-startup-'));
   const fixture=makeProfile(3,{id:'retained-local-demo'});
   const file=path.join(ud,'profiles',fixture.id+'.json');
@@ -881,7 +881,7 @@ it.skipIf(!canRun)('loads a published catalog cache in the main session without 
   const original=fs.readFileSync(file,'utf8');
   const {app,page}=await launch(ud);
   try{
-    await page.waitForFunction(async()=>!!(await window.flapHappyBridge?.invoke('catalog:getPublishedWsg')));
+    expect(JSON.parse(fs.readFileSync(cacheFile,'utf8')).revision).toBe(1);
     const session=await page.evaluate(()=>window.flapHappyBridge!.invoke('panel:getSession')) as {profile:{id:string}};
     expect(session.profile.id).toBe(fixture.id);
     const panel=await openExternal(app,page);
@@ -897,11 +897,11 @@ it.skipIf(!canRun)('keeps virtual Demo examples out of the editor and creates or
   const {app,page}=await launch(ud);
   try{
     await page.getByRole('combobox',{name:'Profile mode'}).selectOption('manual');
-    await page.getByRole('combobox',{name:'Active profile'}).selectOption('Demo:js3-18-bc');
-    await page.waitForFunction(()=> (window as any).__flapHappy.app.profile?.id==='Demo:js3-18-bc'&&(window as any).__flapHappy.sim.controls.flapCount===(window as any).__flapHappy.app.profile.flaps.length);
+    await page.getByRole('combobox',{name:'Active profile'}).selectOption('Bundled:js3-18-bc');
+    await page.waitForFunction(()=> (window as any).__flapHappy.app.profile?.id==='Bundled:js3-18-bc'&&(window as any).__flapHappy.sim.controls.flapCount===(window as any).__flapHappy.app.profile.flaps.length);
     expect(fs.readdirSync(path.join(ud,'profiles'))).toEqual([]);
     if(await page.locator('.fh-main-settings').textContent()!=='Close settings')await page.click('.fh-main-settings');
-    expect(await page.locator('.fh-profile-editor-picker option[value^="Demo:"]').count()).toBe(0);
+    expect(await page.locator('.fh-profile-editor-picker option[value^="Bundled:"]').count()).toBe(0);
     await page.locator('.fh-new-custom').click();
     const name=page.locator('.fh-custom-name');await name.fill('my-custom-test');await name.blur();
     await page.locator('.fh-settings .fh-save').click();

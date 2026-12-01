@@ -9,7 +9,7 @@ export interface ActiveSession {
   profile: Profile | null;
   ballast: number;
   selection?: import('./types').Settings['profile_selection'];
-  profileSource?: 'wsg' | 'local' | 'demo' | 'fallback' | 'none';
+  profileSource?: 'wsg' | 'local' | 'bundled' | 'fallback' | 'none';
   profileMessage?: string;
 }
 

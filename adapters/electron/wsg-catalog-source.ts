@@ -1,6 +1,3 @@
-import {mkdir,readFile,writeFile,rename} from 'node:fs/promises';
-import {join} from 'node:path';
-import {createHash} from 'node:crypto';
 import { exactWsgVariant, resolveWsgAlias, verifyWsgReference, type WsgAircraftMatch } from '../../core/wsg-reference';
 import { parseWsgCatalog, type WsgCatalog } from '../../core/wsg-catalog';
 
@@ -63,38 +60,21 @@ function parseRules(raw:unknown):unknown {
      !r.gliders.every(row=>!!row&&nonempty((row as {GliderKey?:unknown}).GliderKey)))throw Error('Invalid WSG public rules');
   return raw;
 }
-/** Anonymous public-only cache. Each payload is validated before replacement
- * and again before use; an outage or malformed response retains the last good
- * data. The cache contains no local aircraft paths, profile overrides or account data. */
-export class CachedWsgSource{
+/** Validated public data lives only in the current app session. Previous
+ * on-disk downloads are deliberately ignored and left untouched. */
+export class SessionWsgSource{
  private pending=new Map<string,Promise<unknown>>();
  private memory=new Map<string,unknown>();
  private catalogListener:((catalog:WsgCatalog)=>void)|null=null;
  private publishedRevision:number|null=null;
- constructor(private root:string,private fetcher:typeof fetch=fetch){}
- private get<T>(url:string,decode:(raw:unknown)=>T,refresh=false):Promise<T>{
-  if(!refresh&&this.memory.has(url)){try{return Promise.resolve(decode(this.memory.get(url)));}catch{this.memory.delete(url);}}
+ constructor(private fetcher:typeof fetch=fetch){}
+ private get<T>(url:string,decode:(raw:unknown)=>T):Promise<T>{
+  if(this.memory.has(url)){try{return Promise.resolve(decode(this.memory.get(url)));}catch{this.memory.delete(url);}}
   const existing=this.pending.get(url);
   if(existing)return existing.then(decode);
-  const pending=this.getRaw(url,decode).then(raw=>{this.memory.set(url,raw);return raw;}).finally(()=>{if(this.pending.get(url)===pending)this.pending.delete(url);});
+  const pending=publicJson(url,this.fetcher).then(raw=>{decode(raw);this.memory.set(url,raw);return raw;}).finally(()=>{if(this.pending.get(url)===pending)this.pending.delete(url);});
   this.pending.set(url,pending);
   return pending.then(decode);
- }
- private cacheFile(url:string):string { return join(this.root,createHash('sha256').update(url).digest('hex')+'.json'); }
- private async readCached<T>(url:string,decode:(raw:unknown)=>T):Promise<unknown>{
-  const text=await readFile(this.cacheFile(url),'utf8');
-  if(Buffer.byteLength(text)>LIMIT)throw Error('Oversized cache');
-  const raw=JSON.parse(text);decode(raw);return raw;
- }
- private async getRaw<T>(url:string,decode:(raw:unknown)=>T):Promise<unknown>{
-  const file=this.cacheFile(url);
-  try{
-   const raw=await publicJson(url,this.fetcher);decode(raw);
-   try{await mkdir(this.root,{recursive:true});const temp=file+'.tmp';await writeFile(temp,JSON.stringify(raw),'utf8');await rename(temp,file);}catch{/* cache failure must not break valid online data */}
-   return raw;
-  }catch(error){
-   try{return await this.readCached(url,decode);}catch{throw error;}
-  }
  }
  private publishCatalog(catalog:WsgCatalog):void{
   if(!this.catalogListener||this.publishedRevision===catalog.revision)return;
@@ -106,24 +86,12 @@ export class CachedWsgSource{
   this.publishCatalog(catalog);
   return catalog;
  };
- /** Local read only: resolves immediately without waiting for remote HTTP. */
- cachedCatalog=async():Promise<WsgCatalog|null>=>{
-  try{return parseWsgCatalog(await this.readCached(WSG_PUBLIC_CATALOG,parseWsgCatalog));}catch{return null;}
- };
- /** A main-process owner can publish the last valid cache first and refresh
-  * asynchronously. No selection or user profile writes occur here. */
+ /** Publish only data fetched successfully in this run. */
  async startCatalog(onCatalog:(catalog:WsgCatalog)=>void):Promise<void>{
   this.catalogListener=onCatalog;
-  try{
-   const initial=this.memory.get(WSG_PUBLIC_CATALOG)??await this.readCached(WSG_PUBLIC_CATALOG,parseWsgCatalog);
-   const raw=this.memory.get(WSG_PUBLIC_CATALOG)??initial;
-   const cached=parseWsgCatalog(raw);
-   this.memory.set(WSG_PUBLIC_CATALOG,raw);
-   this.publishCatalog(cached);
-  }catch{/* no valid cache */}
   // Keep the listener for later successful catalog() calls, including
   // automatic aircraft lookup retries after a completely offline startup.
-  try{this.publishCatalog(await this.get(WSG_PUBLIC_CATALOG,parseWsgCatalog,true));}catch{/* keep local profiles available */}
+  try{await this.catalog();}catch{/* bundled and local profiles stay available */}
  }
  private async reference(key:string,profile:WsgCatalog['profiles'][number]|null,type=key,span?:number):Promise<WsgAircraftMatch|null>{
   const qs=new URLSearchParams({type});if(span!==undefined)qs.set('wingMeters',String(span));
@@ -154,7 +122,7 @@ export class CachedWsgSource{
     }
     if(error instanceof Error&&error.message==='WSG reference failed exact mapping validation')return null;
     // An unavailable reference cannot fabricate TAS or IAS limits. The exact
-    // cached catalog still supports the manually chosen, fully mapped profile.
+    // current-session catalog still supports the manually chosen, fully mapped profile.
     return {variantKey:key,displayName:key,profile,visualVneTasKph:null};
   }
  };

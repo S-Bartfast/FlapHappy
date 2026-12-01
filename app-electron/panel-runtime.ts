@@ -12,7 +12,7 @@ import type { WsgAircraftMatch } from '../core/wsg-reference';
 import { profileMatchesTitle } from '../core/profile';
 import { validateProfile } from '../core/validate';
 import { STALE_MS } from '../core/display-model';
-import { PRESETS, presetById } from '../profiles';
+import { PRESETS, bundledById, bundledForAircraft } from '../profiles';
 import { usesManualBallast } from '../core/weight';
 
 export interface PublishedProfileSource {
@@ -84,16 +84,18 @@ export class PanelRuntime {
     // Demo choices; real user profile IDs and aircraft assignments stay intact.
     if (this.published) {
       const renamed: Record<string, string> = {
-        'Demo:as33-18m': 'Demo:as33-18-gf',
-        'Demo:as33-15m': 'Demo:as33-15-gf',
-        'Demo:js3': 'Demo:js3-18-bc',
+        'as33-18m': 'as33-18-gf',
+        'as33-15m': 'as33-15-gf',
+        'js3': 'js3-18-bc',
       };
-      const migrate = (id: string | null) => id && renamed[id] ? renamed[id] : id;
+      const migrate = (id: string | null) => id?.startsWith('Demo:') ? 'Bundled:'+(renamed[id.slice(5)]??id.slice(5)) : id;
       const last = migrate(settings.last_profile_id);
       const manual = migrate(settings.profile_selection.manualId);
-      if (last !== settings.last_profile_id || manual !== settings.profile_selection.manualId) {
+      const fallback = migrate(settings.profile_selection.fallbackId);
+      if (last !== settings.last_profile_id || manual !== settings.profile_selection.manualId || fallback !== settings.profile_selection.fallbackId) {
         settings.last_profile_id = last;
         settings.profile_selection.manualId = manual;
+        settings.profile_selection.fallbackId = fallback;
         await this.store.setSettings(settings);
       }
     }
@@ -254,12 +256,10 @@ export class PanelRuntime {
   }
   private async loadChoice(id:string):Promise<Profile|null>{
     if(this.published&&id.startsWith('WSG:')){
-      try{const match=await this.published.variant(id.slice(4));return match?wsgFlightProfile(match,{}):null;}catch{return null;}
+      try{const match=await this.published.variant(id.slice(4));const live=match?wsgFlightProfile(match,{}):null;if(live&&validateProfile(live).ok)return live;}catch{/* current service unavailable */}
+      return bundledById(id.slice(4));
     }
-    if(this.published&&id.startsWith('Demo:')){
-      const preset=this.sourceKind==='simulated'?presetById(id.slice(5)):null;
-      return preset?{...preset.profile,id,demoExample:true}:null;
-    }
+    if(this.published&&id.startsWith('Bundled:'))return bundledById(id.slice(8));
     try{return await this.store.load(id);}catch{return null;}
   }
   async selectProfile(id: string, manual: boolean): Promise<ActiveSession> {
@@ -267,7 +267,7 @@ export class PanelRuntime {
     const activeByTitle = { ...this.preferences.active_by_title };
     const selection={...this.preferences.profile_selection};
     if(selection.mode==='manual')selection.manualId=id;
-    else if (manual && this.binding()&&!id.startsWith('WSG:')&&!id.startsWith('Demo:')) activeByTitle[this.binding()!] = id;
+    else if (manual && this.binding()&&!id.startsWith('WSG:')&&!id.startsWith('Demo:')&&!id.startsWith('Bundled:')) activeByTitle[this.binding()!] = id;
     this.preferences = { ...this.preferences, profile_selection:selection, last_profile_id: id, active_by_title: activeByTitle };
     this.schedulePersist();
     await this.refresh();
@@ -287,7 +287,7 @@ export class PanelRuntime {
     return this.getSession();
   }
   async removeLocalProfile(id:string):Promise<void>{
-    if(id.startsWith('WSG:')||id.startsWith('Demo:')||!(await this.store.list()).some(m=>m.id===id))return;
+    if(id.startsWith('WSG:')||id.startsWith('Demo:')||id.startsWith('Bundled:')||!(await this.store.list()).some(m=>m.id===id))return;
     await this.store.remove(id);
     delete this.ballastByProfile[id];
     const assigned=Object.fromEntries(Object.entries(this.preferences.active_by_title).filter(([,value])=>value!==id));
@@ -316,7 +316,7 @@ export class PanelRuntime {
   }
   async copyWsgProfile(draft:Profile,name:string,confirmedWeights:boolean):Promise<Profile>{
     const key=draft.wsg?.variantKey;
-    if(draft.demoExample||!key||!this.published)throw Error('Published profile unavailable.');
+    if(draft.bundledDefault||!key||!this.published)throw Error('Published profile unavailable.');
     const match=await this.published.variant(key);
     if(!match)throw Error('Published profile unavailable.');
     const custom=customFromWsgDraft(match,draft,name,confirmedWeights,this.preferences.wsg_profile_overrides);
@@ -364,13 +364,18 @@ export class PanelRuntime {
     const apply=async(id:string|null,source:CockpitState['profileSource'])=>{
       if(!id)return false;
       const p=await this.loadChoice(id);
-      if(p?.wsg&&strict&&liveHandleCount!=null&&!validateProfile(p,options).ok){
+      if((p?.wsg||p?.bundledDefault)&&strict&&liveHandleCount!=null&&!validateProfile(p,options).ok){
         message=validateProfile(p,options).errors[0]?.message??'Published profile is incomplete';return false;
       }
       if(!p)return false;
-      profile=p;profileSource=source==='fallback'?'fallback':p.demoExample?'demo':p.wsg?'wsg':source;return true;
+      profile=p;profileSource=source==='fallback'?'fallback':p.bundledDefault?'bundled':p.wsg?'wsg':source;return true;
     };
     if(this.published&&selection.mode==='manual'){
+      if(selection.manualId?.startsWith('WSG:')&&this.state.profile?.id!==selection.manualId){
+        const provisional=bundledById(selection.manualId.slice(4));
+        const available=provisional&&(!strict||liveHandleCount===null||validateProfile(provisional,options).ok)?provisional:null;
+        this.publishProfile(available,available?'bundled':'none','Checking WSG profile...',strict,options);
+      }
       await apply(selection.manualId,'local');
       if(!profile&&!message)message='Choose an available manual profile.';
     }else if(strict){
@@ -381,7 +386,13 @@ export class PanelRuntime {
       // An explicit aircraft-specific local assignment takes precedence and
       // cancels further automatic requests for this aircraft.
       if(profile)this.lookup=null;
+      let bundled:Profile|null=null;
       if(!profile&&sample?.connected&&sample.aircraftContainer&&sample.wingSpanM&&this.published){
+        bundled=bundledForAircraft(sample.aircraftContainer,sample.wingSpanM,liveHandleCount);
+        // Do not wait for service timeouts before displaying an exact bundled
+        // default. A fresh WSG match may replace it; no disk download may.
+        if(bundled&&this.state.profile?.wsg?.variantKey!==bundled.wsgReference?.variantKey)
+          this.publishProfile(bundled,'bundled','Checking WSG profile...',strict,options);
         const lookup=await this.lookupAircraft(sample);
         if(g!==this.generation||this.lookupsStopped)return;
         const matched=lookup?.match??null;
@@ -392,7 +403,9 @@ export class PanelRuntime {
           else message=validation.errors.find(e=>e.code==='wsg-live-count')?.message??'Waiting for flap mapping.';
         }else if(matched)message='Published profile or flap mapping is unavailable.';
         else if(lookup&&!lookup.known&&lookup.failures>0)message='WSG profile temporarily unavailable. Retrying while connected.';
+        if(matched&&bundled&&matched.variantKey!==bundled.wsgReference?.variantKey)bundled=null;
       }
+      if(!profile&&bundled){profile=bundled;profileSource='bundled';}
       if(!profile&&title){
         const matches=metas.filter(m=>!m.error&&!m.incomplete&&profileMatchesTitle(m.match,title));
         if(matches.length===1)await apply(matches[0].id,'local');
@@ -401,14 +414,21 @@ export class PanelRuntime {
       if(!profile&&!message)message=title?'No matching profile. Choose a custom profile or fallback.':'Waiting for MSFS aircraft.';
     }else{
       const id=selectProfileId(metas,settings,this.title);
-      if(demo&&settings.last_profile_id?.startsWith('Demo:'))await apply(settings.last_profile_id,'demo');
-      if(demo&&settings.last_profile_id?.startsWith('WSG:'))await apply(settings.last_profile_id,'wsg');
+      if(demo&&settings.last_profile_id?.startsWith('Bundled:'))await apply(settings.last_profile_id,'bundled');
+      if(demo&&settings.last_profile_id?.startsWith('WSG:')){
+        const provisional=bundledById(settings.last_profile_id.slice(4));
+        if(provisional)this.publishProfile(provisional,'bundled','Checking WSG profile...',strict,options);
+        await apply(settings.last_profile_id,'wsg');
+      }
       if(!profile&&id)await apply(id,'local');
-      if(!profile&&demo)await apply('Demo:'+PRESETS[0].id,'demo');
+      if(!profile&&demo)await apply('Bundled:'+PRESETS[0].id,'bundled');
     }
     if(g!==this.generation)return;
     // Async assignments above can have changed profile; never reuse a different aircraft's state.
-    const next=profile as Profile|null;
+    this.publishProfile(profile,profileSource,message,strict,options);
+  }
+
+  private publishProfile(next:Profile|null,profileSource:CockpitState['profileSource'],message:string,strict:boolean,options:{liveHandleCount:number|null}):void {
     const prior=this.state.profile;
     let result=next;
     if(result&&!result.wsg&&prior?.id===result.id&&validateProfile(prior,options).ok&&!validateProfile(result,options).ok)result=prior;
@@ -417,7 +437,7 @@ export class PanelRuntime {
     this.state={...this.state,ready:true,profile:result,ballast,profileSource,profileMessage:result?'':message};
     if(oldLvar!==result?.current_flap.lvar_name)this.setLvar(result?.current_flap.lvar_name??null);
     this.publishSession();
-    if(result&&!strict&&!result.wsg&&this.preferences.last_profile_id!==result.id&&!result.demoExample){
+    if(result&&!strict&&!result.wsg&&this.preferences.last_profile_id!==result.id&&!result.bundledDefault){
       this.preferences={...this.preferences,last_profile_id:result.id};this.schedulePersist();
     }
   }

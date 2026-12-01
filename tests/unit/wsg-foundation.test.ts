@@ -1,6 +1,6 @@
 import { FileProfileStore } from '../../adapters/electron/file-store';
 import { readFile } from 'node:fs/promises';
-import { PRESETS } from '../../profiles';
+import { PRESETS, bundledForAircraft } from '../../profiles';
 import { PanelRuntime } from '../../app-electron/panel-runtime';
 import { MemoryProfileStore } from '../../adapters/simulated/memory-store';
 import { makeProfile,sample } from './helpers';
@@ -10,10 +10,10 @@ import { buildDisplayModel } from '../../core/display-model';
 import { CurrentFlapResolver } from '../../core/flapmap';
 import { wsgFlightProfile,draftWsgOverrides } from '../../core/wsg-flight';
 import { describe, expect, it, vi } from 'vitest';
-import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { CachedWsgSource, WSG_PUBLIC_CATALOG } from '../../adapters/electron/wsg-catalog-source';
+import { SessionWsgSource, WSG_PUBLIC_CATALOG } from '../../adapters/electron/wsg-catalog-source';
 import { nativeMappingCompatible, parseWsgCatalog } from '../../core/wsg-catalog';
 import { aircraftContainer, resolveWsgAlias, verifyWsgReference } from '../../core/wsg-reference';
 import { mappingIdentity, resolveWsgOverrides, transitionIdentity } from '../../core/wsg-overrides';
@@ -57,29 +57,21 @@ describe('published profile catalog foundation',()=>{
     ref.glider.flapLabels['2']='wrong';
     expect(verifyWsgReference(full.variantKey,ref,full)).toBeNull();
   });
-  it('publishes validated cache before remote completes, then refreshes and retains it on errors',async()=>{
-    const dir=await mkdtemp(join(tmpdir(),'fh-wsg-foundation-'));
-    try{
-      const first= new CachedWsgSource(dir,async()=>json(fixture(26)));
-      expect(await first.cachedCatalog()).toBeNull();
-      expect((await first.catalog()).revision).toBe(26);
-      let unblock!:(response:Response)=>void;
-      const request=vi.fn(()=>new Promise<Response>(resolve=>{unblock=resolve}));
-      const source=new CachedWsgSource(dir,request as unknown as typeof fetch);
-      const seen:number[]=[];const ready=source.startCatalog(c=>seen.push(c.revision));
-      await vi.waitFor(()=>expect(seen).toEqual([26]));
-      await vi.waitFor(()=>expect(request).toHaveBeenCalledWith(WSG_PUBLIC_CATALOG,expect.objectContaining({method:'GET',credentials:'omit',redirect:'error',headers:{Accept:'application/json'}})));
-      expect((await source.catalog()).revision).toBe(26); // selection need not wait for the refresh
-      unblock(json(fixture(27)));await ready;expect(seen).toEqual([26,27]);
-      const broken=new CachedWsgSource(dir,async()=>json({schema:'wrong'}));
-      expect((await broken.catalog()).revision).toBe(27);
-      const offline=new CachedWsgSource(dir,async()=>{throw Error('offline');});
-      expect((await offline.cachedCatalog())?.revision).toBe(27);
-      const cached=await readdir(dir);expect(cached).toHaveLength(1);
-      await writeFile(join(dir,cached[0]),'invalid');
-      expect(await offline.cachedCatalog()).toBeNull();
-      const none:number[]=[];await offline.startCatalog(c=>none.push(c.revision));expect(none).toEqual([]);
-    }finally{await rm(dir,{recursive:true,force:true});}
+  it('publishes only a validated current-session catalog, coalesces a pending request and never reads old downloads',async()=>{
+    let unblock!:(response:Response)=>void;
+    const request=vi.fn(()=>new Promise<Response>(resolve=>{unblock=resolve}));
+    const source=new SessionWsgSource(request as unknown as typeof fetch);
+    const seen:number[]=[];const ready=source.startCatalog(c=>seen.push(c.revision));
+    await vi.waitFor(()=>expect(request).toHaveBeenCalledWith(WSG_PUBLIC_CATALOG,expect.objectContaining({method:'GET',credentials:'omit',redirect:'error',headers:{Accept:'application/json'}})));
+    expect(seen).toEqual([]);
+    const pending=source.catalog();expect(request).toHaveBeenCalledTimes(1);
+    unblock(json(fixture(27)));await ready;expect((await pending).revision).toBe(27);
+    expect(seen).toEqual([27]);expect((await source.catalog()).revision).toBe(27);
+    const broken=new SessionWsgSource(async()=>json({schema:'wrong'}));
+    await expect(broken.catalog()).rejects.toThrow();
+    const offline=new SessionWsgSource(async()=>{throw Error('offline');});
+    const none:number[]=[];await offline.startCatalog(c=>none.push(c.revision));expect(none).toEqual([]);
+    await expect(offline.catalog()).rejects.toThrow('offline');
   });
 });
 it('creates a virtual full physical profile; TAS is never a FAST warning and unknown count inhibits cues',()=>{
@@ -208,8 +200,8 @@ it('preserves the legacy saved files and assignments and never reseeds a missing
    runtime.sample(sample({aircraftTitle:'My aircraft',aircraftContainer:'vendor_model',wingSpanM:18,flapCount:8}),1000);
    await vi.waitFor(()=>expect(runtime.getState().profile?.id).toBe(modified.id));
    await runtime.setSourceKind('simulated');
-   await runtime.chooseProfileSelection('manual','Demo:js3-18-bc',null);
-   expect(runtime.getState().profile?.demoExample).toBe(true);
+   await runtime.chooseProfileSelection('manual','Bundled:js3-18-bc',null);
+   expect(runtime.getState().profile?.bundledDefault).toBe(true);
    await runtime.flush();
    expect((await store.list()).map(m=>m.id).sort()).toEqual([untouched.id,modified.id].sort());
    expect(await Promise.all([untouched.id,modified.id].map(id=>readFile(join(old.profilesDir,id+'.json'),'utf8')))).toEqual(before);
@@ -221,8 +213,8 @@ it('preserves the legacy saved files and assignments and never reseeds a missing
    await store.setSettings(persisted);
    const restartStore=new FileProfileStore(root);
    const restarted=new PanelRuntime(restartStore,()=>{},()=>{},offline,'simulated');await restarted.initialize();
-   expect((await restartStore.getSettings()).profile_selection.manualId).toBe('Demo:js3-18-bc');
-   expect(restarted.getState().profile?.id).toBe('Demo:js3-18-bc');
+   expect((await restartStore.getSettings()).profile_selection.manualId).toBe('Bundled:js3-18-bc');
+   expect(restarted.getState().profile?.id).toBe('Bundled:js3-18-bc');
  }finally{await rm(root,{recursive:true,force:true});}
 });
 it.each(['503','invalid-reference','invalid-rules'])('recovers the same aircraft after an uncached published reference temporarily fails (%s)',async(failure)=>{
@@ -233,10 +225,8 @@ it.each(['503','invalid-reference','invalid-rules'])('recovers the same aircraft
   let online=false,referenceCalls=0,ruleCalls=0,now=1000;
   const clock=vi.spyOn(Date,'now').mockImplementation(()=>now);
   try{
-    // Prime only the valid catalog. The aircraft reference has never been cached.
-    await new CachedWsgSource(dir,async()=>json(raw)).catalog();
-    expect(await readdir(dir)).toHaveLength(1);
-    const source=new CachedWsgSource(dir,async url=>{
+    // The current session gets a catalog, but the aircraft reference is unavailable.
+    const source=new SessionWsgSource(async url=>{
       if(String(url)===WSG_PUBLIC_CATALOG)return json(raw);
       if(String(url).includes('GetGliderRules.php')){ruleCalls++;return !online&&failure==='invalid-rules'?json({...rules,rules:[{}]}):json(rules);}
       referenceCalls++;
@@ -321,13 +311,13 @@ it('publishes a later validated cold catalog exactly once after offline startup'
   const dir=await mkdtemp(join(tmpdir(),'fh-wsg-cold-publication-'));
   let response:'offline'|'invalid'|'valid'='offline',requests=0;
   try{
-    const source=new CachedWsgSource(dir,async()=>{
+    const source=new SessionWsgSource(async()=>{
       requests++;
       return response==='valid'?json(fixture()):response==='invalid'?json({schema:'wrong'}):new Response('offline',{status:503});
     });
     const revisions:number[]=[];
     await source.startCatalog(c=>revisions.push(c.revision));
-    expect(revisions).toEqual([]);expect(await source.cachedCatalog()).toBeNull();
+    expect(revisions).toEqual([]);
     response='invalid';await expect(source.catalog()).rejects.toThrow();
     expect(revisions).toEqual([]);
     response='valid';
@@ -335,6 +325,37 @@ it('publishes a later validated cold catalog exactly once after offline startup'
     expect(a.revision).toBe(27);expect(b.revision).toBe(27);
     expect(revisions).toEqual([27]);expect(requests).toBe(3);
     expect(await source.catalog()).toEqual(a);expect(revisions).toEqual([27]);expect(requests).toBe(3);
-    expect((await source.cachedCatalog())?.revision).toBe(27);
   }finally{await rm(dir,{recursive:true,force:true});}
+});
+it('matches only verified bundled physical variants and retains their original display-only TAS bound',()=>{
+ const cases=[['gotfriends_schleicher_as_33_me',15,8,'as33-15-gf'],['gotfriends_schleicher_as_33_me_18m',18,8,'as33-18-gf'],['bc_js3_18m',18,6,'js3-18-bc']] as const;
+ for(const [container,span,count,id] of cases){
+  const p=bundledForAircraft(container,span,count)!;
+  expect(p.id).toBe('Bundled:'+id);expect(p.bundledDefault).toBe(true);
+  expect(p.vne).toBeNull();expect(p.wsgReference?.visualMaxKt).toBeGreaterThan(0);
+  expect(validateProfile(p,{liveHandleCount:count}).ok).toBe(true);
+  expect(bundledForAircraft(container,span,count-1)).toBeNull();
+ }
+ expect(bundledForAircraft('gotfriends_schleicher_as_33_me_18m',15,8)).toBeNull();
+ expect(bundledForAircraft('gotfriends_schleicher_as_33_me',17,8)).toBeNull();
+ expect(bundledForAircraft('madolo_as33',18,8)).toBeNull();
+ expect(bundledForAircraft('bc_js3_15m',15,6)).toBeNull();
+ expect(bundledForAircraft('AS33',18,8)).toBeNull();
+});
+
+it('prefers the exact bundled default to an unassigned local fallback, then honors an explicit custom assignment',async()=>{
+ const custom=makeProfile(8,{id:'pilot-as33'});
+ custom.match.title_contains=['AS 33 Me'];
+ const store=new MemoryProfileStore([custom]);
+ const settings=await store.getSettings();settings.profile_selection.fallbackId=custom.id;await store.setSettings(settings);
+ const provider={aircraft:async()=>{throw Error('offline');},variant:async()=>{throw Error('offline');}};
+ const runtime=new PanelRuntime(store,()=>{},()=>{},provider,'simconnect');
+ await runtime.initialize();
+ runtime.sample(sample({aircraftTitle:'AS 33 Me 18m',aircraftContainer:'gotfriends_schleicher_as_33_me',wingSpanM:18,flapCount:8}),Date.now());
+ await vi.waitFor(()=>expect(runtime.getState().profile?.id).toBe('Bundled:as33-18-gf'));
+ await runtime.refresh();
+ expect(runtime.getState().profileSource).toBe('bundled');
+ await runtime.selectProfile(custom.id,true);
+ expect(runtime.getState().profileSource).toBe('local');
+ expect(runtime.getState().profile?.id).toBe(custom.id);
 });

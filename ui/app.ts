@@ -268,14 +268,14 @@ export class App {
       if(options.length)choices.appendChild(h('optgroup',{label},...options.map(o=>h('option',{value:o.id},o.label))));
     };
     group('WSG.org defaults',(this.publishedCatalog?.profiles??[]).map(p=>({id:'WSG:'+p.variantKey,label:p.variantKey})));
-    if(demo&&manual)group('Demo examples (offline)',PRESETS.map(p=>({id:'Demo:'+p.id,label:p.label})));
+    if(manual)group('Bundled defaults (offline)',PRESETS.map(p=>({id:'Bundled:'+p.id,label:p.label})));
     group('Custom profiles',this.metas.filter(m=>!m.error).map(m=>({id:m.id,label:profileLabel(m.id)})));
     if(selected&&!Array.from(choices.options).some(o=>o.value===selected))choices.appendChild(h('option',{value:selected},selected+' (unavailable)'));
     choices.value=selected??'';
     choices.onchange=()=>void submit(state.mode,manual?choices.value||null:state.manualId,manual?state.fallbackId:choices.value||null);
     root.appendChild(h('label',{class:'fh-profile-choice'},manual?'Active profile ':'Fallback profile ',choices));
-    if(demo)root.appendChild(h('p',{class:'fh-hint'},'Demo is simulated. Offline examples and custom profiles do not require WSG.org.'));
-    if(!this.publishedCatalog)root.appendChild(h('p',{class:'fh-hint'},'WSG.org defaults loading or unavailable; local profiles remain available.'));
+    if(demo)root.appendChild(h('p',{class:'fh-hint'},'Demo is simulated. Bundled defaults and custom profiles do not require WSG.org.'));
+    if(!this.publishedCatalog)root.appendChild(h('p',{class:'fh-hint'},'WSG.org defaults loading or unavailable; bundled and custom profiles remain available.'));
   }
   private installDrop(): void {
     const stop = (e: Event) => {
@@ -350,8 +350,8 @@ export class App {
     if (!p) return;
     sim.setLvarName(p.current_flap.lvar_name);
     if(this.deps.info.mainWindow&&(this.usingSim||this.settings.ui.demo_mode||this.deps.info.source==='simulated')){
-      if(this.onDemoProfileChanged)this.onDemoProfileChanged(p.id,p.flaps.length,!!(p.wsg||p.demoExample));
-      else if(p.wsg||p.demoExample){sim.controls.flapCount=p.flaps.length;sim.controls.flapIndex=Math.max(0,Math.min(sim.controls.flapIndex,p.flaps.length-1));sim.tick(0);}
+      if(this.onDemoProfileChanged)this.onDemoProfileChanged(p.id,p.flaps.length,!!(p.wsg||p.bundledDefault));
+      else if(p.wsg||p.bundledDefault){sim.controls.flapCount=p.flaps.length;sim.controls.flapIndex=Math.max(0,Math.min(sim.controls.flapIndex,p.flaps.length-1));sim.tick(0);}
     }
   }
 
@@ -483,7 +483,7 @@ export class App {
     const draft = p ?? this.unsaved;
     if (!draft || !canSaveWeightMode(draft, weightMode)) return false;
     const d = profileForWeightMode(draft, weightMode);
-    if(d.demoExample)throw Error('Demo examples are read-only.');
+    if(d.bundledDefault)throw Error('Bundled defaults are read-only.');
     if(d.wsg)throw Error('Save the WSG profile as a named custom copy.');
     await this.deps.store.save(d);
     await this.refreshMetas();
@@ -766,7 +766,7 @@ export class App {
     this.lastModel = model;
     this.slider?.render(this.profile, model.weight, this.ballast, this.displayUnits.weight_unit);
     this.strip?.render(model, { profile: this.profile, zoom: this.settings.ui.zoom, showBallast: this.settings.ui.show_ballast, showAgl: this.settings.ui.show_agl, simpleFlap: this.settings.ui.simple_flap, highlightRecommended: this.settings.ui.highlight_recommended, showTransitions: this.settings.ui.show_transitions, showWind: this.settings.ui.show_wind, barShading: this.settings.ui.bar_shading });
-    setText(this.titleEl, this.profile?.demoExample?'Demo example · '+this.profile.id.slice(5):this.profile?.wsg?'WSG.org · '+this.profile.wsg.variantKey:this.profile?(this.profile.wsgReference?'Custom · ':'')+profileLabel(this.profile.id):this.deps.info.mainWindow?'No active profile':'Flap Happy');
+    setText(this.titleEl, this.profile?.bundledDefault?'Bundled default · '+this.profile.id.slice(8):this.profile?.wsg?'WSG.org · '+this.profile.wsg.variantKey:this.profile?(this.profile.wsgReference?'Custom · ':'')+profileLabel(this.profile.id):this.deps.info.mainWindow?'No active profile':'Flap Happy');
     const bits: string[] = [];
     if (model.statusText) bits.push(model.statusText);
     if(this.profileMessage&&this.deps.info.mainWindow)bits.push(this.profileMessage);

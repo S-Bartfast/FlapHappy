@@ -10,7 +10,7 @@ import { emptySample } from '../core/sim';
 import { COCKPIT_PORT } from '../core/cockpit';
 import type { Profile, Settings, WindowBounds } from '../core/types';
 import { PanelRuntime } from './panel-runtime';
-import { CachedWsgSource } from '../adapters/electron/wsg-catalog-source';
+import { SessionWsgSource } from '../adapters/electron/wsg-catalog-source';
 import type { WsgCatalog } from '../core/wsg-catalog';
 import { SimulatedSource, type SimControls } from '../adapters/simulated/simulated-source';
 import { startPanelServer } from './panel-server';
@@ -233,7 +233,7 @@ async function showDesktop(): Promise<void> {
 function registerIpc(): void {
   ipcMain.handle('store:list', () => store.list());
   ipcMain.handle('store:load', (_e, id: string) => store.load(id));
-  ipcMain.handle('store:save', async (_e, p: Profile) => { if(p.wsg||p.demoExample||p.id.startsWith('WSG:')||p.id.startsWith('Demo:'))throw Error('Select or save a local custom profile instead'); await store.save(p); await panelRuntime?.refresh(); });
+  ipcMain.handle('store:save', async (_e, p: Profile) => { if(p.wsg||p.bundledDefault||p.id.startsWith('WSG:')||p.id.startsWith('Demo:')||p.id.startsWith('Bundled:'))throw Error('Select or save a local custom profile instead'); await store.save(p); await panelRuntime?.refresh(); });
   ipcMain.handle('store:remove', async (_e, id: string) => { await panelRuntime?.removeLocalProfile(id); });
   ipcMain.handle('store:getSettings', () => panelRuntime ? panelRuntime.settings() : store.getSettings());
   ipcMain.handle('store:flushSettings', () => panelRuntime?.flush());
@@ -361,10 +361,10 @@ if (!haveLock || cli.quit) {
     store = new FileProfileStore(app.getPath('userData'));
     const initialSettings=await store.getSettings();
     registerIpc();
-    const catalogSource = new CachedWsgSource(path.join(app.getPath('userData'), 'wsg-catalog'));
+    const catalogSource = new SessionWsgSource();
     panelRuntime = new PanelRuntime(store, (name) => source?.setLvarName?.(name), (session) => send('panel:session', session),catalogSource,desiredSource(initialSettings),launchUnits);
     await panelRuntime.initialize();
-    // Cache first; fetching never blocks normal startup or local profile access.
+    // Fetch current-session defaults; fetching never blocks normal startup or local profile access.
     void catalogSource.startCatalog(catalog => {
       if (quitting) return;
       publishedWsgCatalog = catalog;

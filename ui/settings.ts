@@ -102,7 +102,7 @@ export class SettingsView {
     if (this.disposed) return;
     const imp = this.app.consumeImport();
     if (this.app.unsaved) this.draft = cloneProfile(this.app.unsaved);
-    else if (this.app.profile&&!this.app.profile.demoExample) this.draft = cloneProfile(this.app.profile);
+    else if (this.app.profile&&!this.app.profile.bundledDefault) this.draft = cloneProfile(this.app.profile);
     this.weightMode = this.app.unsaved ? this.app.unsavedWeightMode : weightModeForProfile(this.draft);
     this.dirty = !!this.app.unsaved;
     this.revalidate();
@@ -190,7 +190,7 @@ export class SettingsView {
     this.saveBtn.disabled = published
       ? this.copyBusy||!canSave||!this.validation?.ok||!sanitizeId(this.wsgCopyName??'')
       : !this.dirty||!canSave;
-    if (this.saveAsBtn) this.saveAsBtn.disabled = !canSave||!!this.draft?.wsg||!!this.draft?.demoExample;
+    if (this.saveAsBtn) this.saveAsBtn.disabled = !canSave||!!this.draft?.wsg||!!this.draft?.bundledDefault;
     toggleClass(this.saveBtn, 'dirty', this.dirty);
   }
 
@@ -809,7 +809,7 @@ export class SettingsView {
   }
 
   private async saveAs(): Promise<void> {
-    if (!this.draft || this.draft.wsg || this.draft.demoExample || !canSaveWeightMode(this.draft, this.weightMode)) return;
+    if (!this.draft || this.draft.wsg || this.draft.bundledDefault || !canSaveWeightMode(this.draft, this.weightMode)) return;
     const p = profileForWeightMode(this.draft, this.weightMode);
     const ok = await this.app.host.saveJson(p.id + '.flaphappy.json', exportProfileJson(p));
     setText(this.saveState, ok ? 'Exported' : 'Export cancelled');
