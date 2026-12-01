@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Page } from 'playwright-core';
 import { SHOT_DIR, startEnv, type Env } from './browser-env';
-import { makeProfile } from '../unit/helpers';
+import { makeProfile, sample } from '../unit/helpers';
+import type { CockpitState } from '../../core/cockpit';
 import type { Profile } from '../../core/types';
 
 let env: Env;
@@ -57,6 +58,47 @@ const geometry = (page: Page) =>
       cells: document.querySelectorAll('.fh-display .fh-cell').length,
     };
   });
+
+it('shows old, explicitly paused IAS in both ribbon renderers without any live indication', async () => {
+  const desktop = await env.newPage();
+  const panel = await env.browser.newPage();
+  try {
+    const profile = makeProfile(6);
+    await load(desktop, profile);
+    const paused = sample({ inFlight: false, iasKt: 0, pausedIasKt: 86, aircraftTitle: null, t: Date.now() - 5000 });
+    const state: CockpitState = {
+      ready: true, profile, sample: paused, receivedAt: paused.t, ballast: 0,
+      units: 'kt', height: 'ft', agl: { bottom_m: 0, top_m: 1000, low_m: 200, high_m: 600 },
+      zoom: 1, showBallast: true, showAgl: true, showWind: true, showTransitions: true,
+      highlightRecommended: true, barShading: true,
+    };
+    await panel.route('**/api/state', route => route.fulfill({ json: state }));
+    await panel.goto(env.url + 'panel.html');
+    await desktop.evaluate(s => {
+      const w = (window as any).__flapHappy;
+      w.sim.stop();
+      w.app.onSample(s);
+    }, paused);
+    for (const page of [desktop, panel]) {
+      const held = page.getByText('86 kt · Paused', { exact: true }).filter({ visible: true });
+      await held.waitFor();
+      expect(await held.count()).toBe(1);
+      expect(await page.locator('.fh-marker').isVisible()).toBe(false);
+      expect(await page.locator('.fh-cell.recommended').count()).toBe(0);
+    }
+    const fresh = sample({ iasKt: 93, aircraftTitle: null, t: Date.now() });
+    state.sample = fresh;
+    state.receivedAt = fresh.t;
+    await desktop.evaluate(s => (window as any).__flapHappy.app.onSample(s), fresh);
+    for (const page of [desktop, panel]) {
+      await page.getByText('93 kt', { exact: true }).filter({ visible: true }).waitFor();
+      expect(await page.getByText('86 kt · Paused', { exact: true }).count()).toBe(0);
+    }
+  } finally {
+    await desktop.close();
+    await panel.close();
+  }
+});
 
 describe('display layout: bar, ticks and flap cells share N columns', () => {
   for (const n of [1, 2, 6, 10]) {

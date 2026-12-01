@@ -19,6 +19,22 @@ function model(p: Profile | null, s: SimSample | null, f = 0, link = 'live' as '
 }
 
 describe('display model', () => {
+  it('shows held IAS only for a confirmed pause and never shows guidance as live', () => {
+    const p = makeProfile(6);
+    const held = sample({ inFlight: false, iasKt: 0, pausedIasKt: 86, flapCount: 6, flapIndex: 2 });
+    expect(deriveLink(held, 1000, 1000 + STALE_MS + 1)).toBe('paused');
+    const shown = model(p, held, 0, 'paused');
+    expect(shown.iasText).toBe('86 kt');
+    expect(shown.statusText).toBe('Paused');
+    expect(shown.marker.pos).toBeNull();
+    expect(shown.alert).toBeNull();
+    expect(shown.recommendedRow).toBeNull();
+    expect(shown.simple.suggestion).toBeNull();
+    expect(model(p, sample({ inFlight: false, iasKt: 86 }), 0, 'paused').iasText).toBe('--- kt');
+    expect(deriveLink({ ...held, connected: false }, 1000, 5000)).toBe('waiting');
+    expect(model(p, held, 0, 'waiting').iasText).toBe('--- kt');
+  });
+
   it('simple guidance recommends by profile order, not flap label or handle index', () => {
     const p = makeProfile(6);
     ['L', '6', '5', 'N', '4-3', '1'].forEach((label, i) => { p.flaps[i].label = label; });

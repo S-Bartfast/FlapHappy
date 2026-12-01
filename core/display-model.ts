@@ -12,6 +12,8 @@ export const GROUND_SPEED_KT = 25;
 
 export function deriveLink(sample: SimSample | null, lastRxMs: number, nowMs: number): LinkState {
   if (!sample || !sample.connected) return 'waiting';
+  // This is a labelled snapshot, not an exemption from live telemetry freshness.
+  if (sample.pausedIasKt !== undefined) return 'paused';
   if (nowMs - lastRxMs > STALE_MS) return 'nodata';
   if (!sample.inFlight) return 'paused';
   return 'live';
@@ -136,8 +138,10 @@ export function buildDisplayModel(inp: ModelInput): DisplayModel {
   const live = link === 'live';
   const rawIas = inp.ias ?? (sample ? sample.iasKt : null);
   const hasIas = live && rawIas !== null && isFinite(rawIas);
-  const shown = sample ? sample.iasKt : null;
-  if (live && shown !== null && isFinite(shown)) base.iasText = formatIas(shown, units);
+  const pausedIas = link === 'paused' ? sample?.pausedIasKt : undefined;
+  const shown = live ? sample?.iasKt : pausedIas;
+  if (shown != null && isFinite(shown)) base.iasText = formatIas(shown, units);
+  if (pausedIas !== undefined) base.statusText = 'Paused';
   if (live && sample && sample.aglFt !== null && isFinite(sample.aglFt)) {
     const read = inp.aglReadFt !== undefined && inp.aglReadFt !== null && isFinite(inp.aglReadFt) ? inp.aglReadFt : sample.aglFt;
     const smoothed = inp.aglFt !== undefined && inp.aglFt !== null && isFinite(inp.aglFt) ? inp.aglFt : read;

@@ -309,7 +309,7 @@ export class App {
       this.lastTitle = s.aircraftTitle;
       if (!this.deps.info.mainWindow) void this.autoSelectForTitle(s.aircraftTitle);
     }
-    if (s.connected && this.profile) {
+    if (s.connected && this.profile && s.pausedIasKt === undefined) {
       const dt = this.smoothAt ? now - this.smoothAt : 0;
       const tau = this.profile.marker_smoothing_ms;
       if (s.iasKt !== null) this.smoothIas = smoothStep(this.smoothIas, s.iasKt, dt, tau);

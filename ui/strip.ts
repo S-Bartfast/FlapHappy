@@ -218,10 +218,13 @@ export class StripView {
       this.fill.style.display = 'none';
       this.marker.style.display = 'none';
     }
-    setText(this.barMsg, model.barVisible ? '' : model.incompleteMessage ?? (model.mode === 'noflaps' ? '' : ''));
-    toggleClass(this.barMsg, 'on', !model.barVisible && !!model.incompleteMessage);
-
-    setText(this.readout, model.iasText);
+    const heldIas = model.link === 'paused' && model.statusText === 'Paused';
+    const speed = heldIas ? model.iasText + ' · Paused' : model.iasText;
+    // Live-weight profiles hide their speed scale when not live; keep the held number visible.
+    setText(this.barMsg, model.barVisible ? '' : heldIas ? speed : model.incompleteMessage ?? '');
+    toggleClass(this.barMsg, 'on', !model.barVisible && (heldIas || !!model.incompleteMessage));
+    toggleClass(this.barMsg, 'paused', heldIas);
+    setText(this.readout, speed);
     toggleClass(this.readout, 'dim', model.link !== 'live');
     setText(this.aglReadout, model.aglText);
     toggleClass(this.aglReadout, 'dim', model.link !== 'live');

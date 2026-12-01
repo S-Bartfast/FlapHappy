@@ -5,6 +5,8 @@ export interface SimSample {
   connected: boolean;
   inFlight: boolean;
   iasKt: number | null;
+  /** Present only during a confirmed simulator pause; never a live speed. */
+  pausedIasKt?: number;
   /** Actual loaded aircraft weight in kilograms. Null when unavailable. */
   totalWeightKg: number | null;
   /** Height above the ground, in feet. `PLANE ALT ABOVE GROUND`. */

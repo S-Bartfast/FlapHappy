@@ -1,6 +1,7 @@
 import { open, Protocol, SimConnectDataType, SimConnectPeriod, SimConnectConstants } from 'node-simconnect';
 import type { DataSource, SimSample } from '../../core/sim';
 import { emptySample } from '../../core/sim';
+import { STALE_MS } from '../../core/display-model';
 
 const DEF_MAIN = 1;
 const REQ_MAIN = 1;
@@ -8,6 +9,9 @@ const DEF_LVAR = 2;
 const REQ_LVAR = 2;
 const EV_PAUSE = 1;
 const EV_SIM = 2;
+const EV_FLIGHT_LOADED = 3;
+// Pause_EX1 bit flags: full, Active Pause and player-sim pause.
+const PAUSE_FLAGS = 1 | 4 | 8;
 
 const RECONNECT_MS = 2000;
 const WATCHDOG_MS = 250;
@@ -35,6 +39,8 @@ export class SimConnectSource implements DataSource {
   private watchdog: ReturnType<typeof setInterval> | null = null;
   private last: SimSample = emptySample();
   private paused = false;
+  private lastValidIas: { kt: number; t: number } | null = null;
+  private pausedIasKt: number | undefined;
   private simRunning = true;
   private lvarName: string | null = null;
   private lastDataAt = 0;
@@ -82,13 +88,18 @@ export class SimConnectSource implements DataSource {
     if (!this.cb) return;
     const s = { ...this.last };
     if (refresh) s.t = Date.now();
-    if (s.connected) s.inFlight = s.inFlight && !this.paused && this.simRunning;
+    if (s.connected) {
+      s.inFlight = s.inFlight && !this.paused && this.simRunning;
+      if (this.paused && this.pausedIasKt !== undefined) s.pausedIasKt = this.pausedIasKt;
+    }
     this.cb(s);
   }
 
   private dropConnection(announce: boolean): void {
     const h = this.handle;
     this.handle = null;
+    this.lastValidIas = null;
+    this.pausedIasKt = undefined;
     if (h) {
       try {
         h.close();
@@ -134,8 +145,9 @@ export class SimConnectSource implements DataSource {
     num('AMBIENT WIND VELOCITY', 'knots');
     h.addToDataDefinition(DEF_MAIN, 'TITLE', null, SimConnectDataType.STRING256);
 
-    h.subscribeToSystemEvent(EV_PAUSE, 'Pause');
+    h.subscribeToSystemEvent(EV_PAUSE, 'Pause_EX1');
     h.subscribeToSystemEvent(EV_SIM, 'Sim');
+    h.subscribeToSystemEvent(EV_FLIGHT_LOADED, 'FlightLoaded');
 
     h.requestDataOnSimObject(REQ_MAIN, DEF_MAIN, SimConnectConstants.OBJECT_ID_USER, SimConnectPeriod.SIM_FRAME, 0, 0, FRAME_INTERVAL);
     this.registerLvar(h);
@@ -154,6 +166,13 @@ export class SimConnectSource implements DataSource {
         const wind = r.readFloat64();
         const title = r.readString256();
         this.lastDataAt = Date.now();
+        if (this.last.aircraftTitle && title !== this.last.aircraftTitle) {
+          this.lastValidIas = null;
+          this.pausedIasKt = undefined;
+        }
+        if (!this.paused && this.simRunning && Number.isFinite(ias) && ias >= 0) {
+          this.lastValidIas = { kt: ias, t: this.lastDataAt };
+        }
         this.last = {
           ...this.last,
           connected: true,
@@ -176,12 +195,36 @@ export class SimConnectSource implements DataSource {
       }
     });
     h.on('event', (e) => {
-      if (e.clientEventId === EV_PAUSE) this.paused = e.data === 1;
-      else if (e.clientEventId === EV_SIM) this.simRunning = e.data === 1;
+      if (this.handle !== h) return;
+      if (e.clientEventId === EV_PAUSE) {
+        const paused = (e.data & PAUSE_FLAGS) !== 0;
+        if (paused !== this.paused) {
+          if (paused) {
+            const lastIas = this.lastValidIas;
+            this.pausedIasKt = lastIas && Date.now() - lastIas.t <= STALE_MS ? lastIas.kt : undefined;
+          } else {
+            this.pausedIasKt = undefined;
+            this.lastValidIas = null;
+            // Do not turn the pre-pause reading into live data on unpause.
+            this.last = { ...this.last, inFlight: false, iasKt: null };
+          }
+          this.paused = paused;
+        }
+      } else if (e.clientEventId === EV_SIM) {
+        this.simRunning = e.data === 1;
+      } else return;
+      this.emit(false);
+    });
+    h.on('eventFilename', (e) => {
+      if (this.handle !== h || e.clientEventId !== EV_FLIGHT_LOADED) return;
+      this.lastValidIas = null;
+      this.pausedIasKt = undefined;
+      this.last = { ...emptySample(Date.now()), connected: true };
       this.emit(false);
     });
     h.on('exception', (ex) => this.log('SimConnect exception: ' + JSON.stringify(ex)));
     h.on('quit', () => {
+      if (this.handle !== h) return;
       this.log('Simulator quit');
       this.dropConnection(true);
     });
