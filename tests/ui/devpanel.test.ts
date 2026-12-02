@@ -39,6 +39,67 @@ describe('dev control panel drives the simulated feed', () => {
     await page.close();
   });
 
+  it('loads independent named detents, steps through them, remembers the selection and returns to raw', async () => {
+    const page = await env.newPage('?seed=demo');
+    const chooser = page.getByRole('combobox', { name: 'Demo profile' });
+    const active = await page.evaluate(() => (window as any).__flapHappy.app.profile.id);
+    expect(await page.locator('.fh-dev-position').isVisible()).toBe(false);
+    await page.fill('.fh-dev-count', '6');
+    await page.fill('.fh-dev-flap', '5');
+    await page.evaluate(async () => {
+      const { app } = (window as any).__flapHappy;
+      const p = structuredClone(app.profile);
+      p.id = 'demo-four'; p.flaps = p.flaps.slice(0, 4); p.transitions = p.transitions.slice(0, 3);
+      p.transitions[0].exclude_from_display = true; p.handle_count = 4;
+      p.weight_kg = { light: 400, heavy: 600 };
+      await app.store.save(p);
+    });
+    await chooser.focus();
+    await chooser.locator('option[value="demo-four"]').waitFor({ state: 'attached' });
+    await chooser.selectOption('demo-four');
+    expect(await page.locator('.fh-dev-count').inputValue()).toBe('6');
+    await page.getByRole('button', { name: 'Load profile' }).click();
+    await page.locator('.fh-dev-position').waitFor();
+    expect(await page.locator('.fh-dev-position option').count()).toBe(4);
+    expect(await page.locator('.fh-dev-position').inputValue()).toBe('3');
+    expect(await page.getByRole('spinbutton', { name: 'Simulated weight (kg)' }).inputValue()).toBe('400');
+    await page.getByRole('button', { name: 'Previous flap detent' }).click();
+    expect(await page.locator('.fh-dev-position').inputValue()).toBe('2');
+    await page.getByRole('button', { name: 'Next flap detent' }).click();
+    expect(await page.locator('.fh-dev-position').inputValue()).toBe('3');
+    expect(await page.getByRole('button', { name: 'Next flap detent' }).isDisabled()).toBe(true);
+    expect(await page.evaluate(() => (window as any).__flapHappy.app.profile.id)).toBe(active);
+
+    // Editing the app's active profile must not change the Demo Tool's loaded snapshot.
+    await page.evaluate(async () => {
+      const { app } = (window as any).__flapHappy;
+      const p = structuredClone(await app.store.load('demo-four'));
+      p.flaps = p.flaps.slice(0, 2); p.transitions = p.transitions.slice(0, 1); p.handle_count = 2;
+      await app.store.save(p); await app.activate(p.id, true);
+    });
+    expect(await page.locator('.fh-dev-position option').count()).toBe(4);
+    expect(await page.evaluate(() => (window as any).__flapHappy.sim.controls.flapCount)).toBe(4);
+    await page.getByRole('button', { name: 'No Profile', exact: true }).click();
+    await page.locator('.fh-dev-count').waitFor();
+    await page.fill('.fh-dev-count', '8');
+    expect(await page.evaluate(() => (window as any).__flapHappy.sim.controls.flapCount)).toBe(8);
+
+    // A seeded profile is available from the store again after the browser restarts.
+    await chooser.selectOption(active);
+    await page.getByRole('button', { name: 'Load profile' }).click();
+    await page.locator('.fh-dev-position').waitFor();
+    await page.getByRole('spinbutton', { name: 'Simulated weight (kg)' }).fill('');
+    await page.reload();
+    await page.locator('.fh-dev-position').waitFor();
+    expect(await chooser.inputValue()).toBe(active);
+    expect(await page.getByRole('spinbutton', { name: 'Simulated weight (kg)' }).inputValue()).toBe('');
+    await page.getByRole('button', { name: 'No Profile', exact: true }).click();
+    await page.reload();
+    await page.locator('.fh-dev-count').waitFor();
+    expect(await chooser.inputValue()).toBe('');
+    await page.close();
+  });
+
   it('scenarios run: the IAS sweep moves the marker across the whole bar, the lever sequence steps through every row', async () => {
     const page = await env.newPage('?seed=demo', { width: 820, height: 900 });
     await page.evaluate(() => {
