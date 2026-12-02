@@ -1,6 +1,7 @@
 import type { DisplayUnitOverrides } from '../core/units';
 export interface CliOptions {
   source: 'simconnect' | 'simulated' | 'replay';
+  launcherToken: string | null;
   dev: boolean;
   record: string | null;
   trace: string | null;
@@ -43,6 +44,7 @@ export function parseCli(argv: string[]): CliOptions {
   return {
     displayUnits,
     source: src === 'simulated' || src === 'replay' ? src : 'simconnect',
+    launcherToken: /^\d{1,5}-\d{1,5}-\d{1,5}$/.test(kv['launcher-token'] ?? '') ? kv['launcher-token'] : null,
     dev: kv.dev === 'true' || src === 'simulated',
     record: kv.record && kv.record !== 'true' ? kv.record : null,
     trace: kv.trace && kv.trace !== 'true' ? kv.trace : null,
