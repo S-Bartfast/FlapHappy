@@ -39,8 +39,10 @@ export class SimConnectSource implements DataSource {
   private watchdog: ReturnType<typeof setInterval> | null = null;
   private last: SimSample = emptySample();
   private paused = false;
-  private lastValidIas: { kt: number; t: number } | null = null;
-  private pausedIasKt: number | undefined;
+  private awaitingFresh = false;
+  private flightEpoch = 0;
+  private lastValidSample: SimSample | null = null;
+  private pausedSnapshot: SimSample | null = null;
   private simRunning = true;
   private lvarName: string | null = null;
   private lastDataAt = 0;
@@ -86,11 +88,10 @@ export class SimConnectSource implements DataSource {
 
   private emit(refresh = true): void {
     if (!this.cb) return;
-    const s = { ...this.last };
+    const s = this.paused && this.pausedSnapshot ? { ...this.pausedSnapshot, pauseSnapshot: true as const } : { ...this.last };
     if (refresh) s.t = Date.now();
     if (s.connected) {
-      s.inFlight = s.inFlight && !this.paused && this.simRunning;
-      if (this.paused && this.pausedIasKt !== undefined) s.pausedIasKt = this.pausedIasKt;
+      s.inFlight = s.inFlight && !this.paused && !this.awaitingFresh && this.simRunning;
     }
     this.cb(s);
   }
@@ -98,8 +99,8 @@ export class SimConnectSource implements DataSource {
   private dropConnection(announce: boolean): void {
     const h = this.handle;
     this.handle = null;
-    this.lastValidIas = null;
-    this.pausedIasKt = undefined;
+    this.lastValidSample = null;
+    this.pausedSnapshot = null;
     if (h) {
       try {
         h.close();
@@ -123,6 +124,7 @@ export class SimConnectSource implements DataSource {
       this.handle = handle;
       this.log('Connected to ' + recvOpen.applicationName);
       this.paused = false;
+      this.awaitingFresh = false;
       this.simRunning = true;
       this.setup(handle);
     } catch {
@@ -132,7 +134,13 @@ export class SimConnectSource implements DataSource {
     }
   }
 
+  private beginFlight(): void {
+    this.flightEpoch = Math.max(Date.now(), this.flightEpoch + 1);
+    this.lastValidSample = this.pausedSnapshot = null;
+  }
+
   private setup(h: ConnectionHandle): void {
+    this.beginFlight();
     const num = (name: string, unit: string) => h.addToDataDefinition(DEF_MAIN, name, unit, SimConnectDataType.FLOAT64);
     // Order matters: it is the read order below.
     num('AIRSPEED INDICATED', 'knots');
@@ -167,11 +175,7 @@ export class SimConnectSource implements DataSource {
         const title = r.readString256();
         this.lastDataAt = Date.now();
         if (this.last.aircraftTitle && title !== this.last.aircraftTitle) {
-          this.lastValidIas = null;
-          this.pausedIasKt = undefined;
-        }
-        if (!this.paused && this.simRunning && Number.isFinite(ias) && ias >= 0) {
-          this.lastValidIas = { kt: ias, t: this.lastDataAt };
+          this.beginFlight();
         }
         this.last = {
           ...this.last,
@@ -187,8 +191,13 @@ export class SimConnectSource implements DataSource {
           aglFt: agl,
           windKt: wind,
           aircraftTitle: title,
+          flightEpoch: this.flightEpoch,
           t: Date.now(),
         };
+        if (!this.paused && this.simRunning && Number.isFinite(ias) && ias >= 0) {
+          this.awaitingFresh = false;
+          this.lastValidSample = { ...this.last };
+        }
         this.emit(false);
       } else if (d.requestID === REQ_LVAR) {
         this.last = { ...this.last, lvar: d.data.readFloat64() };
@@ -200,13 +209,14 @@ export class SimConnectSource implements DataSource {
         const paused = (e.data & PAUSE_FLAGS) !== 0;
         if (paused !== this.paused) {
           if (paused) {
-            const lastIas = this.lastValidIas;
-            this.pausedIasKt = lastIas && Date.now() - lastIas.t <= STALE_MS ? lastIas.kt : undefined;
+            const last = this.lastValidSample;
+            this.pausedSnapshot = last && Date.now() - last.t <= STALE_MS ? last : null;
           } else {
-            this.pausedIasKt = undefined;
-            this.lastValidIas = null;
+            this.pausedSnapshot = null;
+            this.lastValidSample = null;
+            this.awaitingFresh = true;
             // Do not turn the pre-pause reading into live data on unpause.
-            this.last = { ...this.last, inFlight: false, iasKt: null };
+            this.last = { ...emptySample(Date.now()), connected: true, aircraftTitle: this.last.aircraftTitle };
           }
           this.paused = paused;
         }
@@ -217,9 +227,8 @@ export class SimConnectSource implements DataSource {
     });
     h.on('eventFilename', (e) => {
       if (this.handle !== h || e.clientEventId !== EV_FLIGHT_LOADED) return;
-      this.lastValidIas = null;
-      this.pausedIasKt = undefined;
-      this.last = { ...emptySample(Date.now()), connected: true };
+      this.beginFlight();
+      this.last = { ...emptySample(Date.now()), connected: true, flightEpoch: this.flightEpoch };
       this.emit(false);
     });
     h.on('exception', (ex) => this.log('SimConnect exception: ' + JSON.stringify(ex)));

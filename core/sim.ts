@@ -5,8 +5,10 @@ export interface SimSample {
   connected: boolean;
   inFlight: boolean;
   iasKt: number | null;
-  /** Present only during a confirmed simulator pause; never a live speed. */
-  pausedIasKt?: number;
+  /** True only for a held complete sample during confirmed simulator pause. */
+  pauseSnapshot?: true;
+  /** Distinguishes successive live flights, including reloads of the same aircraft. */
+  flightEpoch?: number;
   /** Actual loaded aircraft weight in kilograms. Null when unavailable. */
   totalWeightKg: number | null;
   /** Height above the ground, in feet. `PLANE ALT ABOVE GROUND`. */

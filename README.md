@@ -167,7 +167,7 @@ Everything above runs and is tested without the sim. These need a real Windows m
 1. `node-simconnect` connects to MSFS 2024 with the `SunRise` protocol and no extra DLL/config; reconnects after the sim is closed and restarted.
 2. The data definition really returns what the code expects for the AS 33 Me: flap handle index and count, flap percent, aircraft `TITLE` (used for auto-selecting a profile), and the optional `L:` variable (set in Advanced).
 3. Which handle indices the AS 33 Me actually reports. The editor shows the live handle index and marks its row, so the row order can be checked against the lever.
-4. Sample rate and behaviour on pause, menus, loading and slew (the "Paused" / "No data" states).
+4. Sample rate and behaviour on pause, menus, loading and slew (the "Paused" / "No data" states). Confirmed simulator pause holds the last fresh ribbon, including flap indication, weight, IAS, AGL and wind, with a small Paused label. Normal missing data does not hold an old ribbon.
 5. Always-on-top over MSFS in windowed, borderless and true fullscreen modes (the app uses the highest topmost level; exclusive fullscreen may still hide it).
 6. Packaging: the portable exe starts, SmartScreen behaviour, `%APPDATA%\FlapHappy` creation, file open/save dialogs, "Open profiles folder".
 7. Cockpit panel: Settings → Window and app → **Enable in-sim panel**, then restart MSFS. In the cockpit (including VR) press Tab and open **Flap Happy**. The main application must be running; the external flight ribbon is optional.

@@ -20,6 +20,7 @@ export class StripView {
   readonly el: HTMLElement;
   private fit: HTMLElement;
   private panel: HTMLElement;
+  private pauseIndicator = h('div', { class: 'fh-pause-indicator', role: 'status' }, 'Paused');
   private readonly simple = new SimpleFlapView();
   private iasRow!: HTMLElement;
   private flapsRow!: HTMLElement;
@@ -110,6 +111,7 @@ export class StripView {
     this.panel.appendChild(this.tickRow);
     if (this.opts.weightRow) this.panel.appendChild(this.opts.weightRow);
     this.panel.appendChild(this.aglRow);
+    this.panel.appendChild(this.pauseIndicator);
   }
 
   /** Rebuild cell/tick elements only when the layout signature changes. */
@@ -208,7 +210,9 @@ export class StripView {
     });
 
     const m = model.marker;
-    toggleClass(this.track, 'grey', m.greyed || model.link !== 'live');
+    const visualLive = model.link === 'live' || model.frozen;
+    toggleClass(this.panel, 'fh-frozen', model.frozen);
+    toggleClass(this.track, 'grey', m.greyed || !visualLive);
     if (model.barVisible && m.pos !== null) {
       this.fill.style.width = pct(m.pos);
       this.fill.style.display = 'block';
@@ -218,21 +222,18 @@ export class StripView {
       this.fill.style.display = 'none';
       this.marker.style.display = 'none';
     }
-    const heldIas = model.link === 'paused' && model.statusText === 'Paused';
-    const speed = heldIas ? model.iasText + ' · Paused' : model.iasText;
-    // Live-weight profiles hide their speed scale when not live; keep the held number visible.
-    setText(this.barMsg, model.barVisible ? '' : heldIas ? speed : model.incompleteMessage ?? '');
-    toggleClass(this.barMsg, 'on', !model.barVisible && (heldIas || !!model.incompleteMessage));
-    toggleClass(this.barMsg, 'paused', heldIas);
-    setText(this.readout, speed);
-    toggleClass(this.readout, 'dim', model.link !== 'live');
+    setText(this.barMsg, model.barVisible ? '' : model.incompleteMessage ?? '');
+    toggleClass(this.barMsg, 'on', !model.barVisible && !!model.incompleteMessage);
+    setText(this.readout, model.iasText);
+    this.pauseIndicator.style.display = model.frozen ? 'block' : 'none';
+    toggleClass(this.readout, 'dim', !visualLive);
     setText(this.aglReadout, model.aglText);
-    toggleClass(this.aglReadout, 'dim', model.link !== 'live');
+    toggleClass(this.aglReadout, 'dim', !visualLive);
     setText(this.windReadout, model.windText);
     const windBox = this.windReadout.parentNode as HTMLElement;
-    toggleClass(windBox, 'dim', model.link !== 'live');
+    toggleClass(windBox, 'dim', !visualLive);
     windBox.style.display = extra.showWind === false ? 'none' : '';
-    toggleClass(this.aglTrack, 'grey', model.link !== 'live');
+    toggleClass(this.aglTrack, 'grey', !visualLive);
     if (model.aglPos !== null) {
       this.aglFill.style.width = pct(model.aglPos);
       this.aglFill.style.display = 'block';
@@ -251,8 +252,9 @@ export class StripView {
         this.aglMarks[i].style.left = pct(pos);
       }
     }
-    toggleClass(this.readout, 'low', model.alert === 'LOW');
-    toggleClass(this.readout, 'fast', model.alert === 'FAST');
+    const visualAlert = model.frozen ? model.frozenAlert : model.alert;
+    toggleClass(this.readout, 'low', visualAlert === 'LOW');
+    toggleClass(this.readout, 'fast', visualAlert === 'FAST');
 
     if (model.badge) {
       setText(this.badge, model.badge.text);

@@ -829,6 +829,51 @@ describe.skipIf(!canRun)('visible control window and optional external panel', (
     }
   });
 
+  it('keeps both external and cockpit ribbons frozen on a recorded confirmed pause', async () => {
+    const ud = fs.mkdtempSync(path.join(os.tmpdir(), 'flaphappy-pause-ribbon-'));
+    const profile = makeProfile(6, { id: 'pause-fixture' });
+    fs.mkdirSync(path.join(ud, 'profiles'));
+    fs.writeFileSync(path.join(ud, 'profiles', profile.id + '.json'), exportProfileJson(profile));
+    fs.writeFileSync(path.join(ud, 'settings.json'), JSON.stringify({
+      schema: 'flaphappy.settings/1', last_profile_id: profile.id, active_by_title: { 'Test glider': profile.id },
+    }));
+    const live = sample({ t: 0, flightEpoch: 1, flapCount: 6, flapIndex: 2, iasKt: 86,
+      aglFt: 900, windKt: 17, totalWeightKg: 510 });
+    const trace = path.join(ud, 'trace.jsonl');
+    fs.writeFileSync(trace, [live, { ...live, t: 5000 },
+      { ...live, t: 5000, inFlight: false, pauseSnapshot: true },
+      { ...live, t: 9000, iasKt: 93, aglFt: 1500, windKt: 21 },
+      { ...live, t: 12000, connected: false }
+    ].map(s => JSON.stringify(s)).join('\n'));
+    const { app, page } = await launch(ud, ['--source=replay', '--trace='+trace]);
+    let browser: import('playwright-core').Browser | undefined;
+    try {
+      const external = await openExternal(app, page);
+      const { chromium } = await import('playwright-core');
+      const { chromePath } = await import('./browser-env');
+      browser = await chromium.launch({ executablePath: chromePath(), args: ['--no-sandbox'] });
+      const cockpit = await browser.newPage();
+      await cockpit.goto(panelUrl+'/panel.html');
+      for (const host of [external, cockpit]) {
+        await host.locator('.fh-pause-indicator').waitFor({ timeout: 10000 });
+        expect(await host.locator('.fh-readout').textContent()).toBe('86 kt');
+        expect(await host.locator('.fh-aglmarker').isVisible()).toBe(true);
+        expect(await host.locator('.fh-marker').isVisible()).toBe(true);
+        expect(await host.locator('.fh-aglwindtext').textContent()).toBe('17 kt');
+        expect(await host.locator('.fh-sl-pct').textContent()).toBe('510 kg');
+        expect(await host.locator('.fh-cell.current').count()).toBe(1);
+      }
+      for (const host of [external, cockpit]) {
+        await host.getByText('93 kt', { exact: true }).filter({ visible: true }).waitFor();
+        expect(await host.locator('.fh-pause-indicator').isVisible()).toBe(false);
+      }
+    } finally {
+      await browser?.close();
+      await app.close();
+      fs.rmSync(ud, { recursive: true, force: true });
+    }
+  });
+
   it('replay records real source samples and the cockpit panel follows changing flap positions', async () => {
     const ud=fs.mkdtempSync(path.join(os.tmpdir(),'flaphappy-e2e-'));
     fs.mkdirSync(path.join(ud,'profiles'),{recursive:true});

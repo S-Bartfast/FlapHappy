@@ -4,7 +4,7 @@ import type { SimSample } from '../core/sim';
 import { usesManualBallast } from '../core/weight';
 import { validateProfile } from '../core/validate';
 import { CurrentFlapResolver } from '../core/flapmap';
-import { buildDisplayModel, deriveLink } from '../core/display-model';
+import { buildDisplayModel, deriveLink, PauseDisplay } from '../core/display-model';
 import { AGL_AVERAGE_MS, RollingAverage, smoothStep } from '../core/scale';
 import { speedUnit, windUnit, type AglScale } from '../core/units';
 import { h, setText } from './dom';
@@ -29,6 +29,7 @@ let manualMode = false;
 let holdUntil = 0;
 let shownBallast = 0;
 const resolver = new CurrentFlapResolver();
+const pauseDisplay = new PauseDisplay();
 let smoothIas: number | null = null;
 let smoothAgl: number | null = null;
 let avgAgl: number | null = null;
@@ -103,6 +104,7 @@ function paint(state: CockpitState): void {
     shownBallast = -1;
     holdUntil = 0;
     resolver.reset();
+    pauseDisplay.reset();
     resetSmoothing();
   }
   const now = Date.now();
@@ -121,7 +123,7 @@ function paint(state: CockpitState): void {
     smoothAgl = smoothValue(smoothAgl, avgAgl, dt, tau);
     smoothAt = now;
   } else resetSmoothing();
-  const model = buildDisplayModel({
+  const model = pauseDisplay.render(state.sample, profile, buildDisplayModel({
     profile,
     validation,
     sample: state.sample,
@@ -136,8 +138,8 @@ function paint(state: CockpitState): void {
     height: state.height === 'm' ? 'm' : 'ft',
     agl: aglFromState(state),
     groupHiddenFlapLabels: state.groupHiddenFlapLabels === true,
-  });
-  slider.render(profile, model.weight, { f: typeof f === 'number' && isFinite(f) ? Math.max(0, Math.min(1, f)) : profile.ballast.default_fraction, unconfirmed: false, restored: false }, state.weightUnit === 'lb' ? 'lb' : 'kg');
+  }));
+  slider.render(profile, model.weight, { f: typeof f === 'number' && isFinite(f) ? Math.max(0, Math.min(1, f)) : profile.ballast.default_fraction, unconfirmed: false, restored: false }, state.weightUnit === 'lb' ? 'lb' : 'kg', model.frozen);
   strip.render(model, { profile, zoom: state.zoom, showBallast: state.showBallast !== false, showAgl: state.showAgl !== false, simpleFlap: state.simpleFlap === true, highlightRecommended: state.highlightRecommended === true, showTransitions: state.showTransitions === true, showWind: state.showWind !== false, barShading: state.barShading !== false });
 }
 
@@ -188,6 +190,7 @@ function unavailable(): void {
   manualMode = false;
   holdUntil = 0;
   resolver.reset();
+  pauseDisplay.reset();
   resetSmoothing();
   note.style.display = 'block';
   strip.el.style.display = 'none';

@@ -39,8 +39,8 @@ async function fixture() {
     sim: (data: number) => events.get('event')!({ clientEventId: id('Sim'), data }),
     load: () => events.get('eventFilename')!({ clientEventId: id('FlightLoaded') }),
     close: (event: 'close' | 'quit') => events.get(event)!(),
-    frame: (ias: number, title = 'AS33') => {
-      const values = [ias, 2, 8, 0.25, 0, 500, 600, 12];
+    frame: (ias: number, title = 'AS33', changed = false) => {
+      const values = changed ? [ias, 5, 8, 0.6, 0, 550, 920, 35] : [ias, 2, 8, 0.25, 0, 500, 600, 12];
       events.get('simObjectData')!({
         requestID: 1,
         data: { readFloat64: () => values.shift(), readString256: () => title },
@@ -49,23 +49,26 @@ async function fixture() {
   };
 }
 
-describe('SimConnect paused IAS', () => {
-  it.each([1, 4, 8, 5])('holds the last fresh valid IAS for Pause_EX1 bits %i, not later paused frames', async (flag) => {
+describe('SimConnect paused ribbon snapshot', () => {
+  it.each([1, 4, 8, 5])('holds the last complete valid sample for Pause_EX1 bits %i, not later paused frames', async (flag) => {
     const f = await fixture();
     try {
       f.frame(75);
-      f.frame(NaN);
       const oldTimestamp = f.last().t;
+      await vi.advanceTimersByTimeAsync(50);
+      f.frame(NaN);
       f.pause(flag);
       await vi.advanceTimersByTimeAsync(3000);
-      expect(f.last()).toMatchObject({ pausedIasKt: 75, inFlight: false, t: oldTimestamp });
+      expect(f.last()).toMatchObject({ pauseSnapshot: true, iasKt: 75, aglFt: 600, windKt: 12, flapIndex: 2, flapCount: 9, totalWeightKg: 500, inFlight: false, t: oldTimestamp });
       expect(f.link()).toBe('paused');
-      f.frame(0);
+      f.frame(0, 'AS33', true);
       f.pause(1 | 4);
-      expect(f.last().pausedIasKt).toBe(75);
+      expect(f.last()).toMatchObject({ pauseSnapshot: true, iasKt: 75, aglFt: 600, windKt: 12, flapIndex: 2, totalWeightKg: 500, t: oldTimestamp });
       f.pause(0);
       expect(f.last()).toMatchObject({ inFlight: false, iasKt: null });
-      expect(f.last().pausedIasKt).toBeUndefined();
+      expect(f.last().pauseSnapshot).toBeUndefined();
+      f.frame(NaN);
+      expect(f.last().inFlight).toBe(false);
       f.frame(91);
       expect(f.last()).toMatchObject({ iasKt: 91, inFlight: true });
       expect(f.link()).toBe('live');
@@ -76,15 +79,15 @@ describe('SimConnect paused IAS', () => {
     const f = await fixture();
     try {
       f.pause(4);
-      expect(f.last().pausedIasKt).toBeUndefined();
+      expect(f.last().pauseSnapshot).toBeUndefined();
       f.pause(0);
       f.frame(75);
       f.sim(0);
-      expect(f.last().pausedIasKt).toBeUndefined();
+      expect(f.last().pauseSnapshot).toBeUndefined();
       await vi.advanceTimersByTimeAsync(1600);
       expect(f.link()).toBe('nodata');
       f.pause(4);
-      expect(f.last().pausedIasKt).toBeUndefined();
+      expect(f.last().pauseSnapshot).toBeUndefined();
     } finally { f.stop(); }
   });
 
@@ -95,7 +98,7 @@ describe('SimConnect paused IAS', () => {
       f.pause(4);
       f.close(event);
       expect(f.last()).toMatchObject({ connected: false, iasKt: null });
-      expect(f.last().pausedIasKt).toBeUndefined();
+      expect(f.last().pauseSnapshot).toBeUndefined();
       expect(f.link()).toBe('waiting');
     } finally { f.stop(); }
   });
@@ -106,13 +109,13 @@ describe('SimConnect paused IAS', () => {
       f.frame(75);
       f.pause(4);
       f.frame(95, 'JS3');
-      expect(f.last().pausedIasKt).toBeUndefined();
+      expect(f.last().pauseSnapshot).toBeUndefined();
       f.pause(0);
       f.frame(80, 'JS3');
       f.pause(4);
-      expect(f.last().pausedIasKt).toBe(80);
+      expect(f.last()).toMatchObject({ pauseSnapshot: true, iasKt: 80 });
       f.load();
-      expect(f.last().pausedIasKt).toBeUndefined();
+      expect(f.last().pauseSnapshot).toBeUndefined();
       expect(f.last().iasKt).toBeNull();
     } finally { f.stop(); }
   });

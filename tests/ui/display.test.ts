@@ -59,15 +59,24 @@ const geometry = (page: Page) =>
     };
   });
 
-it('shows old, explicitly paused IAS in both ribbon renderers without any live indication', async () => {
+it('freezes complete live ribbon in both renderers until fresh telemetry', async () => {
   const desktop = await env.newPage();
   const panel = await env.browser.newPage();
+  const cold = await env.browser.newPage();
+  const visual = (page: Page) => page.locator('.fh-panel').evaluate(el => {
+    const selectors = ['.fh-readout', '.fh-track', '.fh-marker', '.fh-fill', '.fh-cell', '.fh-ticktext',
+      '.fh-aglread', '.fh-agltrack', '.fh-aglmarker', '.fh-aglfill', '.fh-aglwindtext', '.fh-aglwind',
+      '.fh-sl-pct', '.fh-sl-thumb', '.fh-sl-fill', '.fh-simple-current', '.fh-simple-pill'];
+    return selectors.map(sel => Array.from(el.querySelectorAll(sel)).map(node =>
+      [node.className, node.textContent, (node as HTMLElement).style.cssText]));
+  });
   try {
     const profile = makeProfile(6);
+    profile.marker_smoothing_ms = 500;
     await load(desktop, profile);
-    const paused = sample({ inFlight: false, iasKt: 0, pausedIasKt: 86, aircraftTitle: null, t: Date.now() - 5000 });
+    const live = sample({ iasKt: 86, aglFt: 900, windKt: 17, totalWeightKg: 510, flapCount: 6, flapIndex: 2, aircraftTitle: null, t: Date.now() });
     const state: CockpitState = {
-      ready: true, profile, sample: paused, receivedAt: paused.t, ballast: 0,
+      ready: true, profile, sample: live, receivedAt: live.t, ballast: 0,
       units: 'kt', height: 'ft', agl: { bottom_m: 0, top_m: 1000, low_m: 200, high_m: 600 },
       zoom: 1, showBallast: true, showAgl: true, showWind: true, showTransitions: true,
       highlightRecommended: true, barShading: true,
@@ -77,26 +86,54 @@ it('shows old, explicitly paused IAS in both ribbon renderers without any live i
     await desktop.evaluate(s => {
       const w = (window as any).__flapHappy;
       w.sim.stop();
+      w.app.setHighlightRecommended(true);
       w.app.onSample(s);
-    }, paused);
+    }, live);
     for (const page of [desktop, panel]) {
-      const held = page.getByText('86 kt · Paused', { exact: true }).filter({ visible: true });
-      await held.waitFor();
-      expect(await held.count()).toBe(1);
-      expect(await page.locator('.fh-marker').isVisible()).toBe(false);
-      expect(await page.locator('.fh-cell.recommended').count()).toBe(0);
+      await page.getByText('86 kt', { exact: true }).filter({ visible: true }).waitFor();
+      expect(await page.locator('.fh-marker').isVisible()).toBe(true);
+      expect(await page.locator('.fh-aglmarker').isVisible()).toBe(true);
     }
-    const fresh = sample({ iasKt: 93, aircraftTitle: null, t: Date.now() });
+    const before = await Promise.all([desktop, panel].map(visual));
+    const paused = { ...live, inFlight: false, pauseSnapshot: true as const };
+    state.sample = paused;
+    // Hold the original timestamp; stale time is deliberately not advanced.
+    await desktop.evaluate(s => (window as any).__flapHappy.app.onSample(s), paused);
+    for (const page of [desktop, panel]) await page.locator('.fh-pause-indicator').waitFor();
+    await settle(panel, 1700);
+    for (const [i, page] of [desktop, panel].entries()) {
+      expect(await visual(page)).toEqual(before[i]);
+      expect(await page.locator('.fh-readout').textContent()).toBe('86 kt');
+      expect(await page.locator('.fh-aglwindtext').textContent()).toBe('17 kt');
+      expect(await page.locator('.fh-sl-pct').textContent()).toBe('510 kg');
+    }
+    await cold.route('**/api/state', route => route.fulfill({ json: state }));
+    await cold.goto(env.url + 'panel.html');
+    await cold.locator('.fh-pause-indicator').waitFor();
+    expect(await cold.locator('.fh-marker').isVisible()).toBe(true);
+    expect(await cold.locator('.fh-aglmarker').isVisible()).toBe(true);
+    expect(await cold.locator('.fh-aglwindtext').textContent()).toBe('17 kt');
+    // An unpause/flight reset or ordinary missing data clears pause, not stale "live" values.
+    const reset = sample({ connected: false, aircraftTitle: null, t: Date.now() });
+    state.sample = reset;
+    state.receivedAt = reset.t;
+    await desktop.evaluate(s => (window as any).__flapHappy.app.onSample(s), reset);
+    for (const page of [desktop, panel, cold]) {
+      await page.locator('.fh-pause-indicator').waitFor({ state: 'hidden' });
+      expect(await page.locator('.fh-marker').isVisible()).toBe(false);
+    }
+    const fresh = sample({ iasKt: 93, aglFt: 1500, windKt: 21, totalWeightKg: 550, flapCount: 6, aircraftTitle: null, t: Date.now() });
     state.sample = fresh;
     state.receivedAt = fresh.t;
     await desktop.evaluate(s => (window as any).__flapHappy.app.onSample(s), fresh);
-    for (const page of [desktop, panel]) {
+    for (const page of [desktop, panel, cold]) {
       await page.getByText('93 kt', { exact: true }).filter({ visible: true }).waitFor();
-      expect(await page.getByText('86 kt · Paused', { exact: true }).count()).toBe(0);
+      expect(await page.locator('.fh-pause-indicator').isVisible()).toBe(false);
     }
   } finally {
     await desktop.close();
     await panel.close();
+    await cold.close();
   }
 });
 
