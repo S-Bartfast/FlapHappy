@@ -307,4 +307,6 @@ button, input, select { font-family: inherit; font-size: 14px; }
 .fh-about-copy{color:#7fc87f;font-size:12px;margin-left:4px;}
 .fh-linkbtn{background:none;border:none;padding:0;color:#5aaaf0;cursor:pointer;font:inherit;text-decoration:underline;}
 .fh-linkbtn:hover{color:#8fc2ee;}
+.fh-devrow[hidden], .fh-dev[hidden] { display: none; }
+.fh-dev-position { min-width: 72px; }
 @media(max-width:560px){.fh-speedrow.fh-minrow {padding-left:6px;padding-right:6px;} .fh-minrow .fh-rowname,.fh-maxrow .fh-rowname{position:static;flex-basis:100%;}}
