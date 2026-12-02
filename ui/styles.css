@@ -294,11 +294,12 @@ button, input, select { font-family: inherit; font-size: 14px; }
 .fh-main-card .fh-btn{margin:8px 0 0;max-width:100%;white-space:normal;}
 .fh-main-card .fh-main-launch{margin-bottom:0;}
 
-.fh-aboutbox{margin:0 0 14px;}
-.fh-about{margin:0;padding:20px;background:#0d121b;border:1px solid #2a3646;border-radius:10px;display:flex;align-items:center;flex-wrap:wrap;}
-.fh-about-logo{width:190px;height:190px;flex:none;display:block;margin:0 24px 12px 0;}
-.fh-about-text{flex:1 1 260px;min-width:0;margin:0 0 12px;}
-.fh-about h2{margin:0 0 2px;font-size:24px;font-weight:700;}
+.fh-aboutbox{box-sizing:border-box;margin:auto;padding:0;width:460px;max-width:calc(100vw - 24px);max-height:calc(100vh - 24px);overflow:auto;color:#e0e8f0;background:#0d121b;border:1px solid #415269;border-radius:10px;}
+.fh-aboutbox::backdrop{background:rgba(0,0,0,.65);}
+.fh-about{margin:0;padding:16px;background:#0d121b;display:flex;align-items:center;flex-wrap:wrap;}
+.fh-about-logo{width:90px;height:90px;flex:none;display:block;margin:0 16px 8px 0;}
+.fh-about-text{flex:1 1 230px;min-width:0;margin:0 0 4px;}
+.fh-about h2{margin:0 0 2px;font-size:20px;font-weight:700;}
 .fh-about-ver{color:#a9b8c9;margin:0 0 12px;font-size:14px;}
 .fh-about p{margin:6px 0;color:#c9d4e0;line-height:1.4;}
 .fh-about-muted{color:#8da0b6;font-size:13px;}

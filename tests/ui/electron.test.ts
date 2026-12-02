@@ -923,3 +923,28 @@ it.skipIf(!canRun)('launch display units reach both panels and remain session-on
     expect(await page.locator('.fh-unitbtn.on').allTextContents()).toEqual(['km/h','ft','kg','Follow airspeed']);
   } finally {await browser?.close();await session.app.close().catch(()=>{});}
 });
+it.skipIf(!canRun)('opens About on demand in the native main window without losing the profile draft',async()=>{
+  const ud=fs.mkdtempSync(path.join(os.tmpdir(),'fh-about-dialog-'));
+  const profile=makeProfile(3,{id:'about-dialog-custom'});
+  fs.mkdirSync(path.join(ud,'profiles'));fs.writeFileSync(path.join(ud,'profiles',profile.id+'.json'),exportProfileJson(profile));
+  fs.writeFileSync(path.join(ud,'settings.json'),JSON.stringify({schema:'flaphappy.settings/1',last_profile_id:profile.id,active_by_title:{'Simulated glider':profile.id}}));
+  const {app,page}=await launch(ud);
+  try{
+    await page.click('.fh-main-settings');await page.waitForSelector('[data-path="flaps[0].label"]');
+    const field=page.locator('[data-path="flaps[0].label"]');await field.fill('My draft');
+    const before=await page.evaluate(()=>(window as any).__flapHappy.app.unsaved);
+    const about=page.getByRole('button',{name:'About',exact:true});expect(await page.locator('.fh-aboutbox').isVisible()).toBe(false);
+    await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setSize(480,360));
+    await about.focus();await page.keyboard.press('Enter');
+    const dialog=page.getByRole('dialog',{name:'About Flap Happy'});await dialog.waitFor();
+    expect(await dialog.locator('.fh-about-ver').textContent()).toBe('Version 1.1.0');
+    expect(await dialog.locator('img').evaluate(async (e:HTMLImageElement)=>{await e.decode();return e.complete&&e.naturalWidth>0})).toBe(true);
+    expect(await dialog.getByRole('button',{name:'Copy version info'}).count()).toBe(1);
+    expect(await dialog.evaluate(e=>{const b=e.getBoundingClientRect();return b.width<=innerWidth&&b.height<=innerHeight})).toBe(true);
+    await page.keyboard.press('Escape');await dialog.waitFor({state:'hidden'});
+    expect(await about.evaluate(e=>document.activeElement===e)).toBe(true);
+    expect(await field.inputValue()).toBe('My draft');expect(await page.evaluate(()=>(window as any).__flapHappy.app.unsaved)).toEqual(before);
+    await about.click();await dialog.getByRole('button',{name:'Close',exact:true}).click();await dialog.waitFor({state:'hidden'});
+    expect(await about.evaluate(e=>document.activeElement===e)).toBe(true);
+  }finally{await app.close();fs.rmSync(ud,{recursive:true,force:true});}
+});

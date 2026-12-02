@@ -54,7 +54,8 @@ export class SettingsView {
   private validBox: HTMLElement;
   private advanced: HTMLElement;
   private appBox: HTMLElement;
-  private aboutBox: HTMLElement;
+  private aboutBox: HTMLDialogElement;
+  private aboutBtn: HTMLButtonElement;
   private dragStop: (() => void) | null = null;
   private aglInputs: HTMLInputElement[] = [];
   private aglUnits: HTMLElement[] = [];
@@ -71,13 +72,15 @@ export class SettingsView {
     this.validBox = h('div', { class: 'fh-validbox' });
     this.advanced = h('div', { class: 'fh-advanced' });
     this.appBox = h('div', { class: 'fh-appbox' });
-    this.aboutBox = h('div', { class: 'fh-aboutbox' });
+    this.aboutBox = h('dialog', { class: 'fh-aboutbox', 'aria-label': 'About Flap Happy' }) as HTMLDialogElement;
+    this.aboutBtn = h('button', { class: 'fh-btn fh-open-about', type: 'button', 'aria-haspopup': 'dialog', onclick: () => this.openAbout() }, 'About') as HTMLButtonElement;
+    this.aboutBox.addEventListener('close', () => { if (!this.disposed && this.aboutBtn.isConnected) this.aboutBtn.focus(); });
 
     const back = app.info.mainWindow ? null : h('button', { class: 'fh-btn fh-back', type: 'button', onclick: () => this.close() }, '\u2190 Back to display');
     this.el = h(
       'div',
       { class: 'fh-settings' },
-      h('div', { class: 'fh-sethead' }, back, h('div', { class: 'fh-settitle' }, 'Settings'), this.saveState, this.saveBtn),
+      h('div', { class: 'fh-sethead' }, back, h('div', { class: 'fh-settitle' }, 'Settings'), this.aboutBtn, this.saveState, this.saveBtn),
       this.aboutBox,
       this.profileBar,
       this.banner,
@@ -223,7 +226,6 @@ export class SettingsView {
     this.renderValidation();
     this.renderAdvanced();
     this.renderAppBox();
-    this.renderAbout();
     this.updateFieldStates();
     this.updateLive();
   }
@@ -627,6 +629,12 @@ export class SettingsView {
     this.appBox.appendChild(h('details', { class: 'fh-details' }, h('summary', null, 'Window and app'), ...rows));
   }
 
+  private openAbout(): void {
+    this.renderAbout();
+    this.aboutBox.showModal();
+    this.aboutBox.querySelector<HTMLButtonElement>('.fh-about-close')?.focus();
+  }
+
   private renderAbout(): void {
     const app = this.app;
     clear(this.aboutBox);
@@ -655,6 +663,7 @@ export class SettingsView {
             h('button', { class: 'fh-btn', type: 'button', onclick: open('project') }, 'Project page'),
             h('button', { class: 'fh-btn', type: 'button', onclick: open('issues') }, 'Report a problem'),
             h('button', { class: 'fh-btn', type: 'button', onclick: () => void copy() }, 'Copy version info'),
+            h('button', { class: 'fh-btn fh-about-close', type: 'button', onclick: () => this.aboutBox.close() }, 'Close'),
             copyState))));
   }
 

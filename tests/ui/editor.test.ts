@@ -240,14 +240,28 @@ describe('profile library: presets, import and export', () => {
     await page.close();
   });
 
-  it('shows the About section with version and project links', async () => {
-    const page = await env.newPage('?seed=demo', { width: 900, height: 900 });
+  it('opens a compact About dialog on demand, preserves a draft and restores focus', async () => {
+    const page = await env.newPage('?seed=demo', { width: 480, height: 360 });
     await page.click('.fh-cog');
-    await page.waitForSelector('.fh-about');
-    expect(await page.$eval('.fh-about-ver', (e) => e.textContent)).toMatch(/^Version /);
-    expect(await page.$eval('.fh-about', (e) => e.textContent)).toContain('Slartibartfast and Major Dad');
-    await page.click('.fh-about-btns .fh-btn >> text=Copy version info');
+    expect(await page.locator('.fh-aboutbox').isVisible()).toBe(false);
+    await page.fill('[data-path="flaps[0].label"]','My draft');
+    const before=await page.evaluate(()=>(window as any).__flapHappy.app.unsaved);
+    const button=page.getByRole('button',{name:'About',exact:true});await button.focus();await page.keyboard.press('Enter');
+    const dialog=page.getByRole('dialog',{name:'About Flap Happy'});await dialog.waitFor();
+    expect(await dialog.locator('.fh-about-ver').textContent()).toMatch(/^Version /);
+    expect(await dialog.textContent()).toContain('Slartibartfast and Major Dad');
+    expect(await dialog.locator('img').evaluate(async (img:HTMLImageElement)=>{await img.decode();return img.complete&&img.naturalWidth>0})).toBe(true);
+    expect(await dialog.getByRole('button',{name:'Project page'}).count()).toBe(1);
+    expect(await dialog.getByRole('button',{name:'Report a problem'}).count()).toBe(1);
+    expect(await dialog.evaluate(e=>{const b=e.getBoundingClientRect();return b.width<=innerWidth&&b.height<=innerHeight&&e.scrollHeight>=e.clientHeight})).toBe(true);
+    await dialog.getByRole('button',{name:'Copy version info'}).click();
     await page.waitForFunction(() => document.querySelector('.fh-about-copy')?.textContent === 'Copied');
+    await page.keyboard.press('Escape');await dialog.waitFor({state:'hidden'});
+    expect(await button.evaluate(e=>document.activeElement===e)).toBe(true);
+    expect(await page.locator('[data-path="flaps[0].label"]').inputValue()).toBe('My draft');
+    expect(await page.evaluate(()=>(window as any).__flapHappy.app.unsaved)).toEqual(before);
+    await button.click();await dialog.getByRole('button',{name:'Close',exact:true}).click();await dialog.waitFor({state:'hidden'});
+    expect(await button.evaluate(e=>document.activeElement===e)).toBe(true);
     await page.close();
   });
 
