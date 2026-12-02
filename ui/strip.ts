@@ -30,6 +30,7 @@ export class StripView {
   private vneFill!: HTMLElement;
   private vneMarker!: HTMLElement;
   private vneStatus!: HTMLElement;
+  private scaleNotice!: HTMLElement;
   private barMsg!: HTMLElement;
   private readout!: HTMLElement;
   private aglTrack!: HTMLElement;
@@ -113,6 +114,8 @@ export class StripView {
     clear(this.panel);
     this.vneStatus = h('div', { class: 'fh-vne-status', role: 'status', 'aria-atomic': 'true' });
     this.panel.appendChild(this.vneStatus);
+    this.scaleNotice = h('div', { class: 'fh-scale-notice' });
+    this.panel.appendChild(this.scaleNotice);
     this.panel.appendChild(this.iasRow);
     this.panel.appendChild(this.flapsRow);
     this.panel.appendChild(this.simple.el);
@@ -165,7 +168,7 @@ export class StripView {
       this.tickLines.push(line);
       this.tickTexts.push(txt);
     }
-    this.native = nativeWidth(n);
+    this.native = nativeWidth(model.fullCellCount);
     this.panel.style.width = this.native + 'px';
   }
 
@@ -173,7 +176,7 @@ export class StripView {
     this.ensureStructure(model);
     const n = model.cells.length;
     const simpleMode = extra.simpleFlap === true;
-    const desiredWidth = simpleMode ? nativeWidth(0) : nativeWidth(n);
+    const desiredWidth = simpleMode ? nativeWidth(0) : nativeWidth(model.fullCellCount);
     if (this.native !== desiredWidth) {
       this.native = desiredWidth;
       this.panel.style.width = this.native + 'px';
@@ -218,7 +221,8 @@ export class StripView {
 
     const limit = model.vneLimit;
     const m = model.marker;
-    this.vneMarker.style.display = limit ? 'block' : 'none';
+    const showLimit = limit && model.vneRibbonScale === 'fixed';
+    this.vneMarker.style.display = showLimit ? 'block' : 'none';
     if (limit) {
       this.vneMarker.style.left = pct(limit.pos);
       this.vneMarker.title = limit.text;
@@ -226,7 +230,7 @@ export class StripView {
       toggleClass(this.vneMarker, 'end', limit.pos === 1);
     }
     // Color only the part that the existing IAS fill has reached.
-    const overflow = model.barVisible && limit && m.pos !== null ? m.pos - limit.pos : 0;
+    const overflow = model.barVisible && showLimit && model.vneOverflowEnd !== null ? model.vneOverflowEnd - limit.pos : 0;
     this.vneFill.style.display = overflow > 0 ? 'block' : 'none';
     if (limit && overflow > 0) {
       this.vneFill.style.left = pct(limit.pos);
@@ -234,6 +238,9 @@ export class StripView {
     }
     // This cue follows raw TAS even if the IAS line or fill is unavailable.
     toggleClass(this.panel, 'tas-exceeded', model.vneExceeded);
+    toggleClass(this.panel, 'fh-vne-fixed', model.vneRibbonScale === 'fixed');
+    setText(this.scaleNotice, simpleMode ? '' : model.scaleNotice ?? '');
+    this.scaleNotice.style.display = !simpleMode && model.scaleNotice ? 'block' : 'none';
     setText(this.vneStatus, model.vneExceeded ? 'VNE exceeded (TAS)' : '');
     toggleClass(this.track, 'grey', m.greyed || model.link !== 'live');
     if (model.barVisible && m.pos !== null) {
@@ -276,7 +283,7 @@ export class StripView {
       }
     }
     toggleClass(this.readout, 'low', model.alert === 'LOW');
-    toggleClass(this.readout, 'fast', model.alert === 'FAST');
+    toggleClass(this.readout, 'fast', model.vneExceeded);
 
     if (model.badge) {
       setText(this.badge, model.badge.text);

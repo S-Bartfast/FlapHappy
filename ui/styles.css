@@ -59,7 +59,7 @@ button, input, select { font-family: inherit; font-size: 14px; }
 .fh-vne-marker.start { margin-left: 0; }
 .fh-vne-marker.end { margin-left: -3px; }
 .fh-vne-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
-.fh-panel.tas-exceeded .fh-track { border-color: #ff5a5a; opacity: 1; }
+.fh-panel.fh-vne-fixed.tas-exceeded .fh-track { border-color: #ff5a5a; opacity: 1; }
 .fh-panel.tas-exceeded .fh-simple-current { box-shadow: inset 0 0 0 2px #ff5a5a; }
 .fh-readout.dim, .fh-aglread.dim { color: #5e6b7a; }
 .fh-agl-row { margin-bottom: 0; }
@@ -76,6 +76,7 @@ button, input, select { font-family: inherit; font-size: 14px; }
 .fh-aglwindtext { text-shadow: 0 0 3px #05070a, 0 0 3px #05070a, 0 0 6px #05070a; }
 /* The incomplete-profile message takes the middle of the bar instead. */
 .fh-nobar .fh-readout { display: none; }
+.fh-panel.tas-exceeded .fh-readout { display: block; }
 .fh-cells { flex: 1; position: relative; height: 44px; background: #161d28; border: 1px solid #2a3647; border-radius: 0; overflow: hidden; }
 .fh-cellwrap { position: absolute; top: 0; bottom: 0; }
 .fh-cellwrap + .fh-cellwrap { border-left: 2px solid rgba(255, 255, 255, 0.6); }
@@ -197,7 +198,8 @@ button, input, select { font-family: inherit; font-size: 14px; }
 .fh-maxrow.fh-speedrow { justify-content: space-between; flex-wrap: wrap; }
 .fh-maxrow .fh-rowname { position: static; flex: none; }
 .fh-vneval { display: flex; align-items: center; margin-right: 0; flex-wrap: wrap; min-width: 0; }
-.fh-vne-kind { max-width: 100%; }
+.fh-vne-scale { max-width: 100%; }
+.fh-scale-notice { display: none; position: absolute; left: 112px; top: 1px; color: #b6c1cf; font-size: 13px; line-height: 14px; pointer-events: none; }
 .fh-vneval > * { margin-right: 6px; }
 .fh-vneval > *:last-child { margin-right: 0; }
 .fh-rowname { width: 60px; font-weight: 600; color: #cfd9e6; }

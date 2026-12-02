@@ -19,7 +19,7 @@ export function visualLowerBound(triggers:readonly number[]):number {
 }
 
 /**
- * A stall IAS or display-only lower edge, the shown transition speeds, and Vne at fraction f.
+ * A stall IAS or display-only lower edge, shown transition IAS, and a nominal fixed visual extent.
  * Returns null if a required speed is missing or the sequence is not strictly ascending.
  */
 export function effectiveBoundaries(p: Profile, f: number): number[] | null {
@@ -27,6 +27,7 @@ export function effectiveBoundaries(p: Profile, f: number): number[] | null {
   if (p.transitions.length !== Math.max(n - 1, 0)) return null;
   const specs: Speed[] = [];
   for (let k = 0; k < n - 1; k++) if (!p.transitions[k].exclude_from_display) specs.push(p.transitions[k]);
+  if (p.vne === null || !isFinite(p.vne) || p.vne <= 0) return null;
   specs.push({ no_ballast_kt: p.vne, max_ballast_kt: null });
   const out: number[] = [];
   for (const s of specs) {
@@ -38,17 +39,22 @@ export function effectiveBoundaries(p: Profile, f: number): number[] | null {
   if (stall === null && p.vs_min.max_ballast_kt !== null) return null;
   if (stall !== null && !isFinite(stall)) return null;
   out.unshift(stall ?? visualLowerBound(out.slice(0, -1)));
-  if (p.vne_kind === 'tas') {
-    // The nominal TAS number is only a convenient visual extent. It must
-    // never truncate IAS flap bands (including the last band).
-    const last = out.length - 1;
-    if (out[last] <= out[last - 1]) {
-      const previousGap = last >= 2 ? out[last - 1] - out[last - 2] : 0;
-      out[last] = out[last - 1] + Math.max(4, previousGap);
-    }
+  // The nominal TAS number is only a convenient fixed visual extent. It
+  // must accommodate the complete IAS flap geometry, including the last band.
+  const last = out.length - 1;
+  if (out[last] <= out[last - 1]) {
+    const previousGap = last >= 2 ? out[last - 1] - out[last - 2] : 0;
+    out[last] = out[last - 1] + Math.max(4, previousGap);
   }
   for (let i = 1; i < out.length; i++) if (out[i] <= out[i - 1]) return null;
   return out;
+}
+
+/** Crop the full IAS bucket geometry to a live density-converted VNE limit.
+ * Never retain a zero-width final bucket at an exact transition. */
+export function dynamicBoundaries(full: number[], limit: number): number[] | null {
+  if (!isFinite(limit) || limit <= full[0]) return null;
+  return full.slice(0, -1).filter(v => v < limit).concat(limit);
 }
 
 /** Consecutive physical flap rows share a display band when their separating

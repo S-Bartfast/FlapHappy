@@ -6,27 +6,35 @@ import {validateProfile} from '../../core/validate';
 import {exportProfileJson,parseProfileJson} from '../../core/profile';
 import {PRESETS} from '../../profiles';
 import {makeProfile,sample} from './helpers';
-import type {Profile} from '../../core/types';
+import type {Profile,VneRibbonScale} from '../../core/types';
 import type {SimSample} from '../../core/sim';
 
-function display(profile:Profile, s:SimSample, smoothIas:number|null=null, received=1000, now=1000){
- return buildDisplayModel({profile,validation:validateProfile(profile),sample:s,link:deriveLink(s,received,now),ias:smoothIas,flap:new CurrentFlapResolver().resolve(profile,s,now)});
+function display(profile:Profile, s:SimSample, smoothIas:number|null=null, received=1000, now=1000, scale?:VneRibbonScale){
+ return buildDisplayModel({profile,validation:validateProfile(profile),sample:s,link:deriveLink(s,received,now),ias:smoothIas,vneRibbonScale:scale,flap:new CurrentFlapResolver().resolve(profile,s,now)});
 }
-describe('explicit TAS VNE',()=>{
+describe('TAS VNE and shared ribbon scale',()=>{
  const p=makeProfile(6);p.vne=150;p.vne_kind='tas';
  const high=sample({flapCount:6,flapIndex:3,iasKt:90,tasKt:151,airDensityKgM3:0.45});
- it('uses actual TAS even when IAS and its smoothing are well below VNE, preserving every band',()=>{
+ it('defaults to the dynamic IAS limit and keeps fixed geometry as an option',()=>{
   const m=display(p,high,60);
   expect(m.vneExceeded).toBe(true);expect(m.alert).toBe('FAST');
   expect(m.vneLimit?.iasKt).toBeCloseTo(150*Math.sqrt(.45/1.225));
   expect(m.vneLimit?.iasKt).toBeLessThan(p.transitions.at(-1)!.no_ballast_kt!);
-  expect(m.cells).toHaveLength(6);expect(m.boundaries?.slice(1,-1)).toEqual(p.transitions.map(t=>t.no_ballast_kt));
+  expect(m.cells).toHaveLength(5);expect(m.fullCellCount).toBe(6);
+  expect(m.boundaries?.slice(1,-1)).toEqual([52,64,76,88]);
+  expect(m.boundaries?.at(-1)).toBeCloseTo(m.vneLimit!.iasKt);
+  expect(m.marker.pos).toBe(1);expect(m.vneOverflowEnd).toBeNull();
+  const fixed=display(p,high,120,1000,1000,'fixed');
+  expect(fixed.cells).toHaveLength(6);expect(fixed.boundaries).toEqual([40,52,64,76,88,100,150]);
+  expect(fixed.vneLimit!.pos).toBeLessThan(1);
+  expect(fixed.vneOverflowEnd).toBeNull(); // raw IAS does not exceed converted limit despite smoothing
   expect(m.simple.suggestion).toEqual(display(p,{...high,airDensityKgM3:1.225,tasKt:149},140).simple.suggestion);
   // Even if very dense air extends the display above the nominal end, the
   // display-only equivalent must not create a new recommendation bucket.
   const above={...high,iasKt:160,airDensityKgM3:2,tasKt:149};
   expect(display(p,above).boundaries!.at(-1)).toBeGreaterThan(160);
-  expect(display(p,above).simple.suggestion).toBeNull();
+  expect(display(p,above).simple.suggestion?.label).toBe('6');
+  expect(display(p,above,null,1000,1000,'fixed').boundaries!.at(-1)).toBe(150);
   expect(display(p,{...high,tasKt:150}).vneExceeded).toBe(false);
   expect(display(p,{...high,tasKt:149,iasKt:180},180).alert).toBeNull();
  });
@@ -42,7 +50,9 @@ describe('explicit TAS VNE',()=>{
   expect(high.aglFt).toBe(450);
   expect(high.airDensityKgM3).toBeCloseTo(.653,2);
   expect(display(p,high).vneExceeded).toBe(true);
-  expect(display(p,high).vneLimit!.pos).toBeLessThan(display(p,sea).vneLimit!.pos);
+  expect(display(p,high).vneLimit!.iasKt).toBeLessThan(display(p,sea).vneLimit!.iasKt);
+  expect(display(p,high).marker.pos).toBe(1);
+  expect(display(p,high,null,1000,1000,'fixed').vneLimit!.pos).toBeLessThan(display(p,sea,null,1000,1000,'fixed').vneLimit!.pos);
   sim.controls.mslFt=-2000;
   expect(sim.snapshot().airDensityKgM3).toBeGreaterThan(1.225);
   sim.controls.densityOverrideKgM3=1.225;
@@ -74,15 +84,35 @@ describe('explicit TAS VNE',()=>{
   const legacy=makeProfile(3);const raw=exportProfileJson(legacy);
   expect(JSON.parse(raw).vne_kind).toBeUndefined();
   const reopened=parseProfileJson(raw).profile!;
-  expect(display(reopened,{...high,iasKt:90,tasKt:500}).vneExceeded).toBe(false);
-  expect(display(reopened,{...high,iasKt:200,tasKt:null}).alert).toBe('FAST');
+  expect(display(reopened,{...high,iasKt:90,tasKt:500}).vneExceeded).toBe(true);
+  expect(display(reopened,{...high,iasKt:200,tasKt:null}).alert).toBeNull();
   expect(display(p,sample({iasKt:180,tasKt:undefined,airDensityKgM3:undefined}))).toMatchObject({vneExceeded:false,vneLimit:null,alert:null});
   for(const bundle of PRESETS)expect(parseProfileJson(exportProfileJson(bundle.profile)).profile?.vne_kind).toBe('tas');
+ });
+ it('drops the off-chart current and suggested group but retains theoretical simple guidance',()=>{
+  const s={...high,flapIndex:0,iasKt:65,tasKt:100};
+  const m=display(p,s);
+  expect(m.currentRow).toBeNull();expect(m.cells.every(c=>c.state==='other')).toBe(true);
+  expect(m.recommendedRow).toBe(2);expect(m.simple.suggestion?.label).toBe('3');
+  const faster=display(p,{...s,flapIndex:4,iasKt:125,tasKt:170});
+  expect(faster.recommendedRow).toBeNull();expect(faster.simple.suggestion?.label).toBe('6');
+  expect(faster.marker.pos).toBe(1);expect(faster.vneExceeded).toBe(true);
+ });
+ it('keeps an explicit, stable fallback when density is absent or the limit is below stall',()=>{
+  const missing=display(p,{...high,airDensityKgM3:null});
+  expect(missing.scaleNotice).toContain('density unavailable');
+  expect(missing.boundaries).toEqual([40,52,64,76,88,100,150]);
+  expect(missing.vneLimit).toBeNull();expect(missing.alert).toBe('FAST');
+  const below=display(p,{...high,airDensityKgM3:.01});
+  expect(below.scaleNotice).toContain('at/below stall');expect(below.boundaries).toEqual(missing.boundaries);
+  const fixed=display(p,{...high,iasKt:120},100,1000,1000,'fixed');
+  expect(fixed.vneOverflowEnd).toBeCloseTo((100-40)/110);
+  expect(display(p,{...high,iasKt:80},120,1000,1000,'fixed').vneOverflowEnd).toBeNull();
  });
  it('does not compare TAS to IAS in validation, extends the visual bound beyond the final IAS trigger',()=>{
   const typed={...p,vne:60};
   expect(validateProfile(typed).ok).toBe(true);
-  const m=display(typed,high);
+  const m=display(typed,high,null,1000,1000,'fixed');
   expect(m.cells).toHaveLength(6);
   expect(m.boundaries!.at(-1)).toBeGreaterThan(m.boundaries!.at(-2)!);
   expect(m.boundaries?.slice(1,-1)).toEqual(p.transitions.map(t=>t.no_ballast_kt));

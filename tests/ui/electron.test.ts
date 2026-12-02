@@ -326,7 +326,7 @@ describe.skipIf(!canRun)('visible control window and optional external panel', (
     }finally{await browser?.close();await session.app.close().catch(()=>{});fs.rmSync(ud,{recursive:true,force:true});}
   });
 
-  it('shows a raw TAS VNE warning on the external and cockpit panel during recorded telemetry, clearing on stale data', async()=>{
+  it('switches the global VNE ribbon scale in both real panel hosts, persists it and clears stale warning', async()=>{
     const ud=fs.mkdtempSync(path.join(os.tmpdir(),'fh-tas-vne-'));
     const fixture=makeProfile(6,{id:'tas-vne-fixture'});fixture.vne=150;fixture.vne_kind='tas';
     fs.mkdirSync(path.join(ud,'profiles'));
@@ -335,7 +335,8 @@ describe.skipIf(!canRun)('visible control window and optional external panel', (
     const trace=path.join(ud,'trace.jsonl');
     const samples=[];for(let t=0;t<=6500;t+=100)samples.push(sample({t,flapCount:6,flapIndex:3,iasKt:95,tasKt:151,airDensityKgM3:.45}));
     fs.writeFileSync(trace,samples.map(s=>JSON.stringify(s)).join('\n'));
-    const {app,page}=await launch(ud,['--source=replay','--trace='+trace]);
+    let session=await launch(ud,['--source=replay','--trace='+trace]);
+    let {app,page}=session;
     let browser:import('playwright-core').Browser|undefined;
     try{
       const external=await panelPage(app);
@@ -344,26 +345,37 @@ describe.skipIf(!canRun)('visible control window and optional external panel', (
       const cockpit=await browser.newPage();await cockpit.goto(panelUrl+'/panel.html');
       for(const host of [external,cockpit]){
         await host.locator('.fh-panel.tas-exceeded').waitFor({state:'visible'});
-        expect(await host.locator('.fh-vne-marker').isVisible()).toBe(true);
-        expect(await host.locator('.fh-cell').count()).toBe(6);
-        expect(await host.locator('.fh-vne-marker').getAttribute('title')).toContain('IAS');
-        await host.locator('.fh-vne-fill').waitFor({state:'visible'});
+        expect(await host.locator('.fh-vne-marker').isVisible()).toBe(false);
+        expect(await host.locator('.fh-cell').count()).toBe(5);
+        expect(await host.locator('.fh-fill').evaluate(e=>(e as HTMLElement).style.width)).toBe('100%');
+        expect(await host.locator('.fh-vne-fill').isVisible()).toBe(false);
         expect(await host.locator('.fh-vne-status').textContent()).toBe('VNE exceeded (TAS)');
       }
       await page.click('.fh-main-settings');
-      expect(await page.locator('.fh-vne-kind').inputValue()).toBe('tas');
+      expect(await page.locator('.fh-vne-kind').count()).toBe(0);
+      const field=page.getByLabel('VNE ribbon scale');
+      expect(await field.inputValue()).toBe('dynamic');
+      const profileFile=path.join(ud,'profiles',fixture.id+'.json');
+      const profileBefore=fs.readFileSync(profileFile,'utf8');
+      await field.selectOption('fixed');
+      await waitUntil(async()=> (await getFeed()).vneRibbonScale==='fixed');
+      for(const host of [external,cockpit]){
+        await host.locator('.fh-vne-marker').waitFor({state:'visible'});
+        expect(await host.locator('.fh-cell').count()).toBe(6);
+        await host.locator('.fh-vne-fill').waitFor({state:'visible'});
+      }
+      await waitUntil(()=>settingsOnDisk(ud).ui.vne_ribbon_scale==='fixed');
+      expect(fs.readFileSync(profileFile,'utf8')).toBe(profileBefore);
       for(const host of [external,cockpit]){
         await host.locator('.fh-panel.tas-exceeded').waitFor({state:'hidden',timeout:12000});
         expect(await host.locator('.fh-vne-marker').isVisible()).toBe(false);
       }
-      const field=page.locator('.fh-vne-kind');
-      await field.selectOption('legacy');
-      await page.locator('.fh-settings .fh-save').click();
-      const profileFile=path.join(ud,'profiles',fixture.id+'.json');
-      await waitUntil(()=>JSON.parse(fs.readFileSync(profileFile,'utf8')).vne_kind===undefined);
-      await field.selectOption('tas');
-      await page.locator('.fh-settings .fh-save').click();
-      await waitUntil(()=>JSON.parse(fs.readFileSync(profileFile,'utf8')).vne_kind==='tas');
+      await browser.close();browser=undefined;
+      await app.close();
+      session=await launch(ud,['--source=replay','--trace='+trace]);({app,page}=session);
+      expect((await getFeed()).vneRibbonScale).toBe('fixed');
+      await page.click('.fh-main-settings');
+      expect(await page.getByLabel('VNE ribbon scale').inputValue()).toBe('fixed');
     } finally {await browser?.close();await app.close();fs.rmSync(ud,{recursive:true,force:true});}
   });
 
