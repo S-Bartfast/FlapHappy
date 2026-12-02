@@ -44,6 +44,8 @@ describe('dev control panel drives the simulated feed', () => {
     const chooser = page.getByRole('combobox', { name: 'Demo profile' });
     const active = await page.evaluate(() => (window as any).__flapHappy.app.profile.id);
     expect(await page.locator('.fh-dev-position').isVisible()).toBe(false);
+    expect(await page.getByRole('button', { name: 'Load profile' }).count()).toBe(0);
+    expect(await page.getByRole('button', { name: 'No Profile', exact: true }).count()).toBe(0);
     await page.fill('.fh-dev-count', '6');
     await page.fill('.fh-dev-flap', '5');
     await page.evaluate(async () => {
@@ -57,8 +59,6 @@ describe('dev control panel drives the simulated feed', () => {
     await chooser.focus();
     await chooser.locator('option[value="demo-four"]').waitFor({ state: 'attached' });
     await chooser.selectOption('demo-four');
-    expect(await page.locator('.fh-dev-count').inputValue()).toBe('6');
-    await page.getByRole('button', { name: 'Load profile' }).click();
     await page.locator('.fh-dev-position').waitFor();
     expect(await page.locator('.fh-dev-position option').count()).toBe(4);
     expect(await page.locator('.fh-dev-position').inputValue()).toBe('3');
@@ -79,24 +79,67 @@ describe('dev control panel drives the simulated feed', () => {
     });
     expect(await page.locator('.fh-dev-position option').count()).toBe(4);
     expect(await page.evaluate(() => (window as any).__flapHappy.sim.controls.flapCount)).toBe(4);
-    await page.getByRole('button', { name: 'No Profile', exact: true }).click();
+    await chooser.selectOption('');
     await page.locator('.fh-dev-count').waitFor();
     await page.fill('.fh-dev-count', '8');
     expect(await page.evaluate(() => (window as any).__flapHappy.sim.controls.flapCount)).toBe(8);
 
     // A seeded profile is available from the store again after the browser restarts.
     await chooser.selectOption(active);
-    await page.getByRole('button', { name: 'Load profile' }).click();
     await page.locator('.fh-dev-position').waitFor();
     await page.getByRole('spinbutton', { name: 'Simulated weight (kg)' }).fill('');
     await page.reload();
     await page.locator('.fh-dev-position').waitFor();
     expect(await chooser.inputValue()).toBe(active);
     expect(await page.getByRole('spinbutton', { name: 'Simulated weight (kg)' }).inputValue()).toBe('');
-    await page.getByRole('button', { name: 'No Profile', exact: true }).click();
+    await chooser.selectOption('');
     await page.reload();
     await page.locator('.fh-dev-count').waitFor();
     expect(await chooser.inputValue()).toBe('');
+    await page.close();
+  });
+
+  it('falls back to No Profile and raw controls when a remembered profile is unavailable', async () => {
+    const page = await env.newPage('?seed=demo');
+    const chooser = page.getByRole('combobox', { name: 'Demo profile' });
+    await page.evaluate(() => {
+      const stored = JSON.parse(localStorage.getItem('flaphappy.devpanel') || '{}');
+      localStorage.setItem('flaphappy.devpanel', JSON.stringify({ ...stored, demoProfileId: 'missing-demo-profile', flapCount: 6, flapIndex: 4 }));
+    });
+    await page.reload();
+    await page.getByText('Demo profile unavailable: missing-demo-profile', { exact: true }).waitFor();
+    expect(await chooser.inputValue()).toBe('');
+    expect(await page.locator('.fh-dev-position').isVisible()).toBe(false);
+    expect(await page.locator('.fh-dev-count').inputValue()).toBe('6');
+    expect(await page.locator('.fh-dev-flap').inputValue()).toBe('4');
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('flaphappy.devpanel')!).demoProfileId)).toBeNull();
+    await page.reload();
+    await chooser.waitFor();
+    expect(await chooser.inputValue()).toBe('');
+    expect(await page.locator('.fh-dev-count').isVisible()).toBe(true);
+    await page.close();
+  });
+
+  it('falls back to raw if a selected saved profile cannot be loaded', async () => {
+    const page = await env.newPage('?seed=demo');
+    const chooser = page.getByRole('combobox', { name: 'Demo profile' });
+    const id = await page.evaluate(() => (window as any).__flapHappy.app.profile.id);
+    await chooser.selectOption(id);
+    await page.locator('.fh-dev-position').waitFor();
+    await page.evaluate(async () => {
+      const { app } = (window as any).__flapHappy;
+      const p = structuredClone(app.profile); p.id = 'bad-demo'; p.flaps[0].label = '';
+      await app.store.save(p);
+    });
+    await page.getByRole('spinbutton', { name: 'Simulated weight (kg)' }).focus();
+    await chooser.focus();
+    await chooser.locator('option[value="bad-demo"]').waitFor({ state: 'attached' });
+    await chooser.selectOption('bad-demo');
+    await page.getByText('Could not load Demo profile: bad-demo', { exact: true }).waitFor();
+    expect(await chooser.inputValue()).toBe('');
+    expect(await page.locator('.fh-dev-count').isVisible()).toBe(true);
+    expect(await page.locator('.fh-dev-position').isVisible()).toBe(false);
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('flaphappy.devpanel')!).demoProfileId)).toBeNull();
     await page.close();
   });
 

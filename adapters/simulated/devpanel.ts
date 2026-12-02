@@ -107,17 +107,13 @@ export function mountDevPanel(container: HTMLElement, sim: SimulatedSource, prof
   const namedRow = row(lab('Flap position'), previous, named, next);
   const rawRow = row(lab('Flap handle index'), flapBox, lab('count'), count);
   namedRow.hidden = true;
-  const chooser = h('select', { class: 'fh-select fh-dev-profile', 'aria-label': 'Demo profile' },
+  const chooser = h('select', { class: 'fh-select fh-dev-profile', 'aria-label': 'Demo profile', disabled: true,
+    onchange: () => { void loadProfile(chooser.value || null, true); } },
     h('option', { value: '' }, 'No Profile')) as HTMLSelectElement;
-  const profileStatus = h('span', { class: 'fh-devstate', 'aria-live': 'polite' }, 'No Profile loaded');
-  const load = h('button', { class: 'fh-btn fh-dev-loadprofile', type: 'button',
-    onclick: () => { void loadProfile(chooser.value || null, true); } }, 'Load profile');
-  const useRaw = h('button', { class: 'fh-btn fh-dev-raw', type: 'button', onclick: () => {
-    chooser.value = ''; void loadProfile(null, true);
-  } }, 'No Profile');
+  const profileStatus = h('span', { class: 'fh-devstate', 'aria-live': 'polite' }, '');
 
   let listVersion = 0;
-  async function refreshProfiles(preferred = chooser.value): Promise<void> {
+  async function refreshProfiles(preferred = chooser.value, initial = false): Promise<void> {
     const version = ++listVersion;
     const oldChoice = chooser.value;
     try {
@@ -128,13 +124,18 @@ export function mountDevPanel(container: HTMLElement, sim: SimulatedSource, prof
       chooser.replaceChildren(h('option', { value: '' }, 'No Profile'),
         ...items.map(item => h('option', { value: item.id }, profileLabel(item.id))));
       chooser.value = preferred;
-      if (!chooser.value) chooser.value = '';
+      if (!chooser.value) {
+        chooser.value = '';
+        if (preferred && !initial) {
+          void loadProfile(null, true, 'Demo profile unavailable: ' + preferred);
+        }
+      }
     } catch {
-      setText(profileStatus, 'Could not list saved profiles');
+      if (version === listVersion) setText(profileStatus, 'Could not list saved profiles');
     }
   }
 
-  async function loadProfile(id: string | null, explicit: boolean): Promise<void> {
+  async function loadProfile(id: string | null, explicit: boolean, errorMessage = ''): Promise<void> {
     const version = ++loadVersion;
     let selected: Profile | null = null;
     if (id) {
@@ -143,16 +144,16 @@ export function mountDevPanel(container: HTMLElement, sim: SimulatedSource, prof
         if (!demoFlapPositions(selected).length) throw new Error('No named flap detents');
       } catch {
         if (version !== loadVersion) return;
-        // An explicit failed selection leaves the current feed intact.
-        if (!explicit) save();
-        setText(profileStatus, 'Could not load Demo profile: ' + id);
-        return;
+        // A failed selection must not leave the dropdown and feed disagreeing.
+        selected = null;
+        errorMessage = 'Could not load Demo profile: ' + id;
       }
     }
     if (version !== loadVersion) return;
     stop();
     if (explicit && selected && selected.id !== demoProfile?.id) weightUnavailable = false;
     demoProfile = selected;
+    chooser.value = selected?.id ?? '';
     const positions = demoFlapPositions(selected).sort((a, b) => a.index - b.index);
     named.replaceChildren(...positions.map(p => h('option', { value: String(p.index) }, p.label)));
     namedRow.hidden = !positions.length;
@@ -162,7 +163,7 @@ export function mountDevPanel(container: HTMLElement, sim: SimulatedSource, prof
     count.value = String(c.flapCount);
     showFlap();
     paintWeight();
-    setText(profileStatus, selected ? 'Loaded: ' + profileLabel(selected.id) : 'No Profile loaded');
+    setText(profileStatus, errorMessage);
     save(); sim.tick(0);
   }
 
@@ -251,7 +252,7 @@ export function mountDevPanel(container: HTMLElement, sim: SimulatedSource, prof
       h('div', { class: 'fh-devtitle' },
         h('span', {}, 'DEV: simulated source'),
         h('button', { class: 'fh-btn fh-dev-reset', type: 'button', onclick: reset }, 'Reset Demo controls')),
-      row(lab('Demo profile'), chooser, load, useRaw, profileStatus),
+      row(lab('Demo profile'), chooser, profileStatus),
       row(lab('IAS'), iasRange, iasNum, lab('kt')),
       row(lab('Simulated weight (kg)'), weightNum),
       row(lab('AGL'), aglRange, aglNum, lab('ft')),
@@ -264,8 +265,12 @@ export function mountDevPanel(container: HTMLElement, sim: SimulatedSource, prof
   );
   showFlap();
   chooser.addEventListener('focus', () => { void refreshProfiles(); });
-  void refreshProfiles(rememberedId ?? '').then(() => {
-    if (loadVersion === 0 && rememberedId) void loadProfile(rememberedId, false);
+  void refreshProfiles(rememberedId ?? '', true).then(async () => {
+    if (loadVersion === 0 && rememberedId) {
+      if (chooser.value === rememberedId) await loadProfile(rememberedId, false);
+      else await loadProfile(null, false, 'Demo profile unavailable: ' + rememberedId);
+    }
+    chooser.disabled = false;
   });
   sim.tick(0);
   return () => currentStop();

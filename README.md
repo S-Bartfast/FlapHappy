@@ -67,7 +67,7 @@ npm run check          # typecheck + unit tests + build + Coherent-safe lint
 npm run test:ui        # browser + Electron tests (Playwright with a system Chrome; Linux needs xvfb-run for Electron)
 ```
 
-The Demo Tool starts with raw simulated flap index/count and weight controls, independent of the app profile. Select a saved profile in the Demo Tool and click **Load profile** to use its physical flap labels and detent stepping. A loaded profile is remembered across restarts; **No Profile** returns to raw controls. The Demo Tool never activates or edits the app profile. Relative scenarios use the Demo Tool profile (or raw fallback values); the weight sweep requires a loaded profile with valid weight anchors.
+The Demo Tool starts with raw simulated flap index/count and weight controls, independent of the app profile. Select a saved profile from the Demo Tool dropdown to immediately use its physical flap labels and detent stepping. A loaded profile is remembered across restarts; **No Profile** returns to raw controls. The Demo Tool never activates or edits the app profile. Relative scenarios use the Demo Tool profile (or raw fallback values); the weight sweep requires a loaded profile with valid weight anchors.
 
 Browser harness query options: `?seed=demo|none`, `&dev=0` (hide dev panel), `&compact=1`. Only `demo` loads the three built-in profiles.
 

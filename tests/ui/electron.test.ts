@@ -952,7 +952,6 @@ it.skipIf(!canRun)('restores an independent Demo profile and never replaces genu
     await waitUntil(async () => (await getFeed()).sample?.aircraftTitle === 'Simulated glider', 'Raw Demo startup');
     expect((await getFeed()).sample.totalWeightKg).toBeNull();
     await page.getByRole('combobox', { name: 'Demo profile' }).selectOption(demo.id);
-    await page.getByRole('button', { name: 'Load profile' }).click();
     await waitUntil(async () => {
       const f = await getFeed(); return f.sample?.flapCount === 4 && f.sample.totalWeightKg === 500;
     }, 'Demo Tool sends loaded profile values');
@@ -972,7 +971,7 @@ it.skipIf(!canRun)('restores an independent Demo profile and never replaces genu
     await page.locator('.fh-dev-position').waitFor();
     expect(await page.getByRole('combobox', { name: 'Demo profile' }).inputValue()).toBe(demo.id);
     expect(await page.locator('.fh-dev-position').inputValue()).toBe('1');
-    await page.getByRole('button', { name: 'No Profile', exact: true }).click();
+    await page.getByRole('combobox', { name: 'Demo profile' }).selectOption('');
     await page.locator('.fh-dev-count').waitFor();
     await page.fill('.fh-dev-count', '6');
     await waitUntil(async () => (await getFeed()).sample?.flapCount === 6, 'Raw values after No Profile');
