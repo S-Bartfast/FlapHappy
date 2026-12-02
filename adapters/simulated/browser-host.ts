@@ -55,12 +55,21 @@ export class BrowserHost implements Host {
     area.setAttribute('readonly', '');
     area.style.position = 'fixed';
     area.style.left = '-9999px';
-    document.body.appendChild(area);
-    area.select();
-    let ok = false;
-    try { ok = document.execCommand('copy'); } catch { ok = false; }
-    document.body.removeChild(area);
-    return ok;
+    const focused = document.activeElement;
+    // A modal dialog makes everything outside it inert, including a textarea
+    // appended to the body. Keep the temporary selection inside the dialog.
+    const parent = focused?.closest('dialog[open]') ?? document.body;
+    parent.appendChild(area);
+    try {
+      area.focus();
+      area.select();
+      return document.execCommand('copy');
+    } catch {
+      return false;
+    } finally {
+      area.remove();
+      if (focused instanceof HTMLElement && focused.isConnected) focused.focus({ preventScroll: true });
+    }
   }
   quit(): void {}
 }

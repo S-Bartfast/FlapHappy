@@ -254,8 +254,16 @@ describe('profile library: presets, import and export', () => {
     expect(await dialog.getByRole('button',{name:'Project page'}).count()).toBe(1);
     expect(await dialog.getByRole('button',{name:'Report a problem'}).count()).toBe(1);
     expect(await dialog.evaluate(e=>{const b=e.getBoundingClientRect();return b.width<=innerWidth&&b.height<=innerHeight&&e.scrollHeight>=e.clientHeight})).toBe(true);
-    await dialog.getByRole('button',{name:'Copy version info'}).click();
+    // Read the real Chromium clipboard, not merely the command's success flag.
+    // Seed a previous value so copying nothing or stale text fails the assertion.
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: env.url });
+    await page.evaluate(() => navigator.clipboard.writeText('previous clipboard contents'));
+    const copyButton = dialog.getByRole('button',{name:'Copy version info'});
+    await copyButton.click();
     await page.waitForFunction(() => document.querySelector('.fh-about-copy')?.textContent === 'Copied');
+    expect((await page.evaluate(() => navigator.clipboard.readText())).replace(/\r\n/g, '\n')).toBe('Flap Happy harness\nPlatform: browser\nData source: simulated');
+    expect(await copyButton.evaluate(e => document.activeElement === e)).toBe(true);
+    expect(await dialog.locator('textarea').count()).toBe(0);
     await page.keyboard.press('Escape');await dialog.waitFor({state:'hidden'});
     expect(await button.evaluate(e=>document.activeElement===e)).toBe(true);
     expect(await page.locator('[data-path="flaps[0].label"]').inputValue()).toBe('My draft');
