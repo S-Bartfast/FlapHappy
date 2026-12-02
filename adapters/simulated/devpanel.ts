@@ -84,8 +84,8 @@ export function mountDevPanel(container: HTMLElement, sim: SimulatedSource, prof
     flapBox.max = String(maxFlap());
     named.value = String(c.flapIndex);
     const indices = demoFlapPositions(demoProfile).map(p => p.index).sort((a, b) => a - b);
-    previous.disabled = !indices.some(i => i < c.flapIndex);
-    next.disabled = !indices.some(i => i > c.flapIndex);
+    leftDetent.disabled = !indices.some(i => i > c.flapIndex);
+    rightDetent.disabled = !indices.some(i => i < c.flapIndex);
   }
   function setFlap(v: number): void {
     c.flapIndex = Math.max(0, Math.min(maxFlap(), v));
@@ -97,14 +97,16 @@ export function mountDevPanel(container: HTMLElement, sim: SimulatedSource, prof
   const count = h('input', { type: 'number', min: '0', max: '16', value: String(c.flapCount), class: 'fh-in fh-dev-count', 'aria-label': 'Simulated flap count', oninput: (e: Event) => { c.flapCount = Math.max(0, Math.round(Number((e.target as HTMLInputElement).value) || 0)); clampFlapIndex(c); showFlap(); save(); sim.tick(0); } }) as HTMLInputElement;
   const named = h('select', { class: 'fh-select fh-dev-position', 'aria-label': 'Simulated flap position',
     onchange: (e: Event) => setFlap(Number((e.target as HTMLSelectElement).value)) }) as HTMLSelectElement;
-  function stepDetent(direction: -1 | 1): void {
+  function stepDetent(direction: 'left' | 'right'): void {
     const indices = demoFlapPositions(demoProfile).map(p => p.index).sort((a, b) => a - b);
     const i = indices.indexOf(c.flapIndex);
-    if (indices[i + direction] !== undefined) setFlap(indices[i + direction]);
+    // The ribbon runs slow-to-fast from left to right, opposite to the physical handle indices.
+    const step = direction === 'left' ? 1 : -1;
+    if (indices[i + step] !== undefined) setFlap(indices[i + step]);
   }
-  const previous = h('button', { class: 'fh-btn', type: 'button', 'aria-label': 'Previous flap detent', onclick: () => stepDetent(-1) }, '-') as HTMLButtonElement;
-  const next = h('button', { class: 'fh-btn', type: 'button', 'aria-label': 'Next flap detent', onclick: () => stepDetent(1) }, '+') as HTMLButtonElement;
-  const namedRow = row(lab('Flap position'), previous, named, next);
+  const leftDetent = h('button', { class: 'fh-btn', type: 'button', 'aria-label': 'Move flap left', title: 'Move flap left', onclick: () => stepDetent('left') }, '<') as HTMLButtonElement;
+  const rightDetent = h('button', { class: 'fh-btn', type: 'button', 'aria-label': 'Move flap right', title: 'Move flap right', onclick: () => stepDetent('right') }, '>') as HTMLButtonElement;
+  const namedRow = row(lab('Flap position'), leftDetent, named, rightDetent);
   const rawRow = row(lab('Flap handle index'), flapBox, lab('count'), count);
   namedRow.hidden = true;
   const chooser = h('select', { class: 'fh-select fh-dev-profile', 'aria-label': 'Demo profile', disabled: true,

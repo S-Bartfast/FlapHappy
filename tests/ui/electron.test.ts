@@ -957,7 +957,7 @@ it.skipIf(!canRun)('restores an independent Demo profile and never replaces genu
     }, 'Demo Tool sends loaded profile values');
     expect(await page.evaluate(() => (window as any).__flapHappy.app.profile.id)).toBe(mainProfile.id);
     expect(await page.locator('.fh-dev-position option').count()).toBe(4);
-    await page.getByRole('button', { name: 'Next flap detent' }).click();
+    await page.getByRole('button', { name: 'Move flap left' }).click();
     await waitUntil(async () => (await getFeed()).sample?.flapIndex === 1, 'Named detent step reaches feed');
 
     await page.locator('.fh-demo').uncheck();

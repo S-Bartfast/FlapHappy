@@ -63,11 +63,11 @@ describe('dev control panel drives the simulated feed', () => {
     expect(await page.locator('.fh-dev-position option').count()).toBe(4);
     expect(await page.locator('.fh-dev-position').inputValue()).toBe('3');
     expect(await page.getByRole('spinbutton', { name: 'Simulated weight (kg)' }).inputValue()).toBe('400');
-    await page.getByRole('button', { name: 'Previous flap detent' }).click();
+    await page.getByRole('button', { name: 'Move flap right' }).click();
     expect(await page.locator('.fh-dev-position').inputValue()).toBe('2');
-    await page.getByRole('button', { name: 'Next flap detent' }).click();
+    await page.getByRole('button', { name: 'Move flap left' }).click();
     expect(await page.locator('.fh-dev-position').inputValue()).toBe('3');
-    expect(await page.getByRole('button', { name: 'Next flap detent' }).isDisabled()).toBe(true);
+    expect(await page.getByRole('button', { name: 'Move flap left' }).isDisabled()).toBe(true);
     expect(await page.evaluate(() => (window as any).__flapHappy.app.profile.id)).toBe(active);
 
     // Editing the app's active profile must not change the Demo Tool's loaded snapshot.
@@ -96,6 +96,57 @@ describe('dev control panel drives the simulated feed', () => {
     await page.reload();
     await page.locator('.fh-dev-count').waitFor();
     expect(await chooser.inputValue()).toBe('');
+    await page.close();
+  });
+
+  it('steps left and right on the actual ribbon, including keyboard activation and bounds', async () => {
+    const page = await env.newPage('?seed=demo');
+    const chooser = page.getByRole('combobox', { name: 'Demo profile' });
+    const id = await page.evaluate(() => {
+      const p = (window as any).__flapHappy.app.profile;
+      // Use one visible cell per physical detent to measure actual horizontal movement.
+      for (const t of p.transitions) t.exclude_from_display = false;
+      return p.id;
+    });
+    const left = page.getByRole('button', { name: 'Move flap left' });
+    const right = page.getByRole('button', { name: 'Move flap right' });
+    expect(await left.isVisible()).toBe(false);
+    expect(await right.isVisible()).toBe(false);
+    await chooser.selectOption(id);
+    const position = page.getByRole('combobox', { name: 'Simulated flap position' });
+    await position.waitFor();
+    expect(await left.textContent()).toBe('<');
+    expect(await right.textContent()).toBe('>');
+    const count = await position.locator('option').count();
+    await position.selectOption('0');
+    expect(await right.isDisabled()).toBe(true);
+    expect(await left.isEnabled()).toBe(true);
+    const currentX = async () => (await page.locator('.fh-display .fh-cell.current').boundingBox())!.x;
+    const startX = await currentX();
+    await left.focus();
+    await left.press('Enter');
+    expect(await position.inputValue()).toBe('1');
+    const leftX = await currentX();
+    expect(leftX).toBeLessThan(startX);
+    await right.focus();
+    await right.press('Space');
+    expect(await position.inputValue()).toBe('0');
+    expect(await currentX()).toBeGreaterThan(leftX);
+    expect(await right.isDisabled()).toBe(true);
+    await position.selectOption(String(count - 1));
+    expect(await left.isDisabled()).toBe(true);
+    expect(await right.isEnabled()).toBe(true);
+    await chooser.selectOption('');
+    await page.locator('.fh-dev-flap').waitFor();
+    expect(await left.isVisible()).toBe(false);
+    expect(await right.isVisible()).toBe(false);
+    await page.fill('.fh-dev-count', '6');
+    await page.fill('.fh-dev-flap', '3');
+    await page.focus('.fh-dev-flap');
+    await page.keyboard.press('ArrowDown');
+    expect(await page.inputValue('.fh-dev-flap')).toBe('2');
+    await page.keyboard.press('ArrowUp');
+    expect(await page.inputValue('.fh-dev-flap')).toBe('3');
     await page.close();
   });
 
