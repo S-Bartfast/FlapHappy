@@ -10,7 +10,7 @@ import {
   rowForHandle,
   transitionName,
 } from '../core/profile';
-import { formatSpeedField, heightToMetres, heightUnitLabel, metresToHeight, unitLabel, unitToKnots, type SpeedUnit, type WeightUnit, type WindUnit, formatWeightField, weightToKilograms, kilogramsToWeight } from '../core/units';
+import { knotsToUnit, formatSpeedField, heightToMetres, heightUnitLabel, metresToHeight, unitLabel, unitToKnots, type SpeedUnit, type WeightUnit, type WindUnit, formatWeightField, weightToKilograms, kilogramsToWeight } from '../core/units';
 import { validateProfile } from '../core/validate';
 import { deriveLink } from '../core/display-model';
 import { canSaveWeightMode, liveWeight, profileForWeightMode, weightModeForProfile, type WeightMode } from '../core/weight';
@@ -288,9 +288,10 @@ export class SettingsView {
     const n = d.flaps.length;
 
     const unit = this.app.displayUnits.units;
+    const fieldSpeed=(value:number|null)=>value===null?'':String(Math.round(knotsToUnit(value,unit)*10)/10);
     const storeSpeed = (text: string): number | null => {
       const n = numberOrNull(text);
-      return n === null ? null : unitToKnots(n, unit);
+      return n === null ? null : unitToKnots(Math.round(n*10)/10, unit);
     };
     const withUnit = (inp: HTMLInputElement, text = unitLabel(unit), cls = '') => h('span', { class: 'fh-speedbox' + cls }, inp, h('span', { class: 'fh-insuffix', 'aria-hidden': 'true' }, h('span', {}, text)));
     const [lightName, heavyName] = this.weightMode === 'live' ? ['Min weight', 'Max weight'] : ['No ballast', 'Max ballast'];
@@ -301,9 +302,9 @@ export class SettingsView {
         { class: 'fh-erow fh-speedrow ' + cls },
         nameEl ?? h('div', { class: 'fh-rowname' }, title),
         h('label', { class: 'fh-sub' }, lightName),
-        withUnit(this.fieldInput(path + '.no_ballast_kt', formatSpeedField(s.no_ballast_kt, unit), { cls: 'fh-speed', step: '1', onInput: (t) => { get().no_ballast_kt = storeSpeed(t); }, label: title + ' ' + lightName })),
+        withUnit(this.fieldInput(path + '.no_ballast_kt', fieldSpeed(s.no_ballast_kt), { cls: 'fh-speed', step: '0.1', onInput: (t) => { get().no_ballast_kt = storeSpeed(t); }, label: title + ' ' + lightName })),
         h('label', { class: 'fh-sub' }, heavyName),
-        withUnit(this.fieldInput(path + '.max_ballast_kt', formatSpeedField(s.max_ballast_kt, unit), { cls: 'fh-speed', step: '1', placeholder: isEnd ? 'same' : '', onInput: (t) => { get().max_ballast_kt = storeSpeed(t); }, label: title + ' ' + heavyName })),
+        withUnit(this.fieldInput(path + '.max_ballast_kt', fieldSpeed(s.max_ballast_kt), { cls: 'fh-speed', step: '0.1', placeholder: isEnd ? 'same' : '', onInput: (t) => { get().max_ballast_kt = storeSpeed(t); }, label: title + ' ' + heavyName })),
       );
     };
 
@@ -391,7 +392,7 @@ export class SettingsView {
             step: '1',
             label: 'Max (Vne)',
             onInput: (t) => {
-              d.vne = storeSpeed(t);
+              const value=numberOrNull(t);d.vne = value===null?null:unitToKnots(value,unit);
             },
           })),
         ),

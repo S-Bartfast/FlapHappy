@@ -294,3 +294,22 @@ describe('profile library: presets, import and export', () => {
     await page.close();
   });
 });
+
+it('fits focused one-decimal IAS fields and suffixes without horizontal overflow',async()=>{
+  const page=await env.newPage('?seed=demo',{width:820,height:900});
+  await page.click('.fh-cog');
+  const input=page.locator('[data-path="transitions[2].no_ballast_kt"]');
+  const check=async(value:string,unit:string)=>{
+    await input.fill(value);await input.focus();
+    const measured=await input.evaluate((el:HTMLInputElement)=>{
+      const style=getComputedStyle(el),canvas=document.createElement('canvas'),ctx=canvas.getContext('2d')!;
+      ctx.font=style.font;
+      return {text:ctx.measureText(el.value).width,space:Math.min(el.clientWidth,el.getBoundingClientRect().width-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight)-parseFloat(style.borderLeftWidth)-parseFloat(style.borderRightWidth)),suffix:el.nextElementSibling?.textContent,overflow:document.documentElement.scrollWidth>innerWidth};
+    });
+    expect(measured.suffix).toBe(unit);expect(measured.space).toBeGreaterThan(measured.text+3);expect(measured.overflow).toBe(false);
+  };
+  await page.getByRole('button',{name:'kt',exact:true}).first().click();await check('101.8','kt');
+  await page.getByRole('button',{name:'km/h',exact:true}).click();await check('188.6','km/h');
+  await page.setViewportSize({width:480,height:850});await check('188.6','km/h');
+  await page.close();
+});
