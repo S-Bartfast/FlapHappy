@@ -35,7 +35,7 @@ describe('validateProfile', () => {
     p.transitions[2].no_ballast_kt = 62; // T3 must exceed T2 (64)
     const v = validateProfile(p);
     const e = v.errors.find((x) => x.code === 'not-ascending')!;
-    expect(e.message).toBe('T3 (No Ballast) 62 must be above T2 (No Ballast) 64');
+    expect(e.message).toBe('Transition 3 → 4 (Light) 62 kt must be above Transition 2 → 3 (Light) 64 kt');
     expect(e.path).toBe('transitions[2].no_ballast_kt');
   });
 
@@ -44,8 +44,8 @@ describe('validateProfile', () => {
     p.transitions[1].max_ballast_kt = 70; // below T1 max (66)? 66<70 fine, now below
     p.transitions[0].max_ballast_kt = 90;
     const v = validateProfile(p);
-    expect(v.errors.filter((e) => e.message.includes('(Max Ballast)'))).not.toHaveLength(0);
-    expect(v.errors.filter((e) => e.message.includes('(No Ballast)'))).toHaveLength(0);
+    expect(v.errors.filter((e) => e.message.includes('(Heavy)'))).not.toHaveLength(0);
+    expect(v.errors.filter((e) => e.message.includes('(Light)'))).toHaveLength(0);
   });
 
   it('blank max ballast on Min and Max means same; transitions require both', () => {
@@ -107,4 +107,14 @@ describe('validateProfile', () => {
     p.transitions.pop();
     expect(codes(p)).toContain('transitions-length');
   });
+});
+
+it('names the actual merged band between visible transitions, using manual ballast wording when selected',()=>{
+ const p=makeProfile(4);
+ p.transitions[1].exclude_from_display=true;
+ p.transitions[2].no_ballast_kt=55;
+ const warn=validateProfile(p).warnings.find(i=>i.code==='bucket-narrow');
+ expect(warn?.message).toBe('Flap group 2-3 at light weight: only 3 kt between 1 → 2 and 3 → 4.');
+ p.weight_kg={light:null,heavy:null};
+ expect(validateProfile(p).warnings.find(i=>i.code==='bucket-narrow')?.message).toBe('Flap group 2-3 with no ballast: only 3 kt between 1 → 2 and 3 → 4.');
 });
