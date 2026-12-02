@@ -39,6 +39,161 @@ describe('dev control panel drives the simulated feed', () => {
     await page.close();
   });
 
+  it('loads independent named detents, steps through them, remembers the selection and returns to raw', async () => {
+    const page = await env.newPage('?seed=demo');
+    const chooser = page.getByRole('combobox', { name: 'Demo profile' });
+    const active = await page.evaluate(() => (window as any).__flapHappy.app.profile.id);
+    expect(await page.locator('.fh-dev-position').isVisible()).toBe(false);
+    expect(await page.getByRole('button', { name: 'Load profile' }).count()).toBe(0);
+    expect(await page.getByRole('button', { name: 'No Profile', exact: true }).count()).toBe(0);
+    await page.fill('.fh-dev-count', '6');
+    await page.fill('.fh-dev-flap', '5');
+    await page.evaluate(async () => {
+      const { app } = (window as any).__flapHappy;
+      const p = structuredClone(app.profile);
+      p.id = 'demo-four'; p.flaps = p.flaps.slice(0, 4); p.transitions = p.transitions.slice(0, 3);
+      p.transitions[0].exclude_from_display = true; p.handle_count = 4;
+      p.weight_kg = { light: 400, heavy: 600 };
+      await app.store.save(p);
+    });
+    await chooser.focus();
+    await chooser.locator('option[value="demo-four"]').waitFor({ state: 'attached' });
+    await chooser.selectOption('demo-four');
+    await page.locator('.fh-dev-position').waitFor();
+    expect(await page.locator('.fh-dev-position option').count()).toBe(4);
+    expect(await page.locator('.fh-dev-position').inputValue()).toBe('3');
+    expect(await page.getByRole('spinbutton', { name: 'Simulated weight (kg)' }).inputValue()).toBe('400');
+    await page.getByRole('button', { name: 'Move flap right' }).click();
+    expect(await page.locator('.fh-dev-position').inputValue()).toBe('2');
+    await page.getByRole('button', { name: 'Move flap left' }).click();
+    expect(await page.locator('.fh-dev-position').inputValue()).toBe('3');
+    expect(await page.getByRole('button', { name: 'Move flap left' }).isDisabled()).toBe(true);
+    expect(await page.evaluate(() => (window as any).__flapHappy.app.profile.id)).toBe(active);
+
+    // Editing the app's active profile must not change the Demo Tool's loaded snapshot.
+    await page.evaluate(async () => {
+      const { app } = (window as any).__flapHappy;
+      const p = structuredClone(await app.store.load('demo-four'));
+      p.flaps = p.flaps.slice(0, 2); p.transitions = p.transitions.slice(0, 1); p.handle_count = 2;
+      await app.store.save(p); await app.activate(p.id, true);
+    });
+    expect(await page.locator('.fh-dev-position option').count()).toBe(4);
+    expect(await page.evaluate(() => (window as any).__flapHappy.sim.controls.flapCount)).toBe(4);
+    await chooser.selectOption('');
+    await page.locator('.fh-dev-count').waitFor();
+    await page.fill('.fh-dev-count', '8');
+    expect(await page.evaluate(() => (window as any).__flapHappy.sim.controls.flapCount)).toBe(8);
+
+    // A seeded profile is available from the store again after the browser restarts.
+    await chooser.selectOption(active);
+    await page.locator('.fh-dev-position').waitFor();
+    await page.getByRole('spinbutton', { name: 'Simulated weight (kg)' }).fill('');
+    await page.reload();
+    await page.locator('.fh-dev-position').waitFor();
+    expect(await chooser.inputValue()).toBe(active);
+    expect(await page.getByRole('spinbutton', { name: 'Simulated weight (kg)' }).inputValue()).toBe('');
+    await chooser.selectOption('');
+    await page.reload();
+    await page.locator('.fh-dev-count').waitFor();
+    expect(await chooser.inputValue()).toBe('');
+    await page.close();
+  });
+
+  it('steps left and right on the actual ribbon, including keyboard activation and bounds', async () => {
+    const page = await env.newPage('?seed=demo');
+    const chooser = page.getByRole('combobox', { name: 'Demo profile' });
+    const id = await page.evaluate(() => {
+      const p = (window as any).__flapHappy.app.profile;
+      // Use one visible cell per physical detent to measure actual horizontal movement.
+      for (const t of p.transitions) t.exclude_from_display = false;
+      return p.id;
+    });
+    const left = page.getByRole('button', { name: 'Move flap left' });
+    const right = page.getByRole('button', { name: 'Move flap right' });
+    expect(await left.isVisible()).toBe(false);
+    expect(await right.isVisible()).toBe(false);
+    await chooser.selectOption(id);
+    const position = page.getByRole('combobox', { name: 'Simulated flap position' });
+    await position.waitFor();
+    expect(await left.textContent()).toBe('<');
+    expect(await right.textContent()).toBe('>');
+    const count = await position.locator('option').count();
+    await position.selectOption('0');
+    expect(await right.isDisabled()).toBe(true);
+    expect(await left.isEnabled()).toBe(true);
+    const currentX = async () => (await page.locator('.fh-display .fh-cell.current').boundingBox())!.x;
+    const startX = await currentX();
+    await left.focus();
+    await left.press('Enter');
+    expect(await position.inputValue()).toBe('1');
+    const leftX = await currentX();
+    expect(leftX).toBeLessThan(startX);
+    await right.focus();
+    await right.press('Space');
+    expect(await position.inputValue()).toBe('0');
+    expect(await currentX()).toBeGreaterThan(leftX);
+    expect(await right.isDisabled()).toBe(true);
+    await position.selectOption(String(count - 1));
+    expect(await left.isDisabled()).toBe(true);
+    expect(await right.isEnabled()).toBe(true);
+    await chooser.selectOption('');
+    await page.locator('.fh-dev-flap').waitFor();
+    expect(await left.isVisible()).toBe(false);
+    expect(await right.isVisible()).toBe(false);
+    await page.fill('.fh-dev-count', '6');
+    await page.fill('.fh-dev-flap', '3');
+    await page.focus('.fh-dev-flap');
+    await page.keyboard.press('ArrowDown');
+    expect(await page.inputValue('.fh-dev-flap')).toBe('2');
+    await page.keyboard.press('ArrowUp');
+    expect(await page.inputValue('.fh-dev-flap')).toBe('3');
+    await page.close();
+  });
+
+  it('falls back to No Profile and raw controls when a remembered profile is unavailable', async () => {
+    const page = await env.newPage('?seed=demo');
+    const chooser = page.getByRole('combobox', { name: 'Demo profile' });
+    await page.evaluate(() => {
+      const stored = JSON.parse(localStorage.getItem('flaphappy.devpanel') || '{}');
+      localStorage.setItem('flaphappy.devpanel', JSON.stringify({ ...stored, demoProfileId: 'missing-demo-profile', flapCount: 6, flapIndex: 4 }));
+    });
+    await page.reload();
+    await page.getByText('Demo profile unavailable: missing-demo-profile', { exact: true }).waitFor();
+    expect(await chooser.inputValue()).toBe('');
+    expect(await page.locator('.fh-dev-position').isVisible()).toBe(false);
+    expect(await page.locator('.fh-dev-count').inputValue()).toBe('6');
+    expect(await page.locator('.fh-dev-flap').inputValue()).toBe('4');
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('flaphappy.devpanel')!).demoProfileId)).toBeNull();
+    await page.reload();
+    await chooser.waitFor();
+    expect(await chooser.inputValue()).toBe('');
+    expect(await page.locator('.fh-dev-count').isVisible()).toBe(true);
+    await page.close();
+  });
+
+  it('falls back to raw if a selected saved profile cannot be loaded', async () => {
+    const page = await env.newPage('?seed=demo');
+    const chooser = page.getByRole('combobox', { name: 'Demo profile' });
+    const id = await page.evaluate(() => (window as any).__flapHappy.app.profile.id);
+    await chooser.selectOption(id);
+    await page.locator('.fh-dev-position').waitFor();
+    await page.evaluate(async () => {
+      const { app } = (window as any).__flapHappy;
+      const p = structuredClone(app.profile); p.id = 'bad-demo'; p.flaps[0].label = '';
+      await app.store.save(p);
+    });
+    await page.getByRole('spinbutton', { name: 'Simulated weight (kg)' }).focus();
+    await chooser.focus();
+    await chooser.locator('option[value="bad-demo"]').waitFor({ state: 'attached' });
+    await chooser.selectOption('bad-demo');
+    await page.getByText('Could not load Demo profile: bad-demo', { exact: true }).waitFor();
+    expect(await chooser.inputValue()).toBe('');
+    expect(await page.locator('.fh-dev-count').isVisible()).toBe(true);
+    expect(await page.locator('.fh-dev-position').isVisible()).toBe(false);
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('flaphappy.devpanel')!).demoProfileId)).toBeNull();
+    await page.close();
+  });
+
   it('scenarios run: the IAS sweep moves the marker across the whole bar, the lever sequence steps through every row', async () => {
     const page = await env.newPage('?seed=demo', { width: 820, height: 900 });
     await page.evaluate(() => {

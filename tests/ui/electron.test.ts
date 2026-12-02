@@ -946,3 +946,60 @@ it.skipIf(!canRun)('launch display units reach both panels and remain session-on
     expect(await page.locator('.fh-unitbtn.on').allTextContents()).toEqual(['km/h','ft','kg','Follow airspeed']);
   } finally {await browser?.close();await session.app.close().catch(()=>{});}
 });
+
+it.skipIf(!canRun)('restores an independent Demo profile and never replaces genuine Replay weight', async () => {
+  const ud = fs.mkdtempSync(path.join(os.tmpdir(), 'fh-independent-demo-'));
+  const trace = path.join(ud, 'missing-weight.jsonl');
+  const mainProfile = makeProfile(3, { id: 'app-interpretation' });
+  const demo = makeProfile(4, { id: 'demo-feed' });
+  demo.weight_kg = { light: 500, heavy: 700 };
+  fs.mkdirSync(path.join(ud, 'profiles'));
+  for (const p of [mainProfile, demo]) fs.writeFileSync(path.join(ud, 'profiles', p.id + '.json'), exportProfileJson(p));
+  fs.writeFileSync(path.join(ud, 'settings.json'), JSON.stringify({
+    schema: 'flaphappy.settings/1', last_profile_id: mainProfile.id,
+    active_by_title: { 'Replay weight missing': mainProfile.id, 'Simulated glider': mainProfile.id },
+    ui: { show_transitions: true },
+  }));
+  fs.writeFileSync(trace, Array.from({ length: 15 }, (_, i) =>
+    JSON.stringify(sample({ t: 1000 + i * 100, totalWeightKg: null, flapCount: 3, flapIndex: 1, aircraftTitle: 'Replay weight missing' }))
+  ).join('\n'));
+  let session = await launch(ud, ['--source=replay', '--trace=' + trace, '--loop']);
+  try {
+    let { page } = session;
+    await waitUntil(async () => (await getFeed()).sample?.aircraftTitle === 'Replay weight missing', 'Replay startup');
+    expect(await page.locator('.fh-devpanel').count()).toBe(0);
+    await page.click('.fh-main-settings');
+    await page.getByText('Window and app', { exact: true }).click();
+    await page.locator('.fh-demo').check();
+    await page.locator('.fh-dev-count').waitFor();
+    await waitUntil(async () => (await getFeed()).sample?.aircraftTitle === 'Simulated glider', 'Raw Demo startup');
+    expect((await getFeed()).sample.totalWeightKg).toBeNull();
+    await page.getByRole('combobox', { name: 'Demo profile' }).selectOption(demo.id);
+    await waitUntil(async () => {
+      const f = await getFeed(); return f.sample?.flapCount === 4 && f.sample.totalWeightKg === 500;
+    }, 'Demo Tool sends loaded profile values');
+    expect(await page.evaluate(() => (window as any).__flapHappy.app.profile.id)).toBe(mainProfile.id);
+    expect(await page.locator('.fh-dev-position option').count()).toBe(4);
+    await page.getByRole('button', { name: 'Move flap left' }).click();
+    await waitUntil(async () => (await getFeed()).sample?.flapIndex === 1, 'Named detent step reaches feed');
+
+    await page.locator('.fh-demo').uncheck();
+    await waitUntil(async () => {
+      const f = await getFeed(); return f.sample?.aircraftTitle === 'Replay weight missing' && f.sample.totalWeightKg === null;
+    }, 'Replay missing weight remains missing');
+    expect(await page.locator('.fh-devpanel').isVisible()).toBe(false);
+    await session.app.close();
+    session = await launch(ud);
+    page = session.page;
+    await page.locator('.fh-dev-position').waitFor();
+    expect(await page.getByRole('combobox', { name: 'Demo profile' }).inputValue()).toBe(demo.id);
+    expect(await page.locator('.fh-dev-position').inputValue()).toBe('1');
+    await page.getByRole('combobox', { name: 'Demo profile' }).selectOption('');
+    await page.locator('.fh-dev-count').waitFor();
+    await page.fill('.fh-dev-count', '6');
+    await waitUntil(async () => (await getFeed()).sample?.flapCount === 6, 'Raw values after No Profile');
+  } finally {
+    await session.app.close().catch(() => {});
+    fs.rmSync(ud, { recursive: true, force: true });
+  }
+});
