@@ -1,0 +1,62 @@
+{
+  "schema": "flaphappy.profile/3",
+  "id": "l13-tc",
+  "match": {
+    "title_contains": []
+  },
+  "units": "ms",
+  "flaps": [
+    {
+      "label": "Full",
+      "handle_index": 2
+    },
+    {
+      "label": "Part",
+      "handle_index": 1
+    },
+    {
+      "label": "Up",
+      "handle_index": 0
+    }
+  ],
+  "handle_count": 3,
+  "vs_min": {
+    "no_ballast_ms": 13.63,
+    "max_ballast_ms": 15.84
+  },
+  "transitions": [
+    {
+      "no_ballast_ms": 19.19,
+      "max_ballast_ms": 22.22,
+      "exclude_from_display": true
+    },
+    {
+      "no_ballast_ms": 21.92,
+      "max_ballast_ms": 25.57
+    }
+  ],
+  "vne_ms": 70.27,
+  "weight_kg": {
+    "light": 372,
+    "heavy": 500
+  },
+  "ballast": {
+    "source": "manual",
+    "default_fraction": 1,
+    "drag_snap": 0.05,
+    "max_ballast_litres": null,
+    "dump_minutes": 4,
+    "auto": {
+      "enabled": false
+    }
+  },
+  "current_flap": {
+    "source": "index",
+    "lvar_name": null,
+    "manual_fallback": false
+  },
+  "marker_smoothing_ms": 300,
+  "bank_scaling": "off",
+  "source": "user",
+  "notes": "Converted from WSG.org catalog revision 27 on 2026-11-29: LET L-13 Blanik 16m (Touching Cloud) (L13-TC). VNE is WSG's TAS value (253 km/h). Stall and transition speeds are IAS. Aircraft title matching is not set."
+}
