@@ -13,7 +13,7 @@ import { PRESETS } from '../profiles';
  * Browser: simulated source, in-memory store, browser host. Query: ?seed=demo|none&dev=0|1
  * Only `demo` loads the built-in profiles. Any other seed, including `none`, stays empty.
  */
-const mountDevPanel = (container: HTMLElement, app: App) => mountDevPanelWith(container, app, localDevPanelStorage);
+const mountDevPanel = (container: HTMLElement, app: App) => mountDevPanelWith(container, app.sim, app.store, localDevPanelStorage);
 
 async function boot(): Promise<void> {
   const root = document.getElementById('app') as HTMLElement;
@@ -33,7 +33,7 @@ async function boot(): Promise<void> {
       realSource: new BridgeDataSource(bridge, info.source),
       sim,
       compact: q.get('compact') === '1',
-      mountDevPanel: info.dev ? mountDevPanel : undefined,
+      mountDevPanel,
     });
   } else {
     const seed = q.get('seed') ?? 'demo';

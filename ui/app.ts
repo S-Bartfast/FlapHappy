@@ -28,7 +28,7 @@ export interface AppDeps {
   sim: SimulatedSource;
   compact: boolean;
   /** Mounts the dev control panel (simulated mode only). */
-  mountDevPanel?: (container: HTMLElement, app: App) => void;
+  mountDevPanel?: (container: HTMLElement, app: App) => () => void;
 }
 
 const SAVE_DEBOUNCE_MS = 500;
@@ -81,6 +81,8 @@ export class App {
   private manualPick = false;
   private sessionRevision = -1;
   private sessionReady = false;
+  private devHost?: HTMLElement;
+  private stopDevScenario?: () => void;
   private pendingImport: ImportDraft | null = null;
 
   constructor(private deps: AppDeps) {}
@@ -124,6 +126,7 @@ export class App {
         }
       }
     }
+    this.usingSim = this.deps.info.source === 'simulated' || this.settings.ui.demo_mode || !this.deps.realSource;
     this.buildUi();
     void this.refreshPanelUpdateIndicator();
     this.installDrop();
@@ -138,7 +141,6 @@ export class App {
       else this.renderAll();
     }
 
-    this.usingSim = this.deps.info.source === 'simulated' || this.settings.ui.demo_mode || !this.deps.realSource;
     this.startSource();
     this.applyHostSettings();
     const bridge = window.flapHappyBridge;
@@ -217,11 +219,22 @@ export class App {
     this.settingsHost = h('div', { class: 'fh-settings-host' });
     root.appendChild(this.displayView);
     root.appendChild(this.settingsHost);
-    if (this.deps.info.dev && this.deps.mountDevPanel) {
-      const dev = h('div', { class: 'fh-dev' });
-      root.appendChild(dev);
-      this.deps.mountDevPanel(dev, this);
+    this.updateDemoControls();
+  }
+
+  private updateDemoControls(): void {
+    if (!this.deps.mountDevPanel) return;
+    if (!this.usingSim) {
+      if (this.devHost) this.devHost.hidden = true;
+      this.stopDevScenario?.();
+      return;
     }
+    if (!this.devHost) {
+      this.devHost = h('div', { class: 'fh-dev' });
+      this.deps.root.appendChild(this.devHost);
+      this.stopDevScenario = this.deps.mountDevPanel(this.devHost, this);
+    }
+    this.devHost.hidden = false;
   }
 
   private installDrop(): void {
@@ -284,6 +297,7 @@ export class App {
   setDemoMode(on: boolean): void {
     this.settings.ui.demo_mode = on;
     this.usingSim = on || this.deps.info.source === 'simulated' || !this.deps.realSource;
+    this.updateDemoControls();
     this.startSource();
     this.persistSoon();
     this.renderAll();
