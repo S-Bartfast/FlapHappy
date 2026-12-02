@@ -156,16 +156,16 @@ export class StripView {
       this.tickLines.push(line);
       this.tickTexts.push(txt);
     }
-    this.native = nativeWidth(n);
-    this.panel.style.width = this.native + 'px';
   }
 
   render(model: DisplayModel, extra: { profile: Profile | null; zoom?: number; showBallast?: boolean; showAgl?: boolean; simpleFlap?: boolean; showTransitions?: boolean; highlightRecommended?: boolean; showWind?: boolean; barShading?: boolean }): void {
     this.ensureStructure(model);
     const n = model.cells.length;
     const simpleMode = extra.simpleFlap === true;
-    const desiredWidth = simpleMode ? nativeWidth(0) : nativeWidth(n);
-    if (this.native !== desiredWidth) {
+    // A hidden divider changes the visible bands, not the physical flap count.
+    // Keep the uniform scale stable for the IAS, weight and AGL rows.
+    const desiredWidth = simpleMode ? nativeWidth(0) : nativeWidth(extra.profile?.flaps.length ?? n);
+    if (this.native !== desiredWidth || this.panel.style.width !== desiredWidth + 'px') {
       this.native = desiredWidth;
       this.panel.style.width = this.native + 'px';
     }

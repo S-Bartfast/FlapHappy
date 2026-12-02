@@ -122,6 +122,24 @@ describe('main-process panel session', () => {
     } finally { await runtime.flush(); vi.useRealTimers(); }
   });
 
+  it('updates only the global grouping preference immediately and persists it without profile IO', async () => {
+    const profile=makeProfile(8,{id:'group-fixture'});
+    const store=new MemoryProfileStore([profile]);
+    const initial=await store.getSettings();initial.last_profile_id=profile.id;
+    await store.setSettings(initial);
+    const runtime=new PanelRuntime(store,vi.fn(),vi.fn());
+    await runtime.initialize();await runtime.flush();
+    const before=await runtime.settings();
+    const lists=vi.spyOn(store,'list'),loads=vi.spyOn(store,'load');
+    runtime.setGroupHiddenFlapLabels(true);
+    expect(runtime.getState()).toMatchObject({profile:{id:profile.id},groupHiddenFlapLabels:true});
+    expect(await runtime.settings()).toEqual({...before,ui:{...before.ui,group_hidden_flap_labels:true}});
+    expect((await store.getSettings()).ui.group_hidden_flap_labels).toBe(false);
+    await runtime.flush();
+    expect((await store.getSettings()).ui.group_hidden_flap_labels).toBe(true);
+    expect(lists).not.toHaveBeenCalled();expect(loads).not.toHaveBeenCalled();
+  });
+
   it('drains a newer preference arriving while a close-time write is in progress', async () => {
     const store=new MemoryProfileStore();
     const runtime=new PanelRuntime(store,vi.fn(),vi.fn());

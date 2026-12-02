@@ -196,10 +196,20 @@ describe.skipIf(!canRun)('visible control window and optional external panel', (
       for(const host of hosts)await host.waitForFunction(()=>document.querySelector('.fh-cell.current')!==null);
       expect((await getFeed()).groupHiddenFlapLabels).toBe(false);
       await page.click('.fh-main-settings');await page.waitForSelector('.fh-group-hidden-labels');
+      const profileFile=path.join(ud,'profiles',fixture.id+'.json');
+      const savedBefore=fs.readFileSync(profileFile,'utf8');
+      const field=page.locator('[data-path="flaps[7].label"]');
+      await field.fill('1 draft');
+      const draftBefore=await page.evaluate(()=>JSON.stringify((window as any).__flapHappy.app.unsaved));
+      expect(draftBefore).toContain('1 draft');
 
       await page.locator('.fh-group-hidden-labels').locator('..').click();
 
       await waitUntil(async()=> (await getFeed()).groupHiddenFlapLabels===true,'group preference');
+      expect(await page.evaluate(()=>JSON.stringify((window as any).__flapHappy.app.unsaved))).toBe(draftBefore);
+      expect(await field.inputValue()).toBe('1 draft');
+      expect((await getFeed()).profile.flaps[7].label).toBe('1');
+      expect(fs.readFileSync(profileFile,'utf8')).toBe(savedBefore);
       for(const host of hosts){await host.waitForFunction(()=>document.querySelector('.fh-cell.current')?.textContent==='L-6-5');expect(await host.locator('.fh-badge').textContent()).toBe('6');}
       await page.locator('.fh-group-hidden-labels').locator('..').click();await waitUntil(async()=> (await getFeed()).groupHiddenFlapLabels===false);
       for(const host of hosts)await host.waitForFunction(()=>document.querySelector('.fh-cell.current')?.textContent==='5');

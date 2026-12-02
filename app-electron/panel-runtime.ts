@@ -108,6 +108,14 @@ export class PanelRuntime {
     this.publishSession();
   }
 
+  /** A global display-only preference, independent of the active or edited profile. */
+  setGroupHiddenFlapLabels(on: boolean): void {
+    if (this.preferences.ui.group_hidden_flap_labels === on) return;
+    this.preferences = { ...this.preferences, ui: { ...this.preferences.ui, group_hidden_flap_labels: on } };
+    this.applyDisplayPreferences();
+    this.schedulePersist();
+  }
+
   private applyDisplayPreferences(): void {
     const s = { ...this.preferences, ...this.launchUnits };
     this.state = { ...this.state, units: s.units, weightUnit: s.weight_unit, height: s.height, windUnit: s.wind_unit, agl: s.agl, zoom: s.ui.zoom,
