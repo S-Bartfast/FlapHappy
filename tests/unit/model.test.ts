@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildDisplayModel, deriveLink, STALE_MS } from '../../core/display-model';
+import { buildDisplayModel, deriveLink, PauseDisplay, STALE_MS } from '../../core/display-model';
 import { CurrentFlapResolver } from '../../core/flapmap';
 import { validateProfile } from '../../core/validate';
 import { createBlankProfile } from '../../core/profile';
@@ -19,6 +19,34 @@ function model(p: Profile | null, s: SimSample | null, f = 0, link = 'live' as '
 }
 
 describe('display model', () => {
+  it('holds the complete visual model only for a confirmed pause and suppresses active alerts', () => {
+    const p = makeProfile(6);
+    const held = sample({ inFlight: false, iasKt: 86, pauseSnapshot: true, flapCount: 6, flapIndex: 2, aglFt: 900, windKt: 17 });
+    expect(deriveLink(held, 1000, 1000 + STALE_MS + 1)).toBe('paused');
+    const shown = model(p, held, 0, 'paused');
+    expect(shown.iasText).toBe('86 kt');
+    expect(shown.statusText).toBe('Paused');
+    const live = model(p, { ...held, inFlight: true, pauseSnapshot: undefined });
+    expect(shown).toEqual({ ...live, link: 'paused', statusText: 'Paused', frozen: true, frozenAlert: live.alert, alert: null });
+    const cache = new PauseDisplay();
+    const smooth = model(p, { ...held, inFlight: true, pauseSnapshot: undefined }, 0, 'live', 75);
+    cache.render(held, p, smooth);
+    expect(cache.render(held, p, shown)).toEqual({ ...smooth, link: 'paused', statusText: 'Paused', frozen: true, frozenAlert: smooth.alert, alert: null });
+    cache.reset();
+    expect(cache.render(held, p, shown)).toEqual(shown);
+    // The cockpit polls at its own cadence and may miss the final frame.
+    const earlier = { ...held, t: held.t - 100, flightEpoch: 1, inFlight: true, pauseSnapshot: undefined };
+    cache.render(earlier, p, smooth);
+    expect(cache.render({ ...held, flightEpoch: 1 }, p, shown).marker).toEqual(smooth.marker);
+    expect(cache.render({ ...held, flightEpoch: 2 }, p, shown)).toEqual(shown);
+    cache.render(earlier, p, smooth);
+    cache.render({ ...earlier, connected: false }, p, model(p, earlier, 0, 'waiting'));
+    expect(cache.render({ ...held, flightEpoch: 1 }, p, shown)).toEqual(shown);
+    expect(model(p, sample({ inFlight: false, iasKt: 86 }), 0, 'paused').iasText).toBe('--- kt');
+    expect(deriveLink({ ...held, connected: false }, 1000, 5000)).toBe('waiting');
+    expect(model(p, held, 0, 'waiting').iasText).toBe('--- kt');
+  });
+
   it('simple guidance recommends by profile order, not flap label or handle index', () => {
     const p = makeProfile(6);
     ['L', '6', '5', 'N', '4-3', '1'].forEach((label, i) => { p.flaps[i].label = label; });

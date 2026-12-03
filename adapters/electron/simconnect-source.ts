@@ -1,6 +1,7 @@
 import { open, Protocol, SimConnectDataType, SimConnectPeriod, SimConnectConstants } from 'node-simconnect';
 import type { DataSource, SimSample } from '../../core/sim';
 import { emptySample } from '../../core/sim';
+import { STALE_MS } from '../../core/display-model';
 
 const DEF_MAIN = 1;
 const REQ_MAIN = 1;
@@ -8,6 +9,9 @@ const DEF_LVAR = 2;
 const REQ_LVAR = 2;
 const EV_PAUSE = 1;
 const EV_SIM = 2;
+const EV_FLIGHT_LOADED = 3;
+// Pause_EX1 bit flags: full, Active Pause and player-sim pause.
+const PAUSE_FLAGS = 1 | 4 | 8;
 
 const RECONNECT_MS = 2000;
 const WATCHDOG_MS = 250;
@@ -35,6 +39,10 @@ export class SimConnectSource implements DataSource {
   private watchdog: ReturnType<typeof setInterval> | null = null;
   private last: SimSample = emptySample();
   private paused = false;
+  private awaitingFresh = false;
+  private flightEpoch = 0;
+  private lastValidSample: SimSample | null = null;
+  private pausedSnapshot: SimSample | null = null;
   private simRunning = true;
   private lvarName: string | null = null;
   private lastDataAt = 0;
@@ -80,15 +88,19 @@ export class SimConnectSource implements DataSource {
 
   private emit(refresh = true): void {
     if (!this.cb) return;
-    const s = { ...this.last };
+    const s = this.paused && this.pausedSnapshot ? { ...this.pausedSnapshot, pauseSnapshot: true as const } : { ...this.last };
     if (refresh) s.t = Date.now();
-    if (s.connected) s.inFlight = s.inFlight && !this.paused && this.simRunning;
+    if (s.connected) {
+      s.inFlight = s.inFlight && !this.paused && !this.awaitingFresh && this.simRunning;
+    }
     this.cb(s);
   }
 
   private dropConnection(announce: boolean): void {
     const h = this.handle;
     this.handle = null;
+    this.lastValidSample = null;
+    this.pausedSnapshot = null;
     if (h) {
       try {
         h.close();
@@ -112,6 +124,7 @@ export class SimConnectSource implements DataSource {
       this.handle = handle;
       this.log('Connected to ' + recvOpen.applicationName);
       this.paused = false;
+      this.awaitingFresh = false;
       this.simRunning = true;
       this.setup(handle);
     } catch {
@@ -121,7 +134,13 @@ export class SimConnectSource implements DataSource {
     }
   }
 
+  private beginFlight(): void {
+    this.flightEpoch = Math.max(Date.now(), this.flightEpoch + 1);
+    this.lastValidSample = this.pausedSnapshot = null;
+  }
+
   private setup(h: ConnectionHandle): void {
+    this.beginFlight();
     const num = (name: string, unit: string) => h.addToDataDefinition(DEF_MAIN, name, unit, SimConnectDataType.FLOAT64);
     // Order matters: it is the read order below.
     num('AIRSPEED INDICATED', 'knots');
@@ -134,8 +153,9 @@ export class SimConnectSource implements DataSource {
     num('AMBIENT WIND VELOCITY', 'knots');
     h.addToDataDefinition(DEF_MAIN, 'TITLE', null, SimConnectDataType.STRING256);
 
-    h.subscribeToSystemEvent(EV_PAUSE, 'Pause');
+    h.subscribeToSystemEvent(EV_PAUSE, 'Pause_EX1');
     h.subscribeToSystemEvent(EV_SIM, 'Sim');
+    h.subscribeToSystemEvent(EV_FLIGHT_LOADED, 'FlightLoaded');
 
     h.requestDataOnSimObject(REQ_MAIN, DEF_MAIN, SimConnectConstants.OBJECT_ID_USER, SimConnectPeriod.SIM_FRAME, 0, 0, FRAME_INTERVAL);
     this.registerLvar(h);
@@ -154,6 +174,9 @@ export class SimConnectSource implements DataSource {
         const wind = r.readFloat64();
         const title = r.readString256();
         this.lastDataAt = Date.now();
+        if (this.last.aircraftTitle && title !== this.last.aircraftTitle) {
+          this.beginFlight();
+        }
         this.last = {
           ...this.last,
           connected: true,
@@ -168,20 +191,49 @@ export class SimConnectSource implements DataSource {
           aglFt: agl,
           windKt: wind,
           aircraftTitle: title,
+          flightEpoch: this.flightEpoch,
           t: Date.now(),
         };
+        if (!this.paused && this.simRunning && Number.isFinite(ias) && ias >= 0) {
+          this.awaitingFresh = false;
+          this.lastValidSample = { ...this.last };
+        }
         this.emit(false);
       } else if (d.requestID === REQ_LVAR) {
         this.last = { ...this.last, lvar: d.data.readFloat64() };
       }
     });
     h.on('event', (e) => {
-      if (e.clientEventId === EV_PAUSE) this.paused = e.data === 1;
-      else if (e.clientEventId === EV_SIM) this.simRunning = e.data === 1;
+      if (this.handle !== h) return;
+      if (e.clientEventId === EV_PAUSE) {
+        const paused = (e.data & PAUSE_FLAGS) !== 0;
+        if (paused !== this.paused) {
+          if (paused) {
+            const last = this.lastValidSample;
+            this.pausedSnapshot = last && Date.now() - last.t <= STALE_MS ? last : null;
+          } else {
+            this.pausedSnapshot = null;
+            this.lastValidSample = null;
+            this.awaitingFresh = true;
+            // Do not turn the pre-pause reading into live data on unpause.
+            this.last = { ...emptySample(Date.now()), connected: true, aircraftTitle: this.last.aircraftTitle };
+          }
+          this.paused = paused;
+        }
+      } else if (e.clientEventId === EV_SIM) {
+        this.simRunning = e.data === 1;
+      } else return;
+      this.emit(false);
+    });
+    h.on('eventFilename', (e) => {
+      if (this.handle !== h || e.clientEventId !== EV_FLIGHT_LOADED) return;
+      this.beginFlight();
+      this.last = { ...emptySample(Date.now()), connected: true, flightEpoch: this.flightEpoch };
       this.emit(false);
     });
     h.on('exception', (ex) => this.log('SimConnect exception: ' + JSON.stringify(ex)));
     h.on('quit', () => {
+      if (this.handle !== h) return;
       this.log('Simulator quit');
       this.dropConnection(true);
     });
