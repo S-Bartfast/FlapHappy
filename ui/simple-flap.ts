@@ -40,6 +40,7 @@ export class SimpleFlapView {
     setText(this.actual, current ?? '–');
     toggleClass(this.actual.parentNode as HTMLElement, 'unknown', current === null);
     this.actual.setAttribute('aria-label', 'Current flap: ' + (current ?? 'unavailable'));
+    this.actual.title = current ?? '';
     const slower = suggested && suggested.direction === 'slower';
     const faster = suggested && suggested.direction === 'faster';
     toggleClass(this.leftArrow, 'on', !!slower);
@@ -59,6 +60,11 @@ export class SimpleFlapView {
   /** Measure in unscaled CSS pixels so the strip's zoom cannot change fit decisions. */
   fit(): void {
     if (this.el.style.display === 'none') return;
+    this.actual.style.fontSize = '';
+    if (this.actual.clientWidth > 0 && this.actual.scrollWidth > this.actual.clientWidth) {
+      const size = parseFloat(getComputedStyle(this.actual).fontSize);
+      this.actual.style.fontSize = Math.max(1, Math.floor(size * this.actual.clientWidth / this.actual.scrollWidth)) + 'px';
+    }
     for (const side of [this.left, this.right]) {
       if (!side.text.textContent || !side.host.clientWidth) continue;
       const available = side.host.clientWidth - 8;

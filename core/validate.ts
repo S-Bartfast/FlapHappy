@@ -9,7 +9,7 @@ export interface ValidateOptions {
 
 export const MIN_BUCKET_ERROR_KT = 2;
 export const MIN_BUCKET_WARN_KT = 4;
-export const MAX_LABEL_CHARS = 6;
+export const MAX_LABEL_CHARS = 8;
 export const RECOMMENDED_LABEL_CHARS = 4;
 export const SOFT_MAX_ROWS = 10;
 
