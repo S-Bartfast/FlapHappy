@@ -49,11 +49,20 @@ button, input, select { font-family: inherit; font-size: 14px; }
 .fh-track.grey { opacity: 0.45; }
 .fh-barmsg { position: absolute; left: 0; right: 0; top: 0; bottom: 0; display: none; align-items: center; justify-content: center; color: #ffb84d; font-size: 18px; }
 .fh-barmsg.on { display: flex; }
+.fh-pause-indicator { display: none; position: absolute; left: 16px; top: 1px; font-size: 13px; line-height: 14px; color: #b6c1cf; pointer-events: none; }
+.fh-frozen .fh-tick, .fh-frozen .fh-cell, .fh-frozen .fh-ticktext, .fh-frozen .fh-sl-thumb, .fh-frozen .fh-aglfill { -webkit-transition: none; transition: none; }
 
 .fh-barread { position: absolute; left: 0; right: 0; top: 0; bottom: 0; display: flex; align-items: center; justify-content: flex-end; padding-right: 12px; white-space: nowrap; text-shadow: 0 0 3px #05070a, 0 0 3px #05070a, 0 0 6px #05070a; }
 .fh-readout { font-size: 28px; font-weight: 700; color: #fff; }
 .fh-readout.low { color: #ffb84d; }
 .fh-readout.fast { color: #ff5a5a; }
+.fh-vne-fill { display: none; position: absolute; top: 0; bottom: 0; background: #d83e3e; pointer-events: none; }
+.fh-vne-marker { display: none; position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1px; background: #ff5a5a; }
+.fh-vne-marker.start { margin-left: 0; }
+.fh-vne-marker.end { margin-left: -3px; }
+.fh-vne-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+.fh-panel.fh-vne-fixed.tas-exceeded .fh-track { border-color: #ff5a5a; opacity: 1; }
+.fh-panel.tas-exceeded .fh-simple-current { box-shadow: inset 0 0 0 2px #ff5a5a; }
 .fh-readout.dim, .fh-aglread.dim { color: #5e6b7a; }
 .fh-agl-row { margin-bottom: 0; }
 .fh-agltrack { flex: 1; position: relative; height: 44px; background: #161d28; overflow: hidden; border: 1px solid #2a3647; }
@@ -69,6 +78,7 @@ button, input, select { font-family: inherit; font-size: 14px; }
 .fh-aglwindtext { text-shadow: 0 0 3px #05070a, 0 0 3px #05070a, 0 0 6px #05070a; }
 /* The incomplete-profile message takes the middle of the bar instead. */
 .fh-nobar .fh-readout { display: none; }
+.fh-panel.tas-exceeded .fh-readout { display: block; }
 .fh-cells { flex: 1; position: relative; height: 44px; background: #161d28; border: 1px solid #2a3647; border-radius: 0; overflow: hidden; }
 .fh-cellwrap { position: absolute; top: 0; bottom: 0; }
 .fh-cellwrap + .fh-cellwrap { border-left: 2px solid rgba(255, 255, 255, 0.6); }
@@ -187,7 +197,10 @@ button, input, select { font-family: inherit; font-size: 14px; }
 .fh-maxrow .fh-rowname, .fh-minrow .fh-rowname { position: absolute; left: 6px; width: auto; }
 .fh-speedrow.fh-minrow { padding-left: 92px; padding-right: 92px; }
 .fh-minrow > :last-child { margin-right: 0; }
-.fh-vneval { display: flex; align-items: center; margin-right: 0; }
+.fh-maxrow.fh-speedrow { justify-content: center; flex-wrap: wrap; padding-left: 120px; padding-right: 120px; }
+.fh-vneval { display: flex; align-items: center; margin-right: 0; flex-wrap: wrap; min-width: 0; }
+.fh-vne-scale { max-width: 100%; }
+.fh-scale-notice { display: none; position: absolute; left: 112px; top: 1px; color: #b6c1cf; font-size: 13px; line-height: 14px; pointer-events: none; }
 .fh-vneval > * { margin-right: 6px; }
 .fh-vneval > *:last-child { margin-right: 0; }
 .fh-rowname { width: 60px; font-weight: 600; color: #cfd9e6; }
@@ -244,7 +257,8 @@ button, input, select { font-family: inherit; font-size: 14px; }
 .fh-devrow { display: flex; align-items: center; flex-wrap: wrap; margin: 4px 0; }
 .fh-devrow > * { margin-right: 8px; margin-top: 2px; margin-bottom: 2px; }
 .fh-devlab { color: #b8a77a; }
-.fh-dev-ias, .fh-dev-aglrange { width: 260px; }
+.fh-dev-ias, .fh-dev-aglrange, .fh-dev-mslrange { width: 260px; }
+.fh-dev-msl, .fh-dev-density { width: 84px; }
 .fh-dev-iasnum, .fh-dev-count, .fh-dev-flap, .fh-dev-agl { width: 72px; }
 .fh-dev-title { width: 180px; }
 .fh-devrow .fh-btn { margin-left: 0; padding: 3px 8px; }

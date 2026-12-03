@@ -34,6 +34,8 @@ export interface CockpitState {
   autoHideExternal?:boolean;
   groupHiddenFlapLabels?: boolean;
   showTransitions: boolean;
+  /** Missing on older app feeds defaults to dynamic. */
+  vneRibbonScale?: import('./types').VneRibbonScale;
   highlightRecommended?:boolean;
   showWind: boolean;
   /** Cylinder shading on the IAS and AGL fills. Missing means on. */

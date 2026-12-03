@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AGL_AVERAGE_MS, RollingAverage, bucketIndex, columnEdges, effectiveBoundaries, effectiveSpeed, visualLowerBound, mapMarker, nativeWidth, smoothStep, tickLabels } from '../../core/scale';
+import { AGL_AVERAGE_MS, RollingAverage, bucketIndex, columnEdges, dynamicBoundaries, effectiveBoundaries, effectiveSpeed, visualLowerBound, mapMarker, nativeWidth, smoothStep, tickLabels } from '../../core/scale';
 import { makeProfile } from './helpers';
 
 describe('ballast interpolation', () => {
@@ -38,6 +38,13 @@ describe('ballast interpolation', () => {
 });
 
 describe('columns and marker', () => {
+  it('crops the last band without adding a zero-width bucket at an exact transition', () => {
+    const full = [40, 60, 80, 120];
+    expect(dynamicBoundaries(full, 60)).toEqual([40,60]);
+    expect(dynamicBoundaries(full, 70)).toEqual([40,60,70]);
+    expect(dynamicBoundaries(full, 140)).toEqual([40,60,80,140]);
+    expect(dynamicBoundaries(full, 40)).toBeNull();
+  });
   it('edges sit at each boundary speed on a linear Vs..Vne scale, for any N', () => {
     for (const n of [1, 2, 6, 12]) {
       const b = effectiveBoundaries(makeProfile(n), 0.3)!;

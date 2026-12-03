@@ -11,6 +11,40 @@ afterAll(async () => {
 });
 
 describe('dev control panel drives the simulated feed', () => {
+  it('drives TAS VNE with MSL and optional density, and persists only Demo controls', async () => {
+    const page = await env.newPage('?seed=demo');
+    const msl = page.locator('.fh-dev-msl');
+    const density = page.locator('.fh-dev-density');
+    const readout = page.locator('.fh-dev-airdata');
+    try {
+      await page.fill('.fh-dev-iasnum','120');
+      await page.getByRole('spinbutton',{name:'Simulated height above ground'}).fill('450');
+      await msl.fill('20000');
+      await page.waitForFunction(()=>document.querySelector('.fh-dev-airdata')?.textContent?.includes('TAS 164.'));
+      expect(await page.locator('.fh-dev-mslrange').inputValue()).toBe('20000');
+      expect(await page.getByRole('spinbutton',{name:'Simulated height above ground'}).inputValue()).toBe('450');
+      const before = await readout.textContent();
+      await density.fill('1.225');
+      expect(await readout.textContent()).toContain('TAS 120.00 kt');
+      await page.reload();
+      await msl.waitFor();
+      expect(await msl.inputValue()).toBe('20000');
+      expect(await density.inputValue()).toBe('1.225');
+      await density.fill('');
+      expect(await readout.textContent()).toBe(before);
+      await page.locator('.fh-dev-mslrange').evaluate((e: HTMLInputElement) => {
+        e.value = '-2000';
+        e.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      expect(await msl.inputValue()).toBe('-2000');
+      expect(await page.getByRole('spinbutton',{name:'Simulated height above ground'}).inputValue()).toBe('450');
+      await page.click('.fh-dev-reset');
+      expect(await msl.inputValue()).toBe('0');
+      expect(await density.inputValue()).toBe('');
+      expect(await readout.textContent()).toContain('TAS 80.00 kt');
+    } finally { await page.close(); }
+  });
+
   it('IAS slider/number, flap selector, toggles and fault buttons change the display', async () => {
     const page = await env.newPage('?seed=demo', { width: 820, height: 900 });
     await page.fill('.fh-dev-iasnum', '95');
