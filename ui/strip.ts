@@ -20,6 +20,7 @@ export class StripView {
   readonly el: HTMLElement;
   private fit: HTMLElement;
   private panel: HTMLElement;
+  private pauseIndicator = h('div', { class: 'fh-pause-indicator', role: 'status' }, 'Paused');
   private readonly simple = new SimpleFlapView();
   private iasRow!: HTMLElement;
   private flapsRow!: HTMLElement;
@@ -27,6 +28,10 @@ export class StripView {
   private cols!: HTMLElement;
   private fill!: HTMLElement;
   private marker!: HTMLElement;
+  private vneFill!: HTMLElement;
+  private vneMarker!: HTMLElement;
+  private vneStatus!: HTMLElement;
+  private scaleNotice!: HTMLElement;
   private barMsg!: HTMLElement;
   private readout!: HTMLElement;
   private aglTrack!: HTMLElement;
@@ -70,7 +75,11 @@ export class StripView {
     this.barMsg = h('div', { class: 'fh-barmsg' });
     this.track.appendChild(this.cols);
     this.track.appendChild(this.fill);
+    this.vneFill = h('div', { class: 'fh-vne-fill', 'aria-hidden': 'true' });
+    this.vneMarker = h('div', { class: 'fh-vne-marker' });
+    this.track.appendChild(this.vneFill);
     this.track.appendChild(this.marker);
+    this.track.appendChild(this.vneMarker);
     this.track.appendChild(this.barMsg);
     this.readout = h('div', { class: 'fh-readout' }, '--- kt');
     this.track.appendChild(h('div', { class: 'fh-barread' }, this.readout));
@@ -104,12 +113,17 @@ export class StripView {
     this.tickRow = h('div', { class: 'fh-row fh-tick-row' }, h('div', { class: 'fh-label' }), this.tickLabels);
 
     clear(this.panel);
+    this.vneStatus = h('div', { class: 'fh-vne-status', role: 'status', 'aria-atomic': 'true' });
+    this.panel.appendChild(this.vneStatus);
+    this.scaleNotice = h('div', { class: 'fh-scale-notice' });
+    this.panel.appendChild(this.scaleNotice);
     this.panel.appendChild(this.iasRow);
     this.panel.appendChild(this.flapsRow);
     this.panel.appendChild(this.simple.el);
     this.panel.appendChild(this.tickRow);
     if (this.opts.weightRow) this.panel.appendChild(this.opts.weightRow);
     this.panel.appendChild(this.aglRow);
+    this.panel.appendChild(this.pauseIndicator);
   }
 
   /** Rebuild cell/tick elements only when the layout signature changes. */
@@ -156,7 +170,7 @@ export class StripView {
       this.tickLines.push(line);
       this.tickTexts.push(txt);
     }
-    this.native = nativeWidth(n);
+    this.native = nativeWidth(model.fullCellCount);
     this.panel.style.width = this.native + 'px';
   }
 
@@ -164,7 +178,7 @@ export class StripView {
     this.ensureStructure(model);
     const n = model.cells.length;
     const simpleMode = extra.simpleFlap === true;
-    const desiredWidth = simpleMode ? nativeWidth(0) : nativeWidth(n);
+    const desiredWidth = simpleMode ? nativeWidth(0) : nativeWidth(model.fullCellCount);
     if (this.native !== desiredWidth) {
       this.native = desiredWidth;
       this.panel.style.width = this.native + 'px';
@@ -207,8 +221,32 @@ export class StripView {
       toggleClass(t, 'last', model.ticks ? i === model.ticks.length - 1 : false);
     });
 
+    const limit = model.vneLimit;
     const m = model.marker;
-    toggleClass(this.track, 'grey', m.greyed || model.link !== 'live');
+    const showLimit = limit && model.vneRibbonScale === 'fixed';
+    this.vneMarker.style.display = showLimit ? 'block' : 'none';
+    if (limit) {
+      this.vneMarker.style.left = pct(limit.pos);
+      this.vneMarker.title = limit.text;
+      toggleClass(this.vneMarker, 'start', limit.pos === 0);
+      toggleClass(this.vneMarker, 'end', limit.pos === 1);
+    }
+    // Color only the part that the existing IAS fill has reached.
+    const overflow = model.barVisible && showLimit && model.vneOverflowEnd !== null ? model.vneOverflowEnd - limit.pos : 0;
+    this.vneFill.style.display = overflow > 0 ? 'block' : 'none';
+    if (limit && overflow > 0) {
+      this.vneFill.style.left = pct(limit.pos);
+      this.vneFill.style.width = pct(overflow);
+    }
+    // This cue follows raw TAS even if the IAS line or fill is unavailable.
+    toggleClass(this.panel, 'tas-exceeded', model.vneExceeded);
+    toggleClass(this.panel, 'fh-vne-fixed', model.vneRibbonScale === 'fixed');
+    setText(this.scaleNotice, simpleMode ? '' : model.scaleNotice ?? '');
+    this.scaleNotice.style.display = !simpleMode && model.scaleNotice ? 'block' : 'none';
+    setText(this.vneStatus, model.vneExceeded ? 'VNE exceeded (TAS)' : '');
+    const visualLive = model.link === 'live' || model.frozen;
+    toggleClass(this.panel, 'fh-frozen', model.frozen);
+    toggleClass(this.track, 'grey', m.greyed || !visualLive);
     if (model.barVisible && m.pos !== null) {
       this.fill.style.width = pct(m.pos);
       this.fill.style.display = 'block';
@@ -218,18 +256,18 @@ export class StripView {
       this.fill.style.display = 'none';
       this.marker.style.display = 'none';
     }
-    setText(this.barMsg, model.barVisible ? '' : model.incompleteMessage ?? (model.mode === 'noflaps' ? '' : ''));
+    setText(this.barMsg, model.barVisible ? '' : model.incompleteMessage ?? '');
     toggleClass(this.barMsg, 'on', !model.barVisible && !!model.incompleteMessage);
-
     setText(this.readout, model.iasText);
-    toggleClass(this.readout, 'dim', model.link !== 'live');
+    this.pauseIndicator.style.display = model.frozen ? 'block' : 'none';
+    toggleClass(this.readout, 'dim', !visualLive);
     setText(this.aglReadout, model.aglText);
-    toggleClass(this.aglReadout, 'dim', model.link !== 'live');
+    toggleClass(this.aglReadout, 'dim', !visualLive);
     setText(this.windReadout, model.windText);
     const windBox = this.windReadout.parentNode as HTMLElement;
-    toggleClass(windBox, 'dim', model.link !== 'live');
+    toggleClass(windBox, 'dim', !visualLive);
     windBox.style.display = extra.showWind === false ? 'none' : '';
-    toggleClass(this.aglTrack, 'grey', model.link !== 'live');
+    toggleClass(this.aglTrack, 'grey', !visualLive);
     if (model.aglPos !== null) {
       this.aglFill.style.width = pct(model.aglPos);
       this.aglFill.style.display = 'block';
@@ -248,8 +286,9 @@ export class StripView {
         this.aglMarks[i].style.left = pct(pos);
       }
     }
-    toggleClass(this.readout, 'low', model.alert === 'LOW');
-    toggleClass(this.readout, 'fast', model.alert === 'FAST');
+    const visualAlert = model.frozen ? model.frozenAlert : model.alert;
+    toggleClass(this.readout, 'low', visualAlert === 'LOW');
+    toggleClass(this.readout, 'fast', visualAlert === 'FAST');
 
     if (model.badge) {
       setText(this.badge, model.badge.text);
