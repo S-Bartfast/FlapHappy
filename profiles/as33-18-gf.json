@@ -41,42 +41,42 @@
   ],
   "handle_count": 8,
   "vs_min": {
-    "no_ballast_ms": 18.62,
-    "max_ballast_ms": 20.58
+    "no_ballast_ms": 18.61,
+    "max_ballast_ms": 20.56
   },
   "transitions": [
     {
-      "no_ballast_ms": 21.4,
-      "max_ballast_ms": 23.87,
+      "no_ballast_ms": 21.39,
+      "max_ballast_ms": 23.89,
       "exclude_from_display": true
     },
     {
-      "no_ballast_ms": 23.87,
-      "max_ballast_ms": 26.96,
+      "no_ballast_ms": 23.89,
+      "max_ballast_ms": 26.94,
       "exclude_from_display": true
     },
     {
       "no_ballast_ms": 26.39,
-      "max_ballast_ms": 29.73
+      "max_ballast_ms": 29.72
     },
     {
       "no_ballast_ms": 30.56,
-      "max_ballast_ms": 34.98
+      "max_ballast_ms": 35
     },
     {
-      "no_ballast_ms": 35.81,
-      "max_ballast_ms": 40.54
+      "no_ballast_ms": 35.83,
+      "max_ballast_ms": 40.56
     },
     {
-      "no_ballast_ms": 43.32,
-      "max_ballast_ms": 48.31
+      "no_ballast_ms": 43.33,
+      "max_ballast_ms": 48.33
     },
     {
-      "no_ballast_ms": 49.7,
-      "max_ballast_ms": 54.74
+      "no_ballast_ms": 49.72,
+      "max_ballast_ms": 54.72
     }
   ],
-  "vne_ms": 78.35,
+  "vne_ms": 78.33,
   "vne_kind": "tas",
   "weight_kg": {
     "light": 485,
@@ -100,5 +100,5 @@
   "marker_smoothing_ms": 300,
   "bank_scaling": "off",
   "source": "user",
-  "notes": "Converted from WSG.org catalog revision 27 on 2026-11-29: Schleicher AS 33 Me 18m (GotFriends) (AS33-18-GF). VNE is WSG's TAS value (282 km/h). Stall and transition speeds are IAS. Aircraft title matching is not set."
+  "notes": "Fetched anonymously from WSG.org catalog revision 27 on 2026-12-03 and converted by Flap Happy. Schleicher AS 33 Me 18m (GotFriends) (AS33-18-GF). VNE is WSG TAS (282 km/h); stall and transition speeds are IAS. MSFS only. Aircraft title matching is not set."
 }
