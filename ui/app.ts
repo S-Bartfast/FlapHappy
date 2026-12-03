@@ -4,7 +4,7 @@ import type { ActiveSession } from '../core/cockpit';
 import type { Profile, ProfileMeta, Settings, ValidationResult } from '../core/types';
 import { validateProfile } from '../core/validate';
 import { CurrentFlapResolver, type CurrentFlap } from '../core/flapmap';
-import { STALE_MS, buildDisplayModel, deriveLink, type DisplayModel } from '../core/display-model';
+import { STALE_MS, buildDisplayModel, deriveLink, PauseDisplay, type DisplayModel } from '../core/display-model';
 import { canSaveWeightMode, interpolationFraction, liveWeight, profileForWeightMode, usesManualBallast, validWeightAnchors, weightModeForProfile, type WeightMode } from '../core/weight';
 import { initialBallast, type BallastState } from '../core/ballast';
 import { selectProfileId } from '../core/select';
@@ -52,6 +52,7 @@ export class App {
   onModel: (() => void) | null = null;
 
   private resolver = new CurrentFlapResolver();
+  private pauseDisplay = new PauseDisplay();
   private smoothIas: number | null = null;
   private smoothAgl: number | null = null;
   private readonly aglAverage = new RollingAverage(AGL_AVERAGE_MS);
@@ -282,6 +283,7 @@ export class App {
     this.smoothAgl = this.avgAgl = null;
     this.aglAverage.reset();
     this.lastSample = null;
+    this.pauseDisplay.reset();
     if (d.info.mainWindow && d.realSource) {
       d.realSource.start((s) => this.onSample(s));
       if (this.usingSim) d.sim.start(() => {}); // synthetic control updates only; the session emits samples
@@ -323,7 +325,7 @@ export class App {
       this.lastTitle = s.aircraftTitle;
       if (!this.deps.info.mainWindow) void this.autoSelectForTitle(s.aircraftTitle);
     }
-    if (s.connected && this.profile) {
+    if (s.connected && s.inFlight && this.profile && !s.pauseSnapshot) {
       const dt = this.smoothAt ? now - this.smoothAt : 0;
       const tau = this.profile.marker_smoothing_ms;
       if (s.iasKt !== null) this.smoothIas = smoothStep(this.smoothIas, s.iasKt, dt, tau);
@@ -342,6 +344,7 @@ export class App {
       this.smoothIas = null;
       this.smoothAgl = this.avgAgl = null;
       this.aglAverage.reset();
+      this.smoothAt = 0;
     }
     this.renderAll();
   }
@@ -605,6 +608,12 @@ export class App {
     this.renderAll();
   }
 
+  setVneRibbonScale(scale: import('../core/types').VneRibbonScale): void {
+    this.settings.ui.vne_ribbon_scale = scale === 'fixed' ? 'fixed' : 'dynamic';
+    this.persistSoon();
+    this.renderAll();
+  }
+
   setBarShading(on: boolean): void {
     this.settings.ui.bar_shading = on;
     this.persistSoon();
@@ -707,14 +716,15 @@ export class App {
       windUnit: this.displayUnits.wind_unit,
       agl: this.settings.agl,
       groupHiddenFlapLabels: this.settings.ui.group_hidden_flap_labels,
+      vneRibbonScale: this.settings.ui.vne_ribbon_scale,
     });
   }
 
   renderAll(): void {
     if (!this.displayView) return;
-    const model = this.buildModelFor(this.profile, this.validation);
+    const model = this.pauseDisplay.render(this.lastSample, this.profile, this.buildModelFor(this.profile, this.validation));
     this.lastModel = model;
-    this.slider?.render(this.profile, model.weight, this.ballast, this.displayUnits.weight_unit);
+    this.slider?.render(this.profile, model.weight, this.ballast, this.displayUnits.weight_unit, model.frozen);
     this.strip?.render(model, { profile: this.profile, zoom: this.settings.ui.zoom, showBallast: this.settings.ui.show_ballast, showAgl: this.settings.ui.show_agl, simpleFlap: this.settings.ui.simple_flap, highlightRecommended: this.settings.ui.highlight_recommended, showTransitions: this.settings.ui.show_transitions, showWind: this.settings.ui.show_wind, barShading: this.settings.ui.bar_shading });
     setText(this.titleEl, this.profile ? profileLabel(this.profile.id) : 'Flap Happy');
     const bits: string[] = [];

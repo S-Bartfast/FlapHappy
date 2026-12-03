@@ -74,11 +74,13 @@ export class BallastSlider {
     this.onChange(f);
   }
 
-  render(profile: Profile | null, st: BallastState): void {
+  render(profile: Profile | null, st: BallastState, frozen = false): void {
     if (this.profile?.id !== profile?.id) this.dragging = false;
-    this.active = profile !== null;
+    this.active = profile !== null && !frozen;
+    if (frozen) this.dragging = false;
+    const keep = frozen && this.profile?.id === profile?.id;
     this.profile = profile;
-    this.paint(st.f);
+    if (!keep) this.paint(st.f);
   }
 
   deactivate(): void {
@@ -135,14 +137,14 @@ export class WeightControl {
     this.ballast = new BallastSlider(onChange);
   }
 
-  render(profile: Profile | null, state: WeightState, manual: BallastState, unit: WeightUnit = 'kg'): void {
+  render(profile: Profile | null, state: WeightState, manual: BallastState, unit: WeightUnit = 'kg', frozen = false): void {
     const useManual = usesManualBallast(profile);
     const row = useManual ? this.ballast.el : this.weight.el;
     if (this.el.firstChild !== row) {
       if (this.el.firstChild) this.el.removeChild(this.el.firstChild);
       this.el.appendChild(row);
     }
-    if (useManual) this.ballast.render(profile, manual);
+    if (useManual) this.ballast.render(profile, manual, frozen);
     else {
       this.ballast.deactivate();
       this.weight.render(state, unit);

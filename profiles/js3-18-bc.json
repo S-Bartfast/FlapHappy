@@ -60,6 +60,7 @@
     }
   ],
   "vne_ms": 81.13,
+  "vne_kind": "tas",
   "weight_kg": {
     "light": 378,
     "heavy": 600

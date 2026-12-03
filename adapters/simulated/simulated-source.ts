@@ -1,5 +1,6 @@
 import type { DataSource, SimSample } from '../../core/sim';
 import { emptySample } from '../../core/sim';
+import { FT_TO_M, STANDARD_SEA_LEVEL_DENSITY_KG_M3 } from '../../core/units';
 
 export type Fault =
   | 'none'
@@ -28,6 +29,10 @@ export interface SimControls {
   totalWeightKg: number | null;
   /** Height above the ground, in feet. */
   aglFt: number;
+  /** Synthetic altitude above mean sea level, independent of AGL. */
+  mslFt: number;
+  /** Null selects the standard-atmosphere estimate at mslFt. */
+  densityOverrideKgM3: number | null;
   /** Ambient wind speed, in knots. */
   windKt: number;
   flapIndex: number;
@@ -44,12 +49,40 @@ export function defaultControls(): SimControls {
     iasKt: 80,
     totalWeightKg: null,
     aglFt: 600,
+    mslFt: 0,
+    densityOverrideKgM3: null,
     windKt: 12,
     flapIndex: 0,
     flapCount: 8,
     fault: 'none',
     title: 'Simulated glider',
   };
+}
+
+export const DEMO_MSL_FT = { min: -2000, max: 36000 } as const;
+export const DEMO_DENSITY_KG_M3 = { min: 0.20, max: 1.60 } as const;
+
+export function demoMslFt(value: unknown): number {
+  return typeof value === 'number' && isFinite(value)
+    ? Math.min(DEMO_MSL_FT.max, Math.max(DEMO_MSL_FT.min, value)) : 0;
+}
+
+export function demoDensityOverride(value: unknown): number | null {
+  return typeof value === 'number' && isFinite(value) &&
+    value >= DEMO_DENSITY_KG_M3.min && value <= DEMO_DENSITY_KG_M3.max ? value : null;
+}
+
+export function demoAirData(c: Pick<SimControls, 'mslFt' | 'densityOverrideKgM3' | 'iasKt'>) {
+  // ISA troposphere: T/T0 = 1 - 0.0065 h/288.15, density ratio = (T/T0)^4.25588.
+  // The MSL range ends below the 11 km tropopause, with a small below-sea-level extension.
+  const heightM = demoMslFt(c.mslFt) * FT_TO_M;
+  const isaDensity = STANDARD_SEA_LEVEL_DENSITY_KG_M3 * Math.pow(1 - (0.0065 * heightM) / 288.15, 4.25588);
+  const override = demoDensityOverride(c.densityOverrideKgM3);
+  const density = override ?? isaDensity;
+  // Invert the exact density-ratio approximation used by the ribbon.
+  const tasKt = isFinite(c.iasKt) && c.iasKt >= 0
+    ? c.iasKt / Math.sqrt(density / STANDARD_SEA_LEVEL_DENSITY_KG_M3) : null;
+  return { density, tasKt, manual: override !== null };
 }
 
 /**
@@ -95,6 +128,9 @@ export class SimulatedSource implements DataSource {
     s.inFlight = c.inFlight;
     s.aircraftTitle = c.title;
     s.iasKt = c.iasKt;
+    const air = demoAirData(c);
+    s.airDensityKgM3 = air.density;
+    s.tasKt = air.tasKt;
     s.totalWeightKg = c.totalWeightKg;
     s.aglFt = isFinite(c.aglFt) ? c.aglFt : null;
     s.windKt = isFinite(c.windKt) ? c.windKt : null;

@@ -48,11 +48,11 @@ describe('validateProfile', () => {
     expect(v.errors.filter((e) => e.message.includes('(No Ballast)'))).toHaveLength(0);
   });
 
-  it('blank max ballast on Min and Max means same; transitions require both', () => {
+  it('blank max ballast on Min means same; TAS VNE is independent and transitions require both', () => {
     const p = makeProfile(3);
     p.vs_min.max_ballast_kt = null;
     p.vne = 76;
-    expect(validateProfile(p).ok).toBe(false); // one VNE of 76 is below T2 max ballast 82
+    expect(validateProfile(p).ok).toBe(true); // TAS VNE cannot be compared directly to an IAS transition
     const q = makeProfile(2);
     q.vs_min.max_ballast_kt = null;
     q.transitions[0] = { no_ballast_kt: 50, max_ballast_kt: 55 };

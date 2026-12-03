@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildDisplayModel, deriveLink, STALE_MS } from '../../core/display-model';
+import { buildDisplayModel, deriveLink, PauseDisplay, STALE_MS } from '../../core/display-model';
 import { CurrentFlapResolver } from '../../core/flapmap';
 import { validateProfile } from '../../core/validate';
 import { createBlankProfile } from '../../core/profile';
@@ -19,6 +19,34 @@ function model(p: Profile | null, s: SimSample | null, f = 0, link = 'live' as '
 }
 
 describe('display model', () => {
+  it('holds the complete visual model only for a confirmed pause and suppresses active alerts', () => {
+    const p = makeProfile(6);
+    const held = sample({ inFlight: false, iasKt: 86, pauseSnapshot: true, flapCount: 6, flapIndex: 2, aglFt: 900, windKt: 17 });
+    expect(deriveLink(held, 1000, 1000 + STALE_MS + 1)).toBe('paused');
+    const shown = model(p, held, 0, 'paused');
+    expect(shown.iasText).toBe('86 kt');
+    expect(shown.statusText).toBe('Paused');
+    const live = model(p, { ...held, inFlight: true, pauseSnapshot: undefined });
+    expect(shown).toEqual({ ...live, link: 'paused', statusText: 'Paused', frozen: true, frozenAlert: live.alert, alert: null });
+    const cache = new PauseDisplay();
+    const smooth = model(p, { ...held, inFlight: true, pauseSnapshot: undefined }, 0, 'live', 75);
+    cache.render(held, p, smooth);
+    expect(cache.render(held, p, shown)).toEqual({ ...smooth, link: 'paused', statusText: 'Paused', frozen: true, frozenAlert: smooth.alert, alert: null });
+    cache.reset();
+    expect(cache.render(held, p, shown)).toEqual(shown);
+    // The cockpit polls at its own cadence and may miss the final frame.
+    const earlier = { ...held, t: held.t - 100, flightEpoch: 1, inFlight: true, pauseSnapshot: undefined };
+    cache.render(earlier, p, smooth);
+    expect(cache.render({ ...held, flightEpoch: 1 }, p, shown).marker).toEqual(smooth.marker);
+    expect(cache.render({ ...held, flightEpoch: 2 }, p, shown)).toEqual(shown);
+    cache.render(earlier, p, smooth);
+    cache.render({ ...earlier, connected: false }, p, model(p, earlier, 0, 'waiting'));
+    expect(cache.render({ ...held, flightEpoch: 1 }, p, shown)).toEqual(shown);
+    expect(model(p, sample({ inFlight: false, iasKt: 86 }), 0, 'paused').iasText).toBe('--- kt');
+    expect(deriveLink({ ...held, connected: false }, 1000, 5000)).toBe('waiting');
+    expect(model(p, held, 0, 'waiting').iasText).toBe('--- kt');
+  });
+
   it('simple guidance recommends by profile order, not flap label or handle index', () => {
     const p = makeProfile(6);
     ['L', '6', '5', 'N', '4-3', '1'].forEach((label, i) => { p.flaps[i].label = label; });
@@ -29,7 +57,7 @@ describe('display model', () => {
     expect(at(88).suggestion).toEqual({ label: '4-3', direction: 'faster' });
     for(const ias of [25,24.5,19,0])expect(at(ias).suggestion).toEqual({label:'L',direction:'slower'});
     expect(at(-1).suggestion).toBeNull();
-    expect(at(200).suggestion).toBeNull();
+    expect(at(200).suggestion).toEqual({ label: '1', direction: 'faster' });
   });
 
   it('simple guidance clears invalid recommendations and uses raw IAS consistently in both views', () => {
@@ -96,7 +124,7 @@ describe('display model', () => {
     const lowInFlight = model(p, sample({ iasKt: 30, flapCount: 3 }));
     expect(lowInFlight.marker.pos).toBe(0);
     expect(lowInFlight.alert).toBe('LOW');
-    const fast = model(p, sample({ iasKt: 200, flapCount: 3 }));
+    const fast = model(p, sample({ iasKt: 200, tasKt: 200, flapCount: 3 }));
     expect(fast.marker.pos).toBe(1);
     expect(fast.alert).toBe('FAST');
   });
@@ -317,6 +345,9 @@ describe('ballast state, settings and selection', () => {
     expect(s.ui.simple_flap).toBe(false);
     expect(s.ui).toMatchObject({ opacity: 0.3, zoom: 3, compact: true, show_ballast: true, show_agl: true, show_transitions: false, show_wind: true, bar_shading: true });
     expect(normalizeSettings({ schema: SETTINGS_SCHEMA, ui: { bar_shading: false } }).ui.bar_shading).toBe(false);
+    expect(defaultSettings().ui.vne_ribbon_scale).toBe('dynamic');
+    expect(normalizeSettings({ schema: SETTINGS_SCHEMA, ui: { vne_ribbon_scale: 'fixed' } }).ui.vne_ribbon_scale).toBe('fixed');
+    expect(normalizeSettings({ schema: SETTINGS_SCHEMA, ui: { vne_ribbon_scale: 'other' } }).ui.vne_ribbon_scale).toBe('dynamic');
     expect(normalizeSettings({ schema: SETTINGS_SCHEMA, ui: { show_ballast: false, show_agl: false } }).ui).toMatchObject({ show_ballast: false, show_agl: false });
     expect(s.window).toEqual({ x: 1, y: 2, width: 3, height: 4 });
     expect(s.active_by_title).toEqual({ t: 'p' });
@@ -358,7 +389,7 @@ it('keeps the scale visible without stall IAS but never emits LOW from its estim
  expect(validateProfile(p).ok).toBe(true);
  const below=model(p,sample({iasKt:30,flapCount:4}));expect(below.barVisible).toBe(true);expect(below.marker.pos).toBe(0);expect(below.alert).toBeNull();
  expect(model(p,sample({iasKt:30,flapCount:4,flapIndex:2}),0,'live',60).simple.suggestion).toEqual({label:'1',direction:'slower'});
- expect(model(p,sample({iasKt:160,flapCount:4})).alert).toBe('FAST');
+ expect(model(p,sample({iasKt:160,tasKt:160,flapCount:4})).alert).toBe('FAST');
  p.vs_min={no_ballast_kt:40,max_ballast_kt:50};expect(model(p,sample({iasKt:30,flapCount:4})).alert).toBe('LOW');
  expect(model(p,sample({iasKt:30,flapCount:4,flapIndex:2}),0,'live',60).simple.suggestion).toEqual({label:'1',direction:'slower'});
 });
