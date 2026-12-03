@@ -4,7 +4,7 @@ import type { ActiveSession } from '../core/cockpit';
 import type { Profile, ProfileMeta, Settings, ValidationResult } from '../core/types';
 import { validateProfile } from '../core/validate';
 import { CurrentFlapResolver, type CurrentFlap } from '../core/flapmap';
-import { STALE_MS, buildDisplayModel, deriveLink, type DisplayModel } from '../core/display-model';
+import { STALE_MS, buildDisplayModel, deriveLink, PauseDisplay, type DisplayModel } from '../core/display-model';
 import { canSaveWeightMode, interpolationFraction, liveWeight, profileForWeightMode, usesManualBallast, validWeightAnchors, weightModeForProfile, type WeightMode } from '../core/weight';
 import { initialBallast, type BallastState } from '../core/ballast';
 import { selectProfileId } from '../core/select';
@@ -28,7 +28,7 @@ export interface AppDeps {
   sim: SimulatedSource;
   compact: boolean;
   /** Mounts the dev control panel (simulated mode only). */
-  mountDevPanel?: (container: HTMLElement, app: App) => void;
+  mountDevPanel?: (container: HTMLElement, app: App) => () => void;
 }
 
 const SAVE_DEBOUNCE_MS = 500;
@@ -52,6 +52,7 @@ export class App {
   onModel: (() => void) | null = null;
 
   private resolver = new CurrentFlapResolver();
+  private pauseDisplay = new PauseDisplay();
   private smoothIas: number | null = null;
   private smoothAgl: number | null = null;
   private readonly aglAverage = new RollingAverage(AGL_AVERAGE_MS);
@@ -81,6 +82,8 @@ export class App {
   private manualPick = false;
   private sessionRevision = -1;
   private sessionReady = false;
+  private devHost?: HTMLElement;
+  private stopDevScenario?: () => void;
   private pendingImport: ImportDraft | null = null;
 
   constructor(private deps: AppDeps) {}
@@ -124,6 +127,7 @@ export class App {
         }
       }
     }
+    this.usingSim = this.deps.info.source === 'simulated' || this.settings.ui.demo_mode || !this.deps.realSource;
     this.buildUi();
     void this.refreshPanelUpdateIndicator();
     this.installDrop();
@@ -138,7 +142,6 @@ export class App {
       else this.renderAll();
     }
 
-    this.usingSim = this.deps.info.source === 'simulated' || this.settings.ui.demo_mode || !this.deps.realSource;
     this.startSource();
     this.applyHostSettings();
     const bridge = window.flapHappyBridge;
@@ -217,11 +220,22 @@ export class App {
     this.settingsHost = h('div', { class: 'fh-settings-host' });
     root.appendChild(this.displayView);
     root.appendChild(this.settingsHost);
-    if (this.deps.info.dev && this.deps.mountDevPanel) {
-      const dev = h('div', { class: 'fh-dev' });
-      root.appendChild(dev);
-      this.deps.mountDevPanel(dev, this);
+    this.updateDemoControls();
+  }
+
+  private updateDemoControls(): void {
+    if (!this.deps.mountDevPanel) return;
+    if (!this.usingSim) {
+      if (this.devHost) this.devHost.hidden = true;
+      this.stopDevScenario?.();
+      return;
     }
+    if (!this.devHost) {
+      this.devHost = h('div', { class: 'fh-dev' });
+      this.deps.root.appendChild(this.devHost);
+      this.stopDevScenario = this.deps.mountDevPanel(this.devHost, this);
+    }
+    this.devHost.hidden = false;
   }
 
   private installDrop(): void {
@@ -269,6 +283,7 @@ export class App {
     this.smoothAgl = this.avgAgl = null;
     this.aglAverage.reset();
     this.lastSample = null;
+    this.pauseDisplay.reset();
     if (d.info.mainWindow && d.realSource) {
       d.realSource.start((s) => this.onSample(s));
       if (this.usingSim) d.sim.start(() => {}); // synthetic control updates only; the session emits samples
@@ -284,6 +299,7 @@ export class App {
   setDemoMode(on: boolean): void {
     this.settings.ui.demo_mode = on;
     this.usingSim = on || this.deps.info.source === 'simulated' || !this.deps.realSource;
+    this.updateDemoControls();
     this.startSource();
     this.persistSoon();
     this.renderAll();
@@ -309,7 +325,7 @@ export class App {
       this.lastTitle = s.aircraftTitle;
       if (!this.deps.info.mainWindow) void this.autoSelectForTitle(s.aircraftTitle);
     }
-    if (s.connected && this.profile) {
+    if (s.connected && s.inFlight && this.profile && !s.pauseSnapshot) {
       const dt = this.smoothAt ? now - this.smoothAt : 0;
       const tau = this.profile.marker_smoothing_ms;
       if (s.iasKt !== null) this.smoothIas = smoothStep(this.smoothIas, s.iasKt, dt, tau);
@@ -328,6 +344,7 @@ export class App {
       this.smoothIas = null;
       this.smoothAgl = this.avgAgl = null;
       this.aglAverage.reset();
+      this.smoothAt = 0;
     }
     this.renderAll();
   }
@@ -705,9 +722,9 @@ export class App {
 
   renderAll(): void {
     if (!this.displayView) return;
-    const model = this.buildModelFor(this.profile, this.validation);
+    const model = this.pauseDisplay.render(this.lastSample, this.profile, this.buildModelFor(this.profile, this.validation));
     this.lastModel = model;
-    this.slider?.render(this.profile, model.weight, this.ballast, this.displayUnits.weight_unit);
+    this.slider?.render(this.profile, model.weight, this.ballast, this.displayUnits.weight_unit, model.frozen);
     this.strip?.render(model, { profile: this.profile, zoom: this.settings.ui.zoom, showBallast: this.settings.ui.show_ballast, showAgl: this.settings.ui.show_agl, simpleFlap: this.settings.ui.simple_flap, highlightRecommended: this.settings.ui.highlight_recommended, showTransitions: this.settings.ui.show_transitions, showWind: this.settings.ui.show_wind, barShading: this.settings.ui.bar_shading });
     setText(this.titleEl, this.profile ? profileLabel(this.profile.id) : 'Flap Happy');
     const bits: string[] = [];

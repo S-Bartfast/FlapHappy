@@ -882,6 +882,51 @@ describe.skipIf(!canRun)('visible control window and optional external panel', (
     }
   });
 
+  it('keeps both external and cockpit ribbons frozen on a recorded confirmed pause', async () => {
+    const ud = fs.mkdtempSync(path.join(os.tmpdir(), 'flaphappy-pause-ribbon-'));
+    const profile = makeProfile(6, { id: 'pause-fixture' });
+    fs.mkdirSync(path.join(ud, 'profiles'));
+    fs.writeFileSync(path.join(ud, 'profiles', profile.id + '.json'), exportProfileJson(profile));
+    fs.writeFileSync(path.join(ud, 'settings.json'), JSON.stringify({
+      schema: 'flaphappy.settings/1', last_profile_id: profile.id, active_by_title: { 'Test glider': profile.id },
+    }));
+    const live = sample({ t: 0, flightEpoch: 1, flapCount: 6, flapIndex: 2, iasKt: 86,
+      aglFt: 900, windKt: 17, totalWeightKg: 510 });
+    const trace = path.join(ud, 'trace.jsonl');
+    fs.writeFileSync(trace, [live, { ...live, t: 5000 },
+      { ...live, t: 5000, inFlight: false, pauseSnapshot: true },
+      { ...live, t: 9000, iasKt: 93, aglFt: 1500, windKt: 21 },
+      { ...live, t: 12000, connected: false }
+    ].map(s => JSON.stringify(s)).join('\n'));
+    const { app, page } = await launch(ud, ['--source=replay', '--trace='+trace]);
+    let browser: import('playwright-core').Browser | undefined;
+    try {
+      const external = await openExternal(app, page);
+      const { chromium } = await import('playwright-core');
+      const { chromePath } = await import('./browser-env');
+      browser = await chromium.launch({ executablePath: chromePath(), args: ['--no-sandbox'] });
+      const cockpit = await browser.newPage();
+      await cockpit.goto(panelUrl+'/panel.html');
+      for (const host of [external, cockpit]) {
+        await host.locator('.fh-pause-indicator').waitFor({ timeout: 10000 });
+        expect(await host.locator('.fh-readout').textContent()).toBe('86 kt');
+        expect(await host.locator('.fh-aglmarker').isVisible()).toBe(true);
+        expect(await host.locator('.fh-marker').isVisible()).toBe(true);
+        expect(await host.locator('.fh-aglwindtext').textContent()).toBe('17 kt');
+        expect(await host.locator('.fh-sl-pct').textContent()).toBe('510 kg');
+        expect(await host.locator('.fh-cell.current').count()).toBe(1);
+      }
+      for (const host of [external, cockpit]) {
+        await host.getByText('93 kt', { exact: true }).filter({ visible: true }).waitFor();
+        expect(await host.locator('.fh-pause-indicator').isVisible()).toBe(false);
+      }
+    } finally {
+      await browser?.close();
+      await app.close();
+      fs.rmSync(ud, { recursive: true, force: true });
+    }
+  });
+
   it('replay records real source samples and the cockpit panel follows changing flap positions', async () => {
     const ud=fs.mkdtempSync(path.join(os.tmpdir(),'flaphappy-e2e-'));
     fs.mkdirSync(path.join(ud,'profiles'),{recursive:true});
@@ -975,4 +1020,61 @@ it.skipIf(!canRun)('launch display units reach both panels and remain session-on
     expect(await page.locator('.fh-unitbtn.on:disabled').count()).toBe(0);
     expect(await page.locator('.fh-unitbtn.on').allTextContents()).toEqual(['km/h','ft','kg','Follow airspeed']);
   } finally {await browser?.close();await session.app.close().catch(()=>{});}
+});
+
+it.skipIf(!canRun)('restores an independent Demo profile and never replaces genuine Replay weight', async () => {
+  const ud = fs.mkdtempSync(path.join(os.tmpdir(), 'fh-independent-demo-'));
+  const trace = path.join(ud, 'missing-weight.jsonl');
+  const mainProfile = makeProfile(3, { id: 'app-interpretation' });
+  const demo = makeProfile(4, { id: 'demo-feed' });
+  demo.weight_kg = { light: 500, heavy: 700 };
+  fs.mkdirSync(path.join(ud, 'profiles'));
+  for (const p of [mainProfile, demo]) fs.writeFileSync(path.join(ud, 'profiles', p.id + '.json'), exportProfileJson(p));
+  fs.writeFileSync(path.join(ud, 'settings.json'), JSON.stringify({
+    schema: 'flaphappy.settings/1', last_profile_id: mainProfile.id,
+    active_by_title: { 'Replay weight missing': mainProfile.id, 'Simulated glider': mainProfile.id },
+    ui: { show_transitions: true },
+  }));
+  fs.writeFileSync(trace, Array.from({ length: 15 }, (_, i) =>
+    JSON.stringify(sample({ t: 1000 + i * 100, totalWeightKg: null, flapCount: 3, flapIndex: 1, aircraftTitle: 'Replay weight missing' }))
+  ).join('\n'));
+  let session = await launch(ud, ['--source=replay', '--trace=' + trace, '--loop']);
+  try {
+    let { page } = session;
+    await waitUntil(async () => (await getFeed()).sample?.aircraftTitle === 'Replay weight missing', 'Replay startup');
+    expect(await page.locator('.fh-devpanel').count()).toBe(0);
+    await page.click('.fh-main-settings');
+    await page.getByText('Window and app', { exact: true }).click();
+    await page.locator('.fh-demo').check();
+    await page.locator('.fh-dev-count').waitFor();
+    await waitUntil(async () => (await getFeed()).sample?.aircraftTitle === 'Simulated glider', 'Raw Demo startup');
+    expect((await getFeed()).sample.totalWeightKg).toBeNull();
+    await page.getByRole('combobox', { name: 'Demo profile' }).selectOption(demo.id);
+    await waitUntil(async () => {
+      const f = await getFeed(); return f.sample?.flapCount === 4 && f.sample.totalWeightKg === 500;
+    }, 'Demo Tool sends loaded profile values');
+    expect(await page.evaluate(() => (window as any).__flapHappy.app.profile.id)).toBe(mainProfile.id);
+    expect(await page.locator('.fh-dev-position option').count()).toBe(4);
+    await page.getByRole('button', { name: 'Move flap left' }).click();
+    await waitUntil(async () => (await getFeed()).sample?.flapIndex === 1, 'Named detent step reaches feed');
+
+    await page.locator('.fh-demo').uncheck();
+    await waitUntil(async () => {
+      const f = await getFeed(); return f.sample?.aircraftTitle === 'Replay weight missing' && f.sample.totalWeightKg === null;
+    }, 'Replay missing weight remains missing');
+    expect(await page.locator('.fh-devpanel').isVisible()).toBe(false);
+    await session.app.close();
+    session = await launch(ud);
+    page = session.page;
+    await page.locator('.fh-dev-position').waitFor();
+    expect(await page.getByRole('combobox', { name: 'Demo profile' }).inputValue()).toBe(demo.id);
+    expect(await page.locator('.fh-dev-position').inputValue()).toBe('1');
+    await page.getByRole('combobox', { name: 'Demo profile' }).selectOption('');
+    await page.locator('.fh-dev-count').waitFor();
+    await page.fill('.fh-dev-count', '6');
+    await waitUntil(async () => (await getFeed()).sample?.flapCount === 6, 'Raw values after No Profile');
+  } finally {
+    await session.app.close().catch(() => {});
+    fs.rmSync(ud, { recursive: true, force: true });
+  }
 });

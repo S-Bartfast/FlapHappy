@@ -12,6 +12,8 @@ export const GROUND_SPEED_KT = 25;
 
 export function deriveLink(sample: SimSample | null, lastRxMs: number, nowMs: number): LinkState {
   if (!sample || !sample.connected) return 'waiting';
+  // This is a labelled snapshot, not an exemption from live telemetry freshness.
+  if (sample.pauseSnapshot === true) return 'paused';
   if (nowMs - lastRxMs > STALE_MS) return 'nodata';
   if (!sample.inFlight) return 'paused';
   return 'live';
@@ -31,6 +33,9 @@ export interface DisplayModel {
   mode: 'none' | 'noflaps' | 'incomplete' | 'ok';
   link: LinkState;
   statusText: string | null;
+  /** A held, explicitly paused ribbon: visual data is not live guidance. */
+  frozen: boolean;
+  frozenAlert?: 'LOW' | 'FAST' | null;
   /** Bar drawn (all speeds valid at the current ballast). */
   barVisible: boolean;
   boundaries: number[] | null;
@@ -109,7 +114,9 @@ const STATUS: Record<LinkState, string | null> = {
 
 export function buildDisplayModel(inp: ModelInput): DisplayModel {
   const { profile, validation, sample, link, flap } = inp;
-  const weight = liveWeight(profile, sample, link === 'live');
+  const frozen = link === 'paused' && sample?.pauseSnapshot === true;
+  const visualLive = link === 'live' || frozen;
+  const weight = liveWeight(profile, sample, visualLive);
   const units = speedUnit(inp.units);
   const wind = windUnit(inp.windUnit);
   const height: HeightUnit = inp.height === 'm' ? 'm' : 'ft';
@@ -118,7 +125,8 @@ export function buildDisplayModel(inp: ModelInput): DisplayModel {
   const base: DisplayModel = {
     mode: 'none',
     link,
-    statusText: STATUS[link],
+    statusText: frozen ? 'Paused' : STATUS[link],
+    frozen,
     barVisible: false,
     boundaries: null,
     edges: null,
@@ -152,7 +160,7 @@ export function buildDisplayModel(inp: ModelInput): DisplayModel {
     return base;
   }
 
-  const live = link === 'live';
+  const live = visualLive;
   const hasVne = typeof profile.vne === 'number' && isFinite(profile.vne) && profile.vne > 0;
   const tas = sample?.tasKt;
   const density = sample?.airDensityKgM3;
@@ -165,8 +173,8 @@ export function buildDisplayModel(inp: ModelInput): DisplayModel {
   if (base.vneExceeded) base.alert = 'FAST';
   const rawIas = inp.ias ?? (sample ? sample.iasKt : null);
   const hasIas = live && rawIas !== null && isFinite(rawIas);
-  const shown = sample ? sample.iasKt : null;
-  if (live && shown !== null && isFinite(shown)) base.iasText = formatIas(shown, units);
+  const shown = live ? sample?.iasKt : null;
+  if (shown != null && isFinite(shown)) base.iasText = formatIas(shown, units);
   if (live && sample && sample.aglFt !== null && isFinite(sample.aglFt)) {
     const read = inp.aglReadFt !== undefined && inp.aglReadFt !== null && isFinite(inp.aglReadFt) ? inp.aglReadFt : sample.aglFt;
     const smoothed = inp.aglFt !== undefined && inp.aglFt !== null && isFinite(inp.aglFt) ? inp.aglFt : read;
@@ -266,5 +274,35 @@ export function buildDisplayModel(inp: ModelInput): DisplayModel {
       }
     }
   }
+  if (frozen) {
+    base.frozenAlert = base.alert;
+    base.alert = null;
+  }
   return base;
+}
+
+/** Retain the exact last rendered geometry, including marker smoothing. A panel
+ * opened while paused can instead render the held telemetry snapshot directly. */
+export class PauseDisplay {
+  private last: { t: number; epoch?: number; title: string | null; profileId: string | null; model: DisplayModel } | null = null;
+
+  reset(): void { this.last = null; }
+
+  render(sample: SimSample | null, profile: Profile | null, model: DisplayModel): DisplayModel {
+    if (model.frozen && sample) {
+      const last = this.last;
+      // A polling renderer may not have seen the final live frame. Retain its
+      // own previously rendered, fresh image within the same live flight.
+      const sameFrame = last && last.t === sample.t && last.epoch === sample.flightEpoch;
+      const sameFlight = last && sample.flightEpoch !== undefined && last.epoch === sample.flightEpoch && sample.t >= last.t && sample.t - last.t <= STALE_MS;
+      if (last && (sameFrame || sameFlight) && last.title === sample.aircraftTitle && last.profileId === (profile?.id ?? null)) {
+        return { ...last.model, link: 'paused', statusText: 'Paused', frozen: true, frozenAlert: last.model.alert, alert: null };
+      }
+      return model;
+    }
+    if (model.link === 'live' && sample && sample.iasKt !== null && isFinite(sample.iasKt) && sample.iasKt >= 0) {
+      this.last = { t: sample.t, epoch: sample.flightEpoch, title: sample.aircraftTitle, profileId: profile?.id ?? null, model };
+    } else if (model.link === 'waiting' || model.link === 'nodata' || (sample && this.last && (sample.aircraftTitle !== this.last.title || sample.flightEpoch !== this.last.epoch))) this.reset();
+    return model;
+  }
 }
