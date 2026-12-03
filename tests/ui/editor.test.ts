@@ -240,35 +240,37 @@ describe('profile library: presets, import and export', () => {
     await page.close();
   });
 
-  it('opens a compact About dialog on demand, preserves a draft and restores focus', async () => {
+  it('expands inline About using the keyboard, copies version info and preserves the draft', async () => {
     const page = await env.newPage('?seed=demo', { width: 480, height: 360 });
     await page.click('.fh-cog');
-    expect(await page.locator('.fh-aboutbox').isVisible()).toBe(false);
+    expect(await page.locator('.fh-about-details').getAttribute('open')).toBeNull();
+    expect(await page.locator('.fh-about').isVisible()).toBe(false);
     await page.fill('[data-path="flaps[0].label"]','My draft');
     const before=await page.evaluate(()=>(window as any).__flapHappy.app.unsaved);
-    const button=page.getByRole('button',{name:'About',exact:true});await button.focus();await page.keyboard.press('Enter');
-    const dialog=page.getByRole('dialog',{name:'About Flap Happy'});await dialog.waitFor();
-    expect(await dialog.locator('.fh-about-ver').textContent()).toMatch(/^Version /);
-    expect(await dialog.textContent()).toContain('Slartibartfast and Major Dad');
-    expect(await dialog.locator('img').evaluate(async (img:HTMLImageElement)=>{await img.decode();return img.complete&&img.naturalWidth>0})).toBe(true);
-    expect(await dialog.getByRole('button',{name:'Project page'}).count()).toBe(1);
-    expect(await dialog.getByRole('button',{name:'Report a problem'}).count()).toBe(1);
-    expect(await dialog.evaluate(e=>{const b=e.getBoundingClientRect();return b.width<=innerWidth&&b.height<=innerHeight&&e.scrollHeight>=e.clientHeight})).toBe(true);
+    const button=page.locator('.fh-about-details summary');await button.focus();await page.keyboard.press('Enter');
+    const about=page.locator('.fh-about');await about.waitFor();
+    expect(await about.locator('.fh-about-ver').textContent()).toMatch(/^Version /);
+    expect(await about.textContent()).toContain('Slartibartfast and Major Dad');
+    expect(await about.locator('img').evaluate(async (img:HTMLImageElement)=>{await img.decode();return img.complete&&img.naturalWidth>0})).toBe(true);
+    expect(await about.getByRole('button',{name:'Project page'}).count()).toBe(1);
+    expect(await about.getByRole('button',{name:'Report a problem'}).count()).toBe(1);
+    expect(await about.evaluate(e=>{const b=e.getBoundingClientRect();return b.left>=0&&b.right<=innerWidth&&e.scrollWidth<=e.clientWidth+1})).toBe(true);
+    expect(await page.locator('dialog[open]').count()).toBe(0);
     // Read the real Chromium clipboard, not merely the command's success flag.
     // Seed a previous value so copying nothing or stale text fails the assertion.
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: env.url });
     await page.evaluate(() => navigator.clipboard.writeText('previous clipboard contents'));
-    const copyButton = dialog.getByRole('button',{name:'Copy version info'});
+    const copyButton = about.getByRole('button',{name:'Copy version info'});
     await copyButton.click();
     await page.waitForFunction(() => document.querySelector('.fh-about-copy')?.textContent === 'Copied');
     expect((await page.evaluate(() => navigator.clipboard.readText())).replace(/\r\n/g, '\n')).toBe('Flap Happy harness\nPlatform: browser\nData source: simulated');
     expect(await copyButton.evaluate(e => document.activeElement === e)).toBe(true);
-    expect(await dialog.locator('textarea').count()).toBe(0);
-    await page.keyboard.press('Escape');await dialog.waitFor({state:'hidden'});
+    expect(await page.locator('textarea').count()).toBe(0);
+    await button.focus();await page.keyboard.press('Space');await about.waitFor({state:'hidden'});
     expect(await button.evaluate(e=>document.activeElement===e)).toBe(true);
     expect(await page.locator('[data-path="flaps[0].label"]').inputValue()).toBe('My draft');
     expect(await page.evaluate(()=>(window as any).__flapHappy.app.unsaved)).toEqual(before);
-    await button.click();await dialog.getByRole('button',{name:'Close',exact:true}).click();await dialog.waitFor({state:'hidden'});
+    await button.click();await about.waitFor();await button.click();await about.waitFor({state:'hidden'});
     expect(await button.evaluate(e=>document.activeElement===e)).toBe(true);
     await page.close();
   });

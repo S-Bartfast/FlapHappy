@@ -1079,7 +1079,7 @@ it.skipIf(!canRun)('restores an independent Demo profile and never replaces genu
   }
 });
 
-it.skipIf(!canRun)('opens About on demand in the native main window without losing the profile draft',async()=>{
+it.skipIf(!canRun)('expands About inline in the native main window without losing the profile draft',async()=>{
   const ud=fs.mkdtempSync(path.join(os.tmpdir(),'fh-about-dialog-'));
   const profile=makeProfile(3,{id:'about-dialog-custom'});
   fs.mkdirSync(path.join(ud,'profiles'));fs.writeFileSync(path.join(ud,'profiles',profile.id+'.json'),exportProfileJson(profile));
@@ -1089,18 +1089,26 @@ it.skipIf(!canRun)('opens About on demand in the native main window without losi
     await page.click('.fh-main-settings');await page.waitForSelector('[data-path="flaps[0].label"]');
     const field=page.locator('[data-path="flaps[0].label"]');await field.fill('My draft');
     const before=await page.evaluate(()=>(window as any).__flapHappy.app.unsaved);
-    const about=page.getByRole('button',{name:'About',exact:true});expect(await page.locator('.fh-aboutbox').isVisible()).toBe(false);
+    const toggle=page.locator('.fh-about-details summary'), about=page.locator('.fh-about');
+    expect(await page.locator('.fh-about-details').getAttribute('open')).toBeNull();
+    expect(await about.isVisible()).toBe(false);
     await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setSize(480,360));
-    await about.focus();await page.keyboard.press('Enter');
-    const dialog=page.getByRole('dialog',{name:'About Flap Happy'});await dialog.waitFor();
-    expect(await dialog.locator('.fh-about-ver').textContent()).toBe('Version 1.1.0');
-    expect(await dialog.locator('img').evaluate(async (e:HTMLImageElement)=>{await e.decode();return e.complete&&e.naturalWidth>0})).toBe(true);
-    expect(await dialog.getByRole('button',{name:'Copy version info'}).count()).toBe(1);
-    expect(await dialog.evaluate(e=>{const b=e.getBoundingClientRect();return b.width<=innerWidth&&b.height<=innerHeight})).toBe(true);
-    await page.keyboard.press('Escape');await dialog.waitFor({state:'hidden'});
-    expect(await about.evaluate(e=>document.activeElement===e)).toBe(true);
+    await toggle.focus();await page.keyboard.press('Enter');await about.waitFor();
+    expect(await about.locator('.fh-about-ver').textContent()).toBe('Version 1.1.0');
+    expect(await about.locator('img').evaluate(async (e:HTMLImageElement)=>{await e.decode();return e.complete&&e.naturalWidth>0})).toBe(true);
+    expect(await about.evaluate(e=>{const b=e.getBoundingClientRect();return b.left>=0&&b.right<=innerWidth&&e.scrollWidth<=e.clientWidth+1})).toBe(true);
+    expect(await page.locator('dialog[open]').count()).toBe(0);
+    // Exercise the actual Electron clipboard IPC without replacing the host clipboard.
+    await app.evaluate(({clipboard}) => {
+      clipboard.writeText = async text => { (globalThis as any).__aboutClipboardText = text; };
+    });
+    await about.getByRole('button',{name:'Copy version info'}).click();
+    await page.waitForFunction(()=>document.querySelector('.fh-about-copy')?.textContent==='Copied');
+    expect(await app.evaluate(() => (globalThis as any).__aboutClipboardText)).toMatch(/^Flap Happy 1\.1\.0\nPlatform: .+\nData source: simulated$/);
+    await toggle.focus();await page.keyboard.press('Space');await about.waitFor({state:'hidden'});
+    expect(await toggle.evaluate(e=>document.activeElement===e)).toBe(true);
     expect(await field.inputValue()).toBe('My draft');expect(await page.evaluate(()=>(window as any).__flapHappy.app.unsaved)).toEqual(before);
-    await about.click();await dialog.getByRole('button',{name:'Close',exact:true}).click();await dialog.waitFor({state:'hidden'});
-    expect(await about.evaluate(e=>document.activeElement===e)).toBe(true);
+    await toggle.click();await about.waitFor();await toggle.click();await about.waitFor({state:'hidden'});
+    expect(await toggle.evaluate(e=>document.activeElement===e)).toBe(true);
   }finally{await app.close();fs.rmSync(ud,{recursive:true,force:true});}
 });

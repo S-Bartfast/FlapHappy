@@ -56,10 +56,7 @@ export class BrowserHost implements Host {
     area.style.position = 'fixed';
     area.style.left = '-9999px';
     const focused = document.activeElement;
-    // A modal dialog makes everything outside it inert, including a textarea
-    // appended to the body. Keep the temporary selection inside the dialog.
-    const parent = focused?.closest('dialog[open]') ?? document.body;
-    parent.appendChild(area);
+    document.body.appendChild(area);
     try {
       area.focus();
       area.select();
