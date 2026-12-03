@@ -12,6 +12,7 @@ export function formatWind(kt: number | null, wind: WindUnit, speed: SpeedUnit):
 }
 export type WeightUnit = 'kg' | 'lb';
 export const KG_PER_LB = 0.45359237;
+export const STANDARD_SEA_LEVEL_DENSITY_KG_M3 = 1.225;
 export function kilogramsToWeight(kg: number, unit: WeightUnit): number { return unit === 'lb' ? kg / KG_PER_LB : kg; }
 export function weightToKilograms(value: number, unit: WeightUnit): number { return Math.round(value * (unit === 'lb' ? KG_PER_LB : 1) * 100) / 100; }
 export function formatWeightField(kg: number | null, unit: WeightUnit): string { return kg === null ? '' : String(Math.round(kilogramsToWeight(kg, unit))); }

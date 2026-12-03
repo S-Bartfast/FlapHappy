@@ -3,7 +3,7 @@ import type { ProfileStore } from '../../core/sim';
 import type { Profile } from '../../core/types';
 import { effectiveBoundaries } from '../../core/scale';
 import { validWeightAnchors } from '../../core/weight';
-import { FAULTS, defaultControls, type Fault, type SimControls, type SimulatedSource } from './simulated-source';
+import { FAULTS, defaultControls, DEMO_MSL_FT, DEMO_DENSITY_KG_M3, demoAirData, demoMslFt, demoDensityOverride, type Fault, type SimControls, type SimulatedSource } from './simulated-source';
 import { demoFlapPositions, primeDemoFlaps, primeDemoWeight } from './demo-profile';
 import { ScenarioPlayer, type Scenario } from './scenario';
 import { handleIndexOf, profileLabel } from '../../core/profile';
@@ -34,12 +34,13 @@ export function mountDevPanel(container: HTMLElement, sim: SimulatedSource, prof
   const lab = (t: string) => h('label', { class: 'fh-devlab' }, t);
 
   const iasRange = h('input', { type: 'range', min: '0', max: '220', step: '0.5', value: String(c.iasKt), class: 'fh-dev-ias', 'aria-label': 'Simulated IAS', oninput: (e: Event) => setIas(Number((e.target as HTMLInputElement).value)) }) as HTMLInputElement;
-  const iasNum = h('input', { type: 'number', step: '0.5', value: String(c.iasKt), class: 'fh-in fh-dev-iasnum', 'aria-label': 'Simulated IAS number', oninput: (e: Event) => setIas(Number((e.target as HTMLInputElement).value)) }) as HTMLInputElement;
+  const iasNum = h('input', { type: 'number', step: 'any', value: String(c.iasKt), class: 'fh-in fh-dev-iasnum', 'aria-label': 'Simulated IAS number', oninput: (e: Event) => setIas(Number((e.target as HTMLInputElement).value)) }) as HTMLInputElement;
   function setIas(v: number, emit = true): void {
     if (!isFinite(v)) return;
     c.iasKt = v;
     iasRange.value = String(v);
     if (document.activeElement !== iasNum) iasNum.value = String(v);
+    paintAirData();
     if (emit) { save(); sim.tick(0); }
   }
 
@@ -63,6 +64,50 @@ export function mountDevPanel(container: HTMLElement, sim: SimulatedSource, prof
     save();
     sim.tick(0);
   }
+
+  const airReadout = h('output', { class: 'fh-devstate fh-dev-airdata', 'aria-label': 'Synthetic density and true airspeed' });
+  function paintAirData(): void {
+    const air = demoAirData(c);
+    const tas = air.tasKt === null ? 'unavailable' : air.tasKt.toFixed(2) + ' kt';
+    setText(airReadout, (air.manual ? 'Manual' : 'ISA') + ' density ' + air.density.toFixed(3) + ' kg/m³ | TAS ' + tas);
+  }
+
+  const mslRange = h('input', {
+    type: 'range', min: String(DEMO_MSL_FT.min), max: String(DEMO_MSL_FT.max), step: '1',
+    class: 'fh-dev-mslrange', value: String(c.mslFt), 'aria-label': 'Demo MSL altitude slider (ft)',
+    oninput: (e: Event) => setMsl((e.target as HTMLInputElement).valueAsNumber, true),
+  }) as HTMLInputElement;
+  const mslNum = h('input', {
+    type: 'number', min: String(DEMO_MSL_FT.min), max: String(DEMO_MSL_FT.max), step: '1',
+    class: 'fh-in fh-dev-msl', value: String(c.mslFt), 'aria-label': 'Demo MSL altitude (ft)',
+    oninput: (e: Event) => setMsl((e.target as HTMLInputElement).valueAsNumber, false),
+    onchange: () => { mslNum.value = String(c.mslFt); },
+  }) as HTMLInputElement;
+  function setMsl(value: number, fromSlider: boolean): void {
+    if (!isFinite(value)) return;
+    c.mslFt = demoMslFt(value);
+    mslRange.value = String(c.mslFt);
+    if (fromSlider) mslNum.value = String(c.mslFt);
+    paintAirData();
+    save();
+    sim.tick(0);
+  }
+
+  const densityNum = h('input', {
+    type: 'number', min: String(DEMO_DENSITY_KG_M3.min), max: String(DEMO_DENSITY_KG_M3.max), step: 'any',
+    class: 'fh-in fh-dev-density', value: c.densityOverrideKgM3 === null ? '' : String(c.densityOverrideKgM3),
+    placeholder: 'ISA', 'aria-label': 'Demo density override (kg/m³)', title: 'Leave blank for ISA density from MSL altitude',
+    oninput: () => {
+      const value = demoDensityOverride(densityNum.valueAsNumber);
+      if (densityNum.value !== '' && value === null) return;
+      c.densityOverrideKgM3 = value;
+      paintAirData();
+      save();
+      sim.tick(0);
+    },
+    onchange: () => { densityNum.value = c.densityOverrideKgM3 === null ? '' : String(c.densityOverrideKgM3); },
+  }) as HTMLInputElement;
+  paintAirData();
 
   const windRange = h('input', { type: 'range', min: '0', max: '40', step: '1', value: String(c.windKt), class: 'fh-dev-aglrange', 'aria-label': 'Simulated wind', oninput: (e: Event) => setWind(Number((e.target as HTMLInputElement).value)) }) as HTMLInputElement;
   const windNum = h('input', { type: 'number', min: '0', max: '200', step: '1', value: String(c.windKt), class: 'fh-in fh-dev-agl', 'aria-label': 'Simulated wind speed', oninput: (e: Event) => setWind(Number((e.target as HTMLInputElement).value)) }) as HTMLInputElement;
@@ -258,6 +303,8 @@ export function mountDevPanel(container: HTMLElement, sim: SimulatedSource, prof
       row(lab('IAS'), iasRange, iasNum, lab('kt')),
       row(lab('Simulated weight (kg)'), weightNum),
       row(lab('AGL'), aglRange, aglNum, lab('ft')),
+      row(lab('MSL altitude'), mslRange, mslNum, lab('ft')),
+      row(lab('Density override (kg/m³)'), densityNum, airReadout),
       row(lab('Wind'), windRange, windNum, lab('kt')),
       namedRow, rawRow, row(lab('title'), title),
       row(toggle('connected', 'connected', 'fh-dev-connected'), toggle('in flight (not paused)', 'inFlight', 'fh-dev-inflight'), toggle('on ground', 'onGround', 'fh-dev-ground')),
@@ -278,7 +325,7 @@ export function mountDevPanel(container: HTMLElement, sim: SimulatedSource, prof
   return () => currentStop();
 }
 
-type SavedControls = Pick<SimControls, 'iasKt' | 'totalWeightKg' | 'aglFt' | 'windKt' | 'flapIndex' | 'flapCount' | 'title' | 'connected' | 'inFlight' | 'onGround'> & { demoProfileId: string | null; weightUnavailable: boolean };
+type SavedControls = Pick<SimControls, 'iasKt' | 'totalWeightKg' | 'aglFt' | 'mslFt' | 'densityOverrideKgM3' | 'windKt' | 'flapIndex' | 'flapCount' | 'title' | 'connected' | 'inFlight' | 'onGround'> & { demoProfileId: string | null; weightUnavailable: boolean };
 
 /** Where the panel keeps its control values between sessions. `load` may return anything; it is validated here. */
 export interface DevPanelStorage {
@@ -288,7 +335,7 @@ export interface DevPanelStorage {
 
 function saveControls(c: SimControls, storage: DevPanelStorage | undefined, demoProfileId: string | null, weightUnavailable: boolean): void {
   if (!storage) return;
-  storage.save({ demoProfileId, weightUnavailable, iasKt: c.iasKt, totalWeightKg: c.totalWeightKg, aglFt: c.aglFt, windKt: c.windKt, flapIndex: c.flapIndex, flapCount: c.flapCount, title: c.title, connected: c.connected, inFlight: c.inFlight, onGround: c.onGround });
+  storage.save({ demoProfileId, weightUnavailable, iasKt: c.iasKt, totalWeightKg: c.totalWeightKg, aglFt: c.aglFt, mslFt: c.mslFt, densityOverrideKgM3: c.densityOverrideKgM3, windKt: c.windKt, flapIndex: c.flapIndex, flapCount: c.flapCount, title: c.title, connected: c.connected, inFlight: c.inFlight, onGround: c.onGround });
 }
 
 function restoreControls(c: SimControls, storage: DevPanelStorage | undefined): void {
@@ -300,6 +347,8 @@ function restoreControls(c: SimControls, storage: DevPanelStorage | undefined): 
     if (typeof v === 'number' && isFinite(v) && v >= 0) c[k] = v;
   };
   num('iasKt'); num('aglFt'); num('windKt'); num('flapIndex'); num('flapCount');
+  c.mslFt = demoMslFt(r.mslFt);
+  c.densityOverrideKgM3 = demoDensityOverride(r.densityOverrideKgM3);
   if (r.totalWeightKg === null || (typeof r.totalWeightKg === 'number' && isFinite(r.totalWeightKg))) c.totalWeightKg = r.totalWeightKg as number | null;
   if (typeof r.title === 'string') c.title = r.title;
   for (const k of ['connected', 'inFlight', 'onGround'] as const) if (typeof r[k] === 'boolean') c[k] = r[k] as boolean;

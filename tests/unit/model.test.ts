@@ -57,7 +57,7 @@ describe('display model', () => {
     expect(at(88).suggestion).toEqual({ label: '4-3', direction: 'faster' });
     for(const ias of [25,24.5,19,0])expect(at(ias).suggestion).toEqual({label:'L',direction:'slower'});
     expect(at(-1).suggestion).toBeNull();
-    expect(at(200).suggestion).toBeNull();
+    expect(at(200).suggestion).toEqual({ label: '1', direction: 'faster' });
   });
 
   it('simple guidance clears invalid recommendations and uses raw IAS consistently in both views', () => {
@@ -124,7 +124,7 @@ describe('display model', () => {
     const lowInFlight = model(p, sample({ iasKt: 30, flapCount: 3 }));
     expect(lowInFlight.marker.pos).toBe(0);
     expect(lowInFlight.alert).toBe('LOW');
-    const fast = model(p, sample({ iasKt: 200, flapCount: 3 }));
+    const fast = model(p, sample({ iasKt: 200, tasKt: 200, flapCount: 3 }));
     expect(fast.marker.pos).toBe(1);
     expect(fast.alert).toBe('FAST');
   });
@@ -345,6 +345,9 @@ describe('ballast state, settings and selection', () => {
     expect(s.ui.simple_flap).toBe(false);
     expect(s.ui).toMatchObject({ opacity: 0.3, zoom: 3, compact: true, show_ballast: true, show_agl: true, show_transitions: false, show_wind: true, bar_shading: true });
     expect(normalizeSettings({ schema: SETTINGS_SCHEMA, ui: { bar_shading: false } }).ui.bar_shading).toBe(false);
+    expect(defaultSettings().ui.vne_ribbon_scale).toBe('dynamic');
+    expect(normalizeSettings({ schema: SETTINGS_SCHEMA, ui: { vne_ribbon_scale: 'fixed' } }).ui.vne_ribbon_scale).toBe('fixed');
+    expect(normalizeSettings({ schema: SETTINGS_SCHEMA, ui: { vne_ribbon_scale: 'other' } }).ui.vne_ribbon_scale).toBe('dynamic');
     expect(normalizeSettings({ schema: SETTINGS_SCHEMA, ui: { show_ballast: false, show_agl: false } }).ui).toMatchObject({ show_ballast: false, show_agl: false });
     expect(s.window).toEqual({ x: 1, y: 2, width: 3, height: 4 });
     expect(s.active_by_title).toEqual({ t: 'p' });
@@ -386,7 +389,7 @@ it('keeps the scale visible without stall IAS but never emits LOW from its estim
  expect(validateProfile(p).ok).toBe(true);
  const below=model(p,sample({iasKt:30,flapCount:4}));expect(below.barVisible).toBe(true);expect(below.marker.pos).toBe(0);expect(below.alert).toBeNull();
  expect(model(p,sample({iasKt:30,flapCount:4,flapIndex:2}),0,'live',60).simple.suggestion).toEqual({label:'1',direction:'slower'});
- expect(model(p,sample({iasKt:160,flapCount:4})).alert).toBe('FAST');
+ expect(model(p,sample({iasKt:160,tasKt:160,flapCount:4})).alert).toBe('FAST');
  p.vs_min={no_ballast_kt:40,max_ballast_kt:50};expect(model(p,sample({iasKt:30,flapCount:4})).alert).toBe('LOW');
  expect(model(p,sample({iasKt:30,flapCount:4,flapIndex:2}),0,'live',60).simple.suggestion).toEqual({label:'1',direction:'slower'});
 });

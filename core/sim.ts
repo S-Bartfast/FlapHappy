@@ -5,6 +5,10 @@ export interface SimSample {
   connected: boolean;
   inFlight: boolean;
   iasKt: number | null;
+  /** Optional true airspeed, knots (AIRSPEED TRUE); missing in older recordings. */
+  tasKt?: number | null;
+  /** Optional ambient density, kg/m³ (AMBIENT DENSITY). */
+  airDensityKgM3?: number | null;
   /** True only for a held complete sample during confirmed simulator pause. */
   pauseSnapshot?: true;
   /** Distinguishes successive live flights, including reloads of the same aircraft. */
@@ -31,6 +35,8 @@ export function emptySample(t = 0): SimSample {
     connected: false,
     inFlight: false,
     iasKt: null,
+    tasKt: null,
+    airDensityKgM3: null,
     totalWeightKg: null,
     aglFt: null,
     windKt: null,

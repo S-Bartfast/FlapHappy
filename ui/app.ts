@@ -608,6 +608,12 @@ export class App {
     this.renderAll();
   }
 
+  setVneRibbonScale(scale: import('../core/types').VneRibbonScale): void {
+    this.settings.ui.vne_ribbon_scale = scale === 'fixed' ? 'fixed' : 'dynamic';
+    this.persistSoon();
+    this.renderAll();
+  }
+
   setBarShading(on: boolean): void {
     this.settings.ui.bar_shading = on;
     this.persistSoon();
@@ -710,6 +716,7 @@ export class App {
       windUnit: this.displayUnits.wind_unit,
       agl: this.settings.agl,
       groupHiddenFlapLabels: this.settings.ui.group_hidden_flap_labels,
+      vneRibbonScale: this.settings.ui.vne_ribbon_scale,
     });
   }
 

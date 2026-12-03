@@ -136,6 +136,8 @@ export function validateProfile(p: Profile, opts: ValidateOptions = {}): Validat
     for (const end of ends) {
       const v = b[end.key];
       for (let i = 1; i < v.length; i++) {
+        // TAS and IAS are not comparable boundary speeds.
+        if (i === v.length - 1) continue;
         const cur = v[i];
         const prev = v[i - 1];
         if (!isNum(cur) || !isNum(prev)) continue;

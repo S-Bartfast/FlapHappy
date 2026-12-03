@@ -151,6 +151,8 @@ export class SimConnectSource implements DataSource {
     num('TOTAL WEIGHT', 'kilograms');
     num('PLANE ALT ABOVE GROUND', 'feet');
     num('AMBIENT WIND VELOCITY', 'knots');
+    num('AIRSPEED TRUE', 'knots');
+    num('AMBIENT DENSITY', 'slugs per cubic feet');
     h.addToDataDefinition(DEF_MAIN, 'TITLE', null, SimConnectDataType.STRING256);
 
     h.subscribeToSystemEvent(EV_PAUSE, 'Pause_EX1');
@@ -172,6 +174,9 @@ export class SimConnectSource implements DataSource {
         const weight = r.readFloat64();
         const agl = r.readFloat64();
         const wind = r.readFloat64();
+        const tas = r.readFloat64();
+        // Native SDK density is slug/ft³; normalize once at the adapter.
+        const density = r.readFloat64() * 515.3788184;
         const title = r.readString256();
         this.lastDataAt = Date.now();
         if (this.last.aircraftTitle && title !== this.last.aircraftTitle) {
@@ -182,6 +187,8 @@ export class SimConnectSource implements DataSource {
           connected: true,
           inFlight: true,
           iasKt: ias,
+          tasKt: typeof tas === 'number' && isFinite(tas) && tas >= 0 ? tas : null,
+          airDensityKgM3: typeof density === 'number' && isFinite(density) && density > 0 ? density : null,
           totalWeightKg: isFinite(weight) && weight > 0 ? weight : null,
           flapIndex: idx,
           // FLAPS NUM HANDLE POSITIONS excludes the retracted position: indexes run 0..count.
