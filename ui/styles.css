@@ -195,8 +195,7 @@ button, input, select { font-family: inherit; font-size: 14px; }
 .fh-maxrow .fh-rowname, .fh-minrow .fh-rowname { position: absolute; left: 6px; width: auto; }
 .fh-speedrow.fh-minrow { padding-left: 92px; padding-right: 92px; }
 .fh-minrow > :last-child { margin-right: 0; }
-.fh-maxrow.fh-speedrow { justify-content: space-between; flex-wrap: wrap; }
-.fh-maxrow .fh-rowname { position: static; flex: none; }
+.fh-maxrow.fh-speedrow { justify-content: center; flex-wrap: wrap; padding-left: 120px; padding-right: 120px; }
 .fh-vneval { display: flex; align-items: center; margin-right: 0; flex-wrap: wrap; min-width: 0; }
 .fh-vne-scale { max-width: 100%; }
 .fh-scale-notice { display: none; position: absolute; left: 112px; top: 1px; color: #b6c1cf; font-size: 13px; line-height: 14px; pointer-events: none; }
