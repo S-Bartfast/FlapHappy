@@ -55,10 +55,10 @@ describe('main-process panel session', () => {
     expect((await runtime.settings()).ballast_by_profile[next.id]).toBeUndefined();
     const changedSettings=await runtime.settings();
     changedSettings.height='m';changedSettings.weight_unit='lb';changedSettings.agl={bottom_m:10,top_m:500,low_m:100,high_m:300};
-    changedSettings.ui.show_agl=false;changedSettings.ui.show_wind=false;changedSettings.ui.show_transitions=true;changedSettings.ui.bar_shading=false;
+    changedSettings.ui.vne_ribbon_scale='fixed';changedSettings.ui.show_agl=false;changedSettings.ui.show_wind=false;changedSettings.ui.show_transitions=true;changedSettings.ui.bar_shading=false;
     await runtime.updateSettings(changedSettings);
     runtime.sample(sample({aircraftTitle:'second',aglFt:600,windKt:17}),1400);
-    expect(runtime.getState()).toMatchObject({height:'m',weightUnit:'lb',agl:changedSettings.agl,showAgl:false,showWind:false,showTransitions:true,barShading:false,sample:{aglFt:600,windKt:17}});
+    expect(runtime.getState()).toMatchObject({height:'m',weightUnit:'lb',agl:changedSettings.agl,showAgl:false,showWind:false,showTransitions:true,vneRibbonScale:'fixed',barShading:false,sample:{aglFt:600,windKt:17}});
     expect((await runtime.settings()).last_profile_id).toBe(next.id);
     expect((await runtime.settings()).ballast_by_profile[p.id]).toBe(0.75);
     await runtime.flush();

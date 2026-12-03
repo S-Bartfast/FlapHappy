@@ -40,8 +40,10 @@ export interface Profile {
   handle_count: number | null;
   vs_min: Speed;
   transitions: Array<Speed & { exclude_from_display?: boolean }>;
-  /** Knots. Saved files store this as a single `vne_ms`, with no ballast split. */
+  /** True airspeed in knots. Saved files store this as a single `vne_ms`, with no ballast split. */
   vne: number | null;
+  /** Optional historical file metadata. VNE is TAS regardless of this field. */
+  vne_kind?: 'tas';
   /** Loaded flying weights for the existing light/heavy speed columns (kg). */
   weight_kg: { light: number | null; heavy: number | null };
   /** Manual ballast settings used only when either loaded-weight anchor is missing. */
@@ -92,6 +94,8 @@ export interface WindowBounds {
   height: number;
 }
 
+export type VneRibbonScale = 'dynamic' | 'fixed';
+
 export interface Settings {
   schema: typeof SETTINGS_SCHEMA;
   last_profile_id: string | null;
@@ -126,6 +130,8 @@ export interface Settings {
     highlight_recommended: boolean;
     /** The wind speed drawn on the AGL bar. */
     show_wind: boolean;
+    /** Dynamic span from stall to density-equivalent IAS VNE, or fixed nominal IAS range. */
+    vne_ribbon_scale: VneRibbonScale;
     /** Cylinder shading on the IAS and AGL fills, including the white end line. */
     bar_shading: boolean;
   };
