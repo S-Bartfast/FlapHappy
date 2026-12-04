@@ -256,6 +256,21 @@ describe('profile library: presets, import and export', () => {
     expect(await about.getByRole('button',{name:'Report a problem'}).count()).toBe(1);
     expect(await about.evaluate(e=>{const b=e.getBoundingClientRect();return b.left>=0&&b.right<=innerWidth&&e.scrollWidth<=e.clientWidth+1})).toBe(true);
     expect(await page.locator('dialog[open]').count()).toBe(0);
+    // Restore the original nominal logo size while proving it remains contained
+    // when a small window gives the inline section less than 190px of usable space.
+    for (const size of [{width:1366,height:768},{width:1920,height:1080},{width:2160,height:3840},{width:480,height:360},{width:210,height:360}]) {
+      await page.setViewportSize(size);
+      const bounds = await about.locator('img').evaluate((img:HTMLImageElement) => {
+        const b=img.getBoundingClientRect(), parent=img.parentElement!.getBoundingClientRect();
+        return {width:b.width,height:b.height,naturalRatio:img.naturalWidth/img.naturalHeight,
+          contained:b.left>=parent.left-1&&b.right<=Math.min(parent.right,innerWidth)+1};
+      });
+      expect(bounds.contained).toBe(true);
+      expect(bounds.width/bounds.height).toBeCloseTo(bounds.naturalRatio,2);
+      if (size.width>=480) expect(bounds.width).toBeCloseTo(190,1);
+      else expect(bounds.width).toBeLessThan(190);
+    }
+    await page.setViewportSize({width:480,height:360});
     // Read the real Chromium clipboard, not merely the command's success flag.
     // Seed a previous value so copying nothing or stale text fails the assertion.
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: env.url });

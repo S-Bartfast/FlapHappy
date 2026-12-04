@@ -1094,7 +1094,10 @@ it.skipIf(!canRun)('expands About inline in the native main window without losin
     expect(await about.isVisible()).toBe(false);
     await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setSize(480,360));
     await toggle.focus();await page.keyboard.press('Enter');await about.waitFor();
-    expect(await about.locator('.fh-about-ver').textContent()).toBe('Version 1.1.0');
+    const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
+    expect(version).toMatch(/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)*$/);
+    expect(await app.evaluate(({app}) => app.getVersion())).toBe(version);
+    expect(await about.locator('.fh-about-ver').textContent()).toBe('Version ' + version);
     expect(await about.locator('img').evaluate(async (e:HTMLImageElement)=>{await e.decode();return e.complete&&e.naturalWidth>0})).toBe(true);
     expect(await about.evaluate(e=>{const b=e.getBoundingClientRect();return b.left>=0&&b.right<=innerWidth&&e.scrollWidth<=e.clientWidth+1})).toBe(true);
     expect(await page.locator('dialog[open]').count()).toBe(0);
@@ -1104,7 +1107,7 @@ it.skipIf(!canRun)('expands About inline in the native main window without losin
     });
     await about.getByRole('button',{name:'Copy version info'}).click();
     await page.waitForFunction(()=>document.querySelector('.fh-about-copy')?.textContent==='Copied');
-    expect(await app.evaluate(() => (globalThis as any).__aboutClipboardText)).toMatch(/^Flap Happy 1\.1\.0\nPlatform: .+\nData source: simulated$/);
+    expect(await app.evaluate(() => (globalThis as any).__aboutClipboardText)).toBe('Flap Happy ' + version + '\nPlatform: ' + process.platform + '\nData source: simulated');
     await toggle.focus();await page.keyboard.press('Space');await about.waitFor({state:'hidden'});
     expect(await toggle.evaluate(e=>document.activeElement===e)).toBe(true);
     expect(await field.inputValue()).toBe('My draft');expect(await page.evaluate(()=>(window as any).__flapHappy.app.unsaved)).toEqual(before);
