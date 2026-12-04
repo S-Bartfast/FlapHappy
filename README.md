@@ -45,6 +45,7 @@ The previous experimental windowless launch flag is no longer a windowless mode.
 In Settings → Window and app, enable **Auto-hide from external views (in-sim panel only)**. It defaults off. Reinstall the cockpit panel from Settings to update an older installed wrapper. The panel stays loaded and becomes visible again in cockpit view. The desktop display is unaffected. The implementation recognizes the SDK's named chase, fixed, environment, showcase and drone states; ambiguous/unknown values remain visible. The [MSFS 2024 Camera Variables documentation](https://docs.flightsimulator.com/msfs2024/retail/programming-apis/simvars/camera-variables/) inconsistently describes value 9, so it is not used as proof of an external view. Live MSFS and VR validation is still needed.
 ### First use
 1. Click **Settings and profiles** in the main window. The same button becomes **Close settings**.
+   The **Settings** and **Profile** sections start expanded and can be collapsed independently, just like the other sections. Their open/closed choices are remembered across restarts; collapsing Profile does not discard or save its draft. Save remains available in the editor header.
    Only one **Save** button is shown; closing the editor retains an unsaved profile draft for later saving.
    Display preferences apply immediately and are saved after a short pause or on close; they do not require profile Save.
    The active flight profile follows the main session even while editing; an earlier aircraft's retained draft can

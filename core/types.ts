@@ -116,6 +116,9 @@ export interface Settings {
     zoom: number;
     demo_mode: boolean;
     external_panel_on_launch: boolean;
+    /** Disclosure state in the desktop editor; not a profile or panel preference. */
+    settings_section_open: boolean;
+    profile_section_open: boolean;
     /** The ballast slider on the display. */
     show_ballast: boolean;
     /** The height bar on the display. */

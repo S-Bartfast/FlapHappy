@@ -290,6 +290,56 @@ describe('profile library: presets, import and export', () => {
     await page.close();
   });
 
+  it('collapses Settings and Profile independently, preserving draft, validation and keyboard access', async () => {
+    const page = await env.newPage('?seed=demo', { width: 1100, height: 1000 });
+    await page.click('.fh-cog');
+    const settings = page.locator('.fh-settings-details'), profile = page.locator('.fh-profile-details');
+    const settingsSummary = settings.locator('summary'), profileSummary = profile.locator('summary');
+    const field = page.locator('[data-path="flaps[0].label"]');
+    const speed = settings.locator('.fh-toggles');
+    await field.waitFor();
+    expect(await settings.getAttribute('open')).not.toBeNull();
+    expect(await profile.getAttribute('open')).not.toBeNull();
+    await field.fill('');
+    await page.waitForFunction(() => !!document.querySelector('.fh-issues li.error'));
+    const draft = await page.evaluate(() => (window as any).__flapHappy.app.unsaved);
+    await settingsSummary.focus(); await page.keyboard.press('Enter'); await speed.waitFor({state:'hidden'});
+    expect(await field.isVisible()).toBe(true);
+    expect(await settingsSummary.evaluate(e=>document.activeElement===e)).toBe(true);
+    await page.keyboard.press('Tab');
+    expect(await profileSummary.evaluate(e=>document.activeElement===e)).toBe(true);
+    await page.keyboard.press('Space'); await field.waitFor({state:'hidden'});
+    expect(await page.locator('.fh-settings .fh-save').isVisible()).toBe(true);
+    expect(await page.locator('.fh-settings .fh-savestate').textContent()).toBe('Unsaved');
+    expect(await page.locator('.fh-about-details').getAttribute('open')).toBeNull();
+    await settingsSummary.click(); await speed.waitFor();
+    await settings.getByRole('button',{name:'km/h', exact:true}).click();
+    expect(await profile.getAttribute('open')).toBeNull();
+    expect(await page.evaluate(()=> (window as any).__flapHappy.app.unsaved)).toEqual(draft);
+    await page.click('.fh-settings .fh-back');
+    await page.click('.fh-cog');
+    expect(await settings.getAttribute('open')).not.toBeNull();
+    expect(await profile.getAttribute('open')).toBeNull();
+    await profileSummary.click(); await field.waitFor();
+    expect(await field.inputValue()).toBe('');
+    expect(await page.locator('.fh-issues li.error').count()).toBeGreaterThan(0);
+    expect(await page.evaluate(()=> (window as any).__flapHappy.app.unsaved)).toEqual(draft);
+    for (const size of [{width:1366,height:768},{width:480,height:360},{width:390,height:844},{width:768,height:1366}]) {
+      await page.setViewportSize(size);
+      for (const section of [settings, profile]) {
+        expect(await section.evaluate(e=>{const b=e.getBoundingClientRect();return b.left>=0 && b.right<=innerWidth+1 && e.scrollWidth<=e.clientWidth+1})).toBe(true);
+        expect(await section.locator('summary').isVisible()).toBe(true);
+      }
+    }
+    // Drag/drop or Open confirmations remain discoverable while Profile is closed.
+    await profileSummary.click();
+    await page.evaluate(() => (window as any).__flapHappy.app.importText('{}', 'invalid.json'));
+    await page.locator('.fh-importbox.bad').waitFor();
+    await page.locator('.fh-importbox.bad').getByRole('button',{name:'Dismiss'}).click();
+    expect(await profile.getAttribute('open')).toBeNull();
+    await page.close();
+  });
+
   it('import lands as a draft the user must accept; an existing id is reused; bad files are rejected', async () => {
     const page = await env.newPage('?seed=demo', { width: 1100, height: 1000 });
     const good = exportProfileJson(makeProfile(3, { id: 'as33-18-gf' }));

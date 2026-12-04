@@ -136,7 +136,7 @@ button, input, select { font-family: inherit; font-size: 14px; }
 /* --------------------------------------------------------- Settings editor */
 .fh-settings-host { display: none; }
 .fh-settings { width:100%; min-width:0; margin:0; padding-bottom: 40px; }
-.fh-sethead { display: flex; align-items: center; margin-bottom: 8px; }
+.fh-sethead { display: flex; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
 .fh-sethead .fh-back { margin-left: 0; }
 .fh-settitle { font-size: 18px; font-weight: 600; margin-left: 14px; flex: 1; }
 .fh-savestate { color: #8da0b6; font-size: 13px; }
@@ -239,6 +239,14 @@ button, input, select { font-family: inherit; font-size: 14px; }
 .fh-issues li.warning { color: #ffd08a; }
 .fh-details { margin: 12px 0; background: #0f151d; border: 1px solid #1e2937; border-radius: 8px; padding: 6px 12px; }
 .fh-details summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+.fh-settings-details summary:focus-visible, .fh-profile-details summary:focus-visible { outline: 2px solid #8fc2ee; outline-offset: 2px; }
+.fh-settings-details .fh-toggles { margin: 6px 0; }
+@media(max-width:500px){
+  .fh-settings-details, .fh-profile-details { padding-left: 8px; padding-right: 8px; }
+  .fh-profile-details .fh-speedrow.fh-minrow, .fh-profile-details .fh-maxrow.fh-speedrow { padding: 4px 6px; }
+  .fh-profile-details .fh-maxrow .fh-rowname, .fh-profile-details .fh-minrow .fh-rowname { position: static; flex-basis: 100%; }
+  .fh-settings-details .fh-optrow .fh-beside { margin-left: 6px; }
+}
 .fh-arow { display: flex; align-items: center; margin: 5px 0; }
 .fh-arow > label:first-child { width: 330px; color: #9fb0c3; }
 .fh-aglfield { display: flex; align-items: center; }

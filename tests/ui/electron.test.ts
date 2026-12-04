@@ -1149,6 +1149,66 @@ it.skipIf(!canRun)('expands About inline in the native main window without losin
   }finally{await app.close();fs.rmSync(ud,{recursive:true,force:true});}
 });
 
+it.skipIf(!canRun)('remembers independent Settings and Profile disclosure states across editor close and app restart', async () => {
+  const ud = fs.mkdtempSync(path.join(os.tmpdir(),'fh-section-disclosures-'));
+  const fixture = makeProfile(3,{id:'disclosures-custom'});
+  fs.mkdirSync(path.join(ud,'profiles'));
+  const file = path.join(ud,'profiles',fixture.id+'.json');
+  const original = exportProfileJson(fixture);
+  fs.writeFileSync(file, original);
+  // Old preferences have neither new field.
+  fs.writeFileSync(path.join(ud,'settings.json'),JSON.stringify({schema:'flaphappy.settings/1',last_profile_id:fixture.id,active_by_title:{'Simulated glider':fixture.id}}));
+  let session = await launch(ud);
+  try {
+    let page = session.page;
+    const find = (name:string) => page.locator('.fh-'+name+'-details');
+    await page.click('.fh-main-settings');
+    const field = () => page.locator('[data-path="flaps[0].label"]');
+    await field().waitFor();
+    expect(await find('settings').getAttribute('open')).not.toBeNull();
+    expect(await find('profile').getAttribute('open')).not.toBeNull();
+    await field().fill('My draft');
+    await find('profile').locator('summary').focus(); await page.keyboard.press('Space');
+    await field().waitFor({state:'hidden'});
+    expect(await page.locator('.fh-settings .fh-save').isVisible()).toBe(true);
+    expect(await find('settings').getAttribute('open')).not.toBeNull();
+    await page.click('.fh-main-settings'); await page.click('.fh-main-settings');
+    expect(await find('profile').getAttribute('open')).toBeNull();
+    await find('profile').locator('summary').focus(); await page.keyboard.press('Enter'); await field().waitFor();
+    expect(await field().inputValue()).toBe('My draft');
+    expect(fs.readFileSync(file,'utf8')).toBe(original);
+    await page.click('.fh-settings .fh-save');
+    await page.waitForFunction(()=>document.querySelector('.fh-settings .fh-savestate')?.textContent==='Saved and applied');
+    await session.app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setSize(480,360));
+    await find('settings').locator('summary').click();
+    expect(await find('settings').getAttribute('open')).toBeNull();
+    expect(await find('profile').getAttribute('open')).not.toBeNull();
+    await session.app.close();
+    const settingsPath = path.join(ud,'settings.json');
+    const read = ()=>JSON.parse(fs.readFileSync(settingsPath,'utf8')).ui;
+    expect(read()).toMatchObject({settings_section_open:false,profile_section_open:true});
+    session = await launch(ud); page=session.page;
+    await page.click('.fh-main-settings');
+    await field().waitFor();
+    expect(await find('settings').getAttribute('open')).toBeNull();
+    expect(await find('profile').getAttribute('open')).not.toBeNull();
+    expect(await field().inputValue()).toBe('My draft');
+    await find('settings').locator('summary').click();
+    await find('profile').locator('summary').click();
+    await session.app.close();
+    expect(read()).toMatchObject({settings_section_open:true,profile_section_open:false});
+    session = await launch(ud); page=session.page;
+    await page.click('.fh-main-settings');
+    expect(await find('settings').getAttribute('open')).not.toBeNull();
+    expect(await find('profile').getAttribute('open')).toBeNull();
+    expect(await field().isVisible()).toBe(false);
+    expect(await find('profile').locator('summary').isVisible()).toBe(true);
+  } finally {
+    await session.app.close().catch(()=>{});
+    fs.rmSync(ud,{recursive:true,force:true});
+  }
+});
+
 it.skipIf(!canRun)('seeds all eleven exact WSG profiles and restores only missing files on restart', async () => {
   const ud = fs.mkdtempSync(path.join(os.tmpdir(), 'fh-wsg-snapshot-seed-'));
   const dir = path.join(ud, 'profiles');
