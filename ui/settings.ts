@@ -45,10 +45,13 @@ export class SettingsView {
   private disposed = false;
   private liveValidationContext = '';
 
-  private settingsBar: HTMLElement;
   private profileBar: HTMLElement;
-  private settingsSection: HTMLDetailsElement;
-  private profileSection: HTMLDetailsElement;
+  private optionsBody: HTMLElement;
+  private profileBody: HTMLElement;
+  private profileRow: HTMLElement;
+  private saveBar: HTMLElement;
+  private profileStatus: HTMLElement;
+  private profileHint: HTMLElement;
   private banner: HTMLElement;
   private table: HTMLElement;
   private tools: HTMLElement;
@@ -64,45 +67,61 @@ export class SettingsView {
   constructor(private app: App) {
     this.saveBtn = h('button', { class: 'fh-btn fh-save', type: 'button', disabled: true, onclick: () => void this.saveNow() }, 'Save') as HTMLButtonElement;
     this.saveState = h('span', { class: 'fh-savestate' });
-    this.settingsBar = h('div', { class: 'fh-settings-bar' });
-    this.profileBar = h('div', { class: 'fh-pbar' });
-    this.banner = h('div', { class: 'fh-banner' });
+    // Created once, so re-rendering their contents never collapses an open section.
+    this.optionsBody = h('div', { class: 'fh-section-body' });
+    this.profileRow = h('div', { class: 'fh-profilerow' });
+    // Shown in the title only while the section is collapsed (see styles.css).
+    this.profileStatus = h('span', { class: 'fh-profile-status' });
     this.table = h('div', { class: 'fh-table' });
     this.tools = h('div', { class: 'fh-tools' });
     this.panel = h('div', { class: 'fh-subpanel' });
-    this.liveLine = h('div', { class: 'fh-liveline' });
+    // The profile row, flap table and its tools are persistent children, each refilled on its own.
     this.validBox = h('div', { class: 'fh-validbox' });
+    // Save and its status: in the main window they sit in the Profile section's title, open or collapsed, so
+    // they are always visible. The harness keeps them in its title bar.
+    this.saveBar = h('span', { class: 'fh-savebar' }, this.saveState, this.saveBtn);
+    this.profileBody = h('div', { class: 'fh-section-body' }, this.profileRow, this.table, this.tools, this.panel, this.validBox);
+    this.profileHint = h('div', { class: 'fh-pbar-hint' });
+    const profileTitle = h('summary', null, 'Profile', this.profileStatus, app.info.mainWindow ? this.saveBar : null);
+    const profileDetails = h('details', { class: 'fh-details fh-profile-details', open: app.settings.ui.profile_section_open }, profileTitle, this.profileBody) as HTMLDetailsElement;
+    const optionsDetails = h('details', { class: 'fh-details fh-options-details', open: app.settings.ui.settings_section_open }, h('summary', null, 'Settings'), this.optionsBody) as HTMLDetailsElement;
+    for (const [details, key] of [[optionsDetails, 'settings_section_open'], [profileDetails, 'profile_section_open']] as const) {
+      const remember = () => {
+        if (this.disposed || app.settings.ui[key] === details.open) return;
+        app.settings.ui[key] = details.open;
+        app.persistSoon();
+      };
+      // Publish the preference in the activation itself: the native toggle
+      // event is queued and an immediate window close could otherwise lose it.
+      details.querySelector('summary')!.addEventListener('click', event => {
+        if (event.defaultPrevented || (event.target as Element).closest('button, a, input, select, textarea')) return;
+        event.preventDefault();
+        details.open = !details.open;
+        remember();
+      });
+      details.addEventListener('toggle', remember);
+    }
+    this.profileBar = h(
+      'div',
+      { class: 'fh-pbar' },
+      optionsDetails,
+      profileDetails,
+      this.profileHint,
+    );
+    this.banner = h('div', { class: 'fh-banner' });
+    this.liveLine = h('div', { class: 'fh-liveline' });
     this.advanced = h('div', { class: 'fh-advanced' });
     this.appBox = h('div', { class: 'fh-appbox' });
 
-    // Keep the disclosure elements themselves mounted when units, drafts or
-    // validation rebuild their contents. Native summary supplies keyboard and
-    // assistive-technology semantics without a second custom toggle.
-    this.settingsSection = h('details', { class: 'fh-details fh-settings-details', open: app.settings.ui.settings_section_open },
-      h('summary', null, 'Settings'), this.settingsBar) as HTMLDetailsElement;
-    this.profileSection = h('details', { class: 'fh-details fh-profile-details', open: app.settings.ui.profile_section_open },
-      h('summary', null, 'Profile'), this.profileBar, this.table, this.tools, this.panel, this.liveLine, this.validBox) as HTMLDetailsElement;
-    for (const section of [this.settingsSection, this.profileSection]) {
-      // Native summary activation (mouse, keyboard or assistive technology)
-      // queues the toggle notification. Apply and publish the preference in
-      // the activation itself so a quick native window close cannot lose it.
-      section.querySelector('summary')!.addEventListener('click', (event) => {
-        event.preventDefault();
-        section.open = !section.open;
-        this.rememberSections();
-      });
-      section.addEventListener('toggle', () => this.rememberSections());
-    }
+    const back = app.info.mainWindow ? null : h('button', { class: 'fh-btn fh-back', type: 'button', onclick: () => this.close() }, '← Back to display');
 
-    const back = app.info.mainWindow ? null : h('button', { class: 'fh-btn fh-back', type: 'button', onclick: () => this.close() }, '\u2190 Back to display');
     this.el = h(
       'div',
       { class: 'fh-settings' },
-      h('div', { class: 'fh-sethead' }, back, h('div', { class: 'fh-settitle' }, 'Settings and profiles'), this.saveState, this.saveBtn),
-      this.settingsSection,
-      // Import confirmation is not hidden inside the Profile disclosure.
+      app.info.mainWindow ? null : h('div', { class: 'fh-sethead' }, back, h('div', { class: 'fh-settitle' }, 'Settings'), this.saveBar),
+      this.liveLine,
+      this.profileBar,
       this.banner,
-      this.profileSection,
       this.advanced,
       this.appBox,
       this.aboutSection(),
@@ -129,20 +148,7 @@ export class SettingsView {
     this.updateLive();
   }
 
-  private rememberSections(): void {
-    if (this.disposed) return;
-    const ui = this.app.settings.ui;
-    const settingsOpen = this.settingsSection.open, profileOpen = this.profileSection.open;
-    if (ui.settings_section_open === settingsOpen && ui.profile_section_open === profileOpen) return;
-    ui.settings_section_open = settingsOpen;
-    ui.profile_section_open = profileOpen;
-    this.app.persistSoon();
-  }
-
   dispose(): void {
-    // Native toggle events are queued; also capture the current state when
-    // closing the editor immediately after toggling a section.
-    this.rememberSections();
     this.disposed = true;
     this.endDrag();
     if (this.dirty && this.draft) this.app.setUnsaved(this.draft, this.weightMode);
@@ -264,8 +270,9 @@ export class SettingsView {
 
   private renderProfileBar(): void {
     const app = this.app;
-    clear(this.settingsBar);
-    clear(this.profileBar);
+    clear(this.optionsBody);
+    clear(this.profileRow);
+    clear(this.profileHint);
     const files = app.host.capabilities.files;
     const unit = app.displayUnits.units;
     const height = app.displayUnits.height;
@@ -281,14 +288,15 @@ export class SettingsView {
     const sw = (cls: string, on: boolean, label: string, set: (v: boolean) => void, enabled = true) =>
       h('label', { class: 'fh-slide' + (enabled ? '' : ' off') }, h('input', { type: 'checkbox', class: cls, 'aria-label': label, checked: on, disabled: !enabled, onchange: (e: Event) => set((e.target as HTMLInputElement).checked) }), h('span', { class: 'fh-slidetrack' }, h('span', { class: 'fh-slideknob' })));
     const row = (label: string, control: HTMLElement, enabled = true) => h('div', { class: 'fh-optrow' }, h('span', { class: 'fh-unitlab' + (enabled ? '' : ' off') }, label), control);
-    const toggles = h('div', { class: 'fh-toggles' }, h('div', { class: 'fh-optrow' }, h('span', { class: 'fh-unitlab' }, 'Speed'), h('span', { class: 'fh-units' }, unitBtn('kt', 'kt'), unitBtn('kmh', 'km/h'), unitBtn('mph', 'mph'))), h('div', { class: 'fh-optrow' }, h('span', { class: 'fh-unitlab' }, 'Altitude'), h('span', { class: 'fh-units fh-height' }, heightBtn('ft', 'ft'), heightBtn('m', 'm'))), row('Weight', h('span', { class: 'fh-units' }, weightBtn('kg'), weightBtn('lb'))), row('Wind units', h('span', { class: 'fh-units' }, windBtn('auto', 'Follow airspeed'), windBtn('kt', 'kt'), windBtn('mps', 'm/s'))), row('VNE ribbon scale', h('select', { class: 'fh-in fh-vne-scale', 'aria-label': 'VNE ribbon scale', onchange: (e: Event) => app.setVneRibbonScale((e.target as HTMLSelectElement).value === 'fixed' ? 'fixed' : 'dynamic') }, h('option', { value: 'dynamic', selected: u.vne_ribbon_scale !== 'fixed' }, 'Dynamic IAS limit'), h('option', { value: 'fixed', selected: u.vne_ribbon_scale === 'fixed' }, 'Fixed scale'))), row('Group hidden flap labels', sw('fh-group-hidden-labels', u.group_hidden_flap_labels, 'Group hidden flap labels', (v) => app.setGroupHiddenFlapLabels(v))), row('Simple flap indicator', sw('fh-simple-flap', u.simple_flap, 'Simple flap indicator', (v) => { const focused = document.activeElement?.classList.contains('fh-simple-flap'); app.setSimpleFlap(v); this.renderProfileBar(); if (focused) this.settingsBar.querySelector<HTMLInputElement>('.fh-simple-flap')?.focus(); })), row('Flap transitions', sw('fh-show-transitions', u.show_transitions, 'Flap transitions', (v) => app.setShowTransitions(v), !u.simple_flap), !u.simple_flap), row('Highlight suggested flap', sw('fh-highlight-recommended', u.highlight_recommended, 'Highlight suggested flap', (v)=>app.setHighlightRecommended(v))), row('Weight / ballast bar', sw('fh-show-ballast', u.show_ballast, 'Weight / ballast bar', (v) => app.setShowBallast(v))), h('div', { class: 'fh-optrow' }, h('span', { class: 'fh-unitlab' }, 'AGL bar'), sw('fh-show-agl', u.show_agl, 'AGL bar', (v) => { app.setShowAgl(v); this.renderProfileBar(); }), h('span', { class: 'fh-unitlab fh-beside' + (u.show_agl ? '' : ' off') }, 'Wind speed'), sw('fh-show-wind', u.show_wind, 'Wind speed', (v) => app.setShowWind(v), u.show_agl)));
+    const toggles = h('div', { class: 'fh-toggles' }, h('div', { class: 'fh-optrow' }, h('span', { class: 'fh-unitlab' }, 'Speed'), h('span', { class: 'fh-units' }, unitBtn('kt', 'kt'), unitBtn('kmh', 'km/h'), unitBtn('mph', 'mph'))), h('div', { class: 'fh-optrow' }, h('span', { class: 'fh-unitlab' }, 'Altitude'), h('span', { class: 'fh-units fh-height' }, heightBtn('ft', 'ft'), heightBtn('m', 'm'))), row('Weight', h('span', { class: 'fh-units' }, weightBtn('kg'), weightBtn('lb'))), row('Wind units', h('span', { class: 'fh-units' }, windBtn('auto', 'Follow airspeed'), windBtn('kt', 'kt'), windBtn('mps', 'm/s'))), row('VNE ribbon scale', h('select', { class: 'fh-in fh-vne-scale', 'aria-label': 'VNE ribbon scale', onchange: (e: Event) => app.setVneRibbonScale((e.target as HTMLSelectElement).value === 'fixed' ? 'fixed' : 'dynamic') }, h('option', { value: 'dynamic', selected: u.vne_ribbon_scale !== 'fixed' }, 'Dynamic IAS limit'), h('option', { value: 'fixed', selected: u.vne_ribbon_scale === 'fixed' }, 'Fixed scale'))), row('Group hidden flap labels', sw('fh-group-hidden-labels', u.group_hidden_flap_labels, 'Group hidden flap labels', (v) => app.setGroupHiddenFlapLabels(v))), row('Simple flap indicator', sw('fh-simple-flap', u.simple_flap, 'Simple flap indicator', (v) => { const focused = document.activeElement?.classList.contains('fh-simple-flap'); app.setSimpleFlap(v); this.renderProfileBar(); if (focused) this.profileBar.querySelector<HTMLInputElement>('.fh-simple-flap')?.focus(); })), row('Flap transitions', sw('fh-show-transitions', u.show_transitions, 'Flap transitions', (v) => app.setShowTransitions(v), !u.simple_flap), !u.simple_flap), row('Highlight suggested flap', sw('fh-highlight-recommended', u.highlight_recommended, 'Highlight suggested flap', (v)=>app.setHighlightRecommended(v))), row('Weight / ballast bar', sw('fh-show-ballast', u.show_ballast, 'Weight / ballast bar', (v) => app.setShowBallast(v))), h('div', { class: 'fh-optrow' }, h('span', { class: 'fh-unitlab' }, 'AGL bar'), sw('fh-show-agl', u.show_agl, 'AGL bar', (v) => { app.setShowAgl(v); this.renderProfileBar(); }), h('span', { class: 'fh-unitlab fh-beside' + (u.show_agl ? '' : ' off') }, 'Wind speed'), sw('fh-show-wind', u.show_wind, 'Wind speed', (v) => app.setShowWind(v), u.show_agl)));
     this.saveAsBtn = files ? h('button', { class: 'fh-btn fh-saveas', type: 'button', disabled: !canSaveWeightMode(this.draft, this.weightMode), onclick: () => void this.saveAs() }, 'Save As...') as HTMLButtonElement : null;
     const profile = h('div', { class: 'fh-prow' }, h('label', null, 'Profile'), shown, files ? h('button', { class: 'fh-btn fh-open', type: 'button', onclick: () => void this.openFile() }, 'Open...') : null, this.saveAsBtn, app.host.capabilities.openFolder ? h('button', { class: 'fh-btn', type: 'button', onclick: () => app.host.openProfilesFolder() }, 'Open profiles folder') : null);
-    this.settingsBar.appendChild(toggles);
-    if (Object.keys(app.launchUnits).length) this.settingsBar.appendChild(h('div', { class: 'fh-hint' }, 'Launch-supplied units are locked for this session. Your standalone preferences are retained.'));
-    this.profileBar.appendChild(profile);
+    this.optionsBody.appendChild(toggles);
+    if (Object.keys(app.launchUnits).length) this.optionsBody.appendChild(h('div', { class: 'fh-hint' }, 'Launch-supplied units are locked for this session. Your standalone preferences are retained.'));
+    this.profileRow.appendChild(profile);
+    // Outside the sections, so the instruction stays visible while they are collapsed.
     if (!this.draft) {
-      this.profileBar.appendChild(h('div', { class: 'fh-hint' }, 'No profile yet. Open a profile file to start.'));
+      this.profileHint.appendChild(h('div', { class: 'fh-hint' }, 'No profile yet. Open a profile file to start.'));
     }
   }
 
@@ -550,12 +558,16 @@ export class SettingsView {
     clear(this.validBox);
     this.renderTools();
     const v = this.validation;
+    clear(this.profileStatus);
+    this.profileStatus.className = 'fh-profile-status';
     if (!v || !this.draft) return;
     const head = v.errors.length
       ? `Not applied: fix ${v.errors.length} error${v.errors.length === 1 ? '' : 's'}` + (v.warnings.length ? `, ${v.warnings.length} warning${v.warnings.length === 1 ? '' : 's'}` : '')
       : v.warnings.length
         ? `Valid, ${v.warnings.length} warning${v.warnings.length === 1 ? '' : 's'}`
         : 'Valid';
+    this.profileStatus.className = 'fh-profile-status ' + (v.errors.length ? 'err' : v.warnings.length ? 'warn' : 'ok');
+    setText(this.profileStatus, head);
     this.validBox.appendChild(h('div', { class: 'fh-validhead ' + (v.errors.length ? 'err' : v.warnings.length ? 'warn' : 'ok') }, 'Validation: ' + head));
     const list = h('ul', { class: 'fh-issues' });
     v.issues.forEach((i) => list.appendChild(h('li', { class: i.level }, i.message)));
@@ -659,7 +671,9 @@ export class SettingsView {
     }
     if (app.host.panelStatus) rows.push(this.panelInstallBox());
     rows.push(h('div', { class: 'fh-hint' }, 'Data source: ' + (app.usingSim ? 'simulated' : app.info.source)));
-    this.appBox.appendChild(h('details', { class: 'fh-details' }, h('summary', null, 'Window and app'), ...rows));
+    const appSummary = h('summary', null, 'Window and app');
+    this.app.paintPanelUpdate(appSummary);
+    this.appBox.appendChild(h('details', { class: 'fh-details' }, appSummary, ...rows));
   }
 
   private aboutSection(): HTMLElement {
