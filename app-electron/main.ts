@@ -2,6 +2,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, shell, screen } from 'e
 import * as fs from 'fs';
 import * as path from 'path';
 import { parseCli } from './cli';
+import { launchReporter } from './launch-ready';
 import { FileProfileStore } from '../adapters/electron/file-store';
 import { SimConnectSource } from '../adapters/electron/simconnect-source';
 import { ReplaySource, parseTraceJsonl } from '../adapters/simulated/replay-source';
@@ -36,7 +37,15 @@ const APP_NAME = 'Flap Happy';
 
 // Profile library lives in %APPDATA%/FlapHappy (profiles/*.json + settings.json).
 app.setName('FlapHappy');
-app.setPath('userData', cli.userData ?? path.join(app.getPath('appData'), 'FlapHappy'));
+// Preserve the normal installed and portable profile/settings location.
+const portable = process.platform === 'win32' && !!process.env.PORTABLE_EXECUTABLE_DIR && !!process.env.PORTABLE_EXECUTABLE_FILE;
+const launcher = launchReporter(portable ? cli.launcherToken : null);
+let configurationError: string | null = null;
+try {
+  app.setPath('userData', cli.userData ?? path.join(app.getPath('appData'), 'FlapHappy'));
+} catch (e) {
+  configurationError = e instanceof Error ? e.message : String(e);
+}
 
 let store: FileProfileStore;
 let win: BrowserWindow | null = null;
@@ -341,8 +350,13 @@ async function smokeAndCapture(): Promise<void> {
   app.quit();
 }
 
-const haveLock = app.requestSingleInstanceLock();
-if (!haveLock || cli.quit) {
+const haveLock = configurationError === null && app.requestSingleInstanceLock();
+if (configurationError !== null) {
+  const message = 'Flap Happy cannot open its data folder: ' + configurationError;
+  if (!launcher.report('error', message)) dialog.showErrorBox('Flap Happy cannot start', message);
+  app.exit(1);
+} else if (!haveLock || cli.quit) {
+  launcher.report('error', cli.quit ? 'Startup was cancelled.' : 'Flap Happy is already running. Close the existing app first.');
   app.quit();
 } else {
   app.on('second-instance', (_event, argv) => {
@@ -355,7 +369,13 @@ if (!haveLock || cli.quit) {
   });
   app.whenReady().then(async () => {
     store = new FileProfileStore(app.getPath('userData'));
-    await store.getSettings();
+    const initialSettings = await store.getSettings();
+    // Start Live is explicit, even if the user last saved Demo mode. The
+    // direct EXE and normal installed-app startup keep their previous behavior.
+    if (launcher.enabled && cli.source === 'simconnect' && initialSettings.ui.demo_mode) {
+      initialSettings.ui.demo_mode = false;
+      await store.setSettings(initialSettings);
+    }
     registerIpc();
     panelRuntime = new PanelRuntime(store, (name) => source?.setLvarName?.(name), (session) => send('panel:session', session), launchUnits);
     await panelRuntime.initialize();
@@ -372,16 +392,44 @@ if (!haveLock || cli.quit) {
       panelAvailable = true;
     } catch (e) {
       console.error('Cockpit panel server did not start', e);
+      if (launcher.enabled) {
+        const message = 'The local panel feed is unavailable. Close any other running Flap Happy instance and check whether port '+COCKPIT_PORT+' is in use.';
+        if (!launcher.report('error', message)) dialog.showErrorBox('Flap Happy could not start', message);
+        app.quit(); return;
+      }
     }
     initialized = true;
     const settings = await panelRuntime.settings();
     startSource(desiredSource(settings));
     await showDesktop();
     if (settings.ui.external_panel_on_launch) await setExternalPanel(true);
+    if (launcher.enabled) {
+      // This process successfully bound the local feed. Wait until its own
+      // visible main window and renderer, rather than an old process, are ready.
+      const deadline = Date.now() + 20000;
+      let ready = false;
+      while (Date.now() < deadline && !quitting) {
+        if (win && !win.isDestroyed() && win.isVisible() && panelAvailable) {
+          ready = await win.webContents.executeJavaScript("!!window.__flapHappy && !!document.querySelector('.fh-main-controls')");
+          if (ready) break;
+        }
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+      if (!ready) throw new Error('The window did not finish starting. Close any open Flap Happy window before retrying.');
+      if (!launcher.report('ready', 'Flap Happy started successfully.')) throw new Error('Could not acknowledge the launcher. Check permissions on the Windows temporary folder.');
+    }
     if (cli.smoke || cli.screenshot) void smokeAndCapture();
+  }).catch(e => {
+    console.error('Flap Happy startup failed', e);
+    if (launcher.enabled) {
+      const message = e instanceof Error ? e.message : String(e);
+      if (!launcher.report('error', message)) dialog.showErrorBox('Flap Happy could not start', message);
+      app.quit();
+    }
   });
   app.on('window-all-closed', () => app.quit());
   app.on('before-quit', (event) => {
+    if (launcher.enabled && !launcher.reported) launcher.report('error', 'Flap Happy closed before startup was confirmed.');
     if (panelRuntime && !quitting) {
       // Drain queued preference writes before the session exits.
       event.preventDefault();

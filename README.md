@@ -14,7 +14,9 @@ Spec: `docs/flap-display-proposal.md` (rev 12). Mockup: `media/ui-mockup.png`. S
 
 You need either the portable exe or a folder with these files plus Node.js.
 
-**Option A: portable exe.** Someone builds `FlapHappy-1.0.0-portable.exe` once (see "Build the exe" below). Put it anywhere and double-click it. Nothing is installed. Windows SmartScreen may warn "Windows protected your PC" because the exe is not code-signed: click **More info** then **Run anyway**.
+**Option A: portable exe.** Keep `FlapHappy-Portable.exe`, `Start Demo.cmd` and `Start Live.cmd` together in a writable folder (see "Build the exe" below). Double-click **Start Demo.cmd** to try simulated data without MSFS, or **Start Live.cmd** to use MSFS. Each launcher waits for this newly started app's visible main window and local panel feed, then closes its command window. If startup fails or an existing instance/port is in use, it reports the error and pauses rather than claiming success. If no confirmation arrives within 90 seconds, the launcher reports this without terminating the app. Nothing is installed.
+
+The portable EXE still opens directly with its normal startup behavior. Both launchers use the same profile/settings location as before (`%APPDATA%\FlapHappy` on Windows); optionally pass `--user-data="C:\Path To Separate Data"` to use a different profile directory. Start Live explicitly clears the saved Demo toggle and preserves other preferences. The scripts use only CMD and Windows' standard wait utility; the executable writes a temporary per-launch acknowledgment. Windows may show separate security warnings for downloaded unsigned CMD/EXE files. Follow normal Windows or organizational security policy; the launchers do not modify trust settings.
 
 **Option B: from this folder.**
 1. Install Node.js LTS from https://nodejs.org (accept the defaults).
@@ -69,7 +71,7 @@ npm run test:ui        # browser + Electron tests (Playwright with a system Chro
 
 The Demo Tool starts with raw simulated flap index/count and weight controls, independent of the app profile. Select a saved profile from the Demo Tool dropdown to immediately use its physical flap labels and detent stepping. A loaded profile is remembered across restarts; **No Profile** returns to raw controls. The Demo Tool never activates or edits the app profile. Relative scenarios use the Demo Tool profile (or raw fallback values); the weight sweep requires a loaded profile with valid weight anchors.
 
-Browser harness query options: `?seed=demo|none`, `&dev=0` (hide dev panel), `&compact=1`. Only `demo` loads the three built-in profiles.
+Browser harness query options: `?seed=demo|none`, `&dev=0` (hide dev panel), `&compact=1`. Only `demo` loads the eleven built-in profiles.
 
 ### Command-line flags
 
@@ -128,11 +130,11 @@ Double-click **`Build portable exe.bat`**, or:
 
 ```
 npm install
-npm run dist:portable      # release\FlapHappy-1.0.0-portable.exe
+npm run dist:portable      # release\FlapHappy-Portable.exe + Start Demo.cmd + Start Live.cmd
 npm run dist:win           # portable + installer
 ```
 
-The exe is unsigned. Its icon is the same glider as the VR toolbar. The config was also cross-built once on Linux as a sanity check, but that exe has not been run on Windows.
+The portable filename is stable; its embedded Windows version comes from the app version in package.json. Distribute the three portable files together. The exe is unsigned. Its icon is the same glider as the VR toolbar.
 
 ## How it is organised
 
@@ -144,7 +146,7 @@ adapters/   DataSource / ProfileStore / Host implementations:
               simulated/  SimulatedSource, ScenarioPlayer, ReplaySource, MemoryProfileStore, dev panel
               electron/   SimConnectSource (main process), FileProfileStore, bridge adapters (IPC)
 app-electron/  main process, preload (whitelisted bridge), CLI parsing
-profiles/   built-in profiles shipped with the app (AS33-18m, AS33-15m, JS3)
+profiles/   eleven built-in WSG glider profiles shipped with the app
 build/      esbuild build, harness server, Coherent-safe lint
 tests/      unit (core + adapters) and ui (Playwright)
 ```
@@ -155,8 +157,12 @@ Coherent-safe rules, enforced by `npm run lint:coherent` and by compiling the re
 
 The **About** section at the bottom of Settings starts collapsed. Expand it to see the app version, credits, project/support links and **Copy version info**. It does not affect the profile draft.
 
+### WSG profile reference files
+
+The eleven JSON files in `profiles/` are MSFS-only reference snapshots from the anonymous [WSG catalog v2](https://wesimglide.org/api/flap-happy/catalog-v2.json), revision 27 (2026-12-03), with matching variant reference data. They were generated using the fetch/conversion/export path in PR #17 at `bdd35ef328fc20c0bd2e0ec50e315b760ba811c8`: `SessionWsgSource.catalog()` and `.variant(key)`, `wsgFlightProfile(match, {})`, then `exportProfileJson` with the lowercase variant ID, published TAS VNE and provenance note. The current native format also explicitly records `vne_kind: "tas"`, matching the merged TAS VNE feature. The conversion retains exact physical detents, exclusions, weight anchors and IAS pairs, rounding speed fields to two decimal places in m/s. All eleven are registered built-ins: on launch, the desktop creates missing profile files from their exact bundled JSON and never overwrites existing pilot-owned files. The browser Demo also exposes all eleven. No network fetch is introduced. These are simulator starter values, not real-aircraft flight instructions.
+
 ### Profiles in brief
-A profile has N flap rows (any N from 0 up; each row: a label; its sim handle index is its position in the list, counting from 0 at the fastest row) and exactly N-1 transitions, plus Vs and Vne. Saved speeds are metres per second to two decimal places; the display converts them to whole kt or km/h. With both anchors supplied, the read-only weight indicator interpolates stall and transition speeds between the explicit Light and Heavy loaded weights. Weights outside this interval clamp only the interpolation; absent or stale telemetry leaves the ribbon unavailable in this mode. If either anchor is blank, the manual ballast slider instead uses the original No/Max Ballast speed columns and saved per-profile position, independent of total-weight telemetry. Existing user profiles retain their speed columns and manual fallback; no reference weights are guessed for them. Only the canonical weight_kg pair is used; obsolete ballast.auto mass_no_ballast_kg and mass_max_ballast_kg keys are ignored and omitted on re-save. VNE is one TAS speed, saved as `vne_ms` in m/s. Older vne_kind metadata is accepted but does not change its TAS meaning. The warning compares raw simulator AIRSPEED TRUE against VNE independently of IAS smoothing, ballast and density. By default, the ribbon spans stall IAS to VNE multiplied by the square root of the ambient density ratio (sea-level standard density: 1.225 kg/m3), clipping flap bands beyond that range; theoretical simple-mode guidance still uses the complete IAS transitions. The global VNE ribbon scale setting can instead use Fixed scale, preserving all flap bands with a moving red IAS limit and shading only completed IAS fill beyond that limit. With missing density or a limit at/below stall, the dynamic ribbon explicitly shows fixed geometry as a fallback without inventing an IAS limit. Missing TAS suppresses the overspeed warning; stale, paused and disconnected telemetry clears the live limit and warning. Older recordings remain readable. This is simulator display guidance, not real-aircraft flight instrumentation. Validation (inline, with a summary box) requires strictly ascending speeds at both weight endpoints; buckets narrower than 4 kt warn, narrower than 2 kt are errors. The display shows an error/incomplete message instead of misleading data when a profile is not valid.
+A profile has N flap rows (any N from 0 up; each row: a label; its sim handle index is its position in the list, counting from 0 at the fastest row) and exactly N-1 transitions, plus Vs and Vne. Flap labels support up to eight characters (for example, `Partial`); longer-than-four-character labels may be scaled smaller to fit. Saved speeds are metres per second to two decimal places; the display converts them to whole kt or km/h. With both anchors supplied, the read-only weight indicator interpolates stall and transition speeds between the explicit Light and Heavy loaded weights. Weights outside this interval clamp only the interpolation; absent or stale telemetry leaves the ribbon unavailable in this mode. If either anchor is blank, the manual ballast slider instead uses the original No/Max Ballast speed columns and saved per-profile position, independent of total-weight telemetry. Existing user profiles retain their speed columns and manual fallback; no reference weights are guessed for them. Only the canonical weight_kg pair is used; obsolete ballast.auto mass_no_ballast_kg and mass_max_ballast_kg keys are ignored and omitted on re-save. VNE is one TAS speed, saved as `vne_ms` in m/s. Older vne_kind metadata is accepted but does not change its TAS meaning. The warning compares raw simulator AIRSPEED TRUE against VNE independently of IAS smoothing, ballast and density. By default, the ribbon spans stall IAS to VNE multiplied by the square root of the ambient density ratio (sea-level standard density: 1.225 kg/m3), clipping flap bands beyond that range; theoretical simple-mode guidance still uses the complete IAS transitions. The global VNE ribbon scale setting can instead use Fixed scale, preserving all flap bands with a moving red IAS limit and shading only completed IAS fill beyond that limit. With missing density or a limit at/below stall, the dynamic ribbon explicitly shows fixed geometry as a fallback without inventing an IAS limit. Missing TAS suppresses the overspeed warning; stale, paused and disconnected telemetry clears the live limit and warning. Older recordings remain readable. This is simulator display guidance, not real-aircraft flight instrumentation. Validation (inline, with a summary box) requires strictly ascending speeds at both weight endpoints; buckets narrower than 4 kt warn, narrower than 2 kt are errors. The display shows an error/incomplete message instead of misleading data when a profile is not valid.
 
 **Simple flap indicator (optional).** In Settings, enable Simple flap indicator to replace the IAS, flap ribbon and transition numbers with a large centered current flap and a directional recommendation: a filled triangle points left to a slower profile row or right to a faster one, with a centered amber label. No recommendation is shown if the current row is already correct, the IAS is above the applicable range or unavailable, or telemetry/profile/mapping is not valid. Valid in-flight IAS below the ribbon floor, including zero, still suggests the slowest available flap if needed. This uses the profile's ordered speed buckets and current ballast setting; it does not introduce a new speed table. It is off by default, persists locally, and is shared by the desktop and cockpit panel. The Flap transitions switch is disabled while Simple mode is selected but keeps its prior value; the Ballast and AGL bars remain independently configurable.
 
@@ -166,7 +172,7 @@ A profile has N flap rows (any N from 0 up; each row: a label; its sim handle in
 - Extra warnings were added when the profile has more rows than the sim reports handle positions for ("live count" check).
 - The renderer is compiled with esbuild target `es2015` (not newer) to match the Coherent engine.
 - There is no `--serve` mode; the browser harness is `npm run harness`.
-- `profiles/as33-18m.json`, `profiles/as33-15m.json`, and `profiles/js3.json` are copied into an empty profile folder on first launch. AS33-18m opens first. An id that is already present is not written again.
+- All eleven bundled WSG profile JSON files are copied into missing profile slots on launch. AS33-18-GF opens first on a clean installation. An ID that is already present is not written again.
 - The dev panel, scenarios and fault injection (index missing/out of range, percent only, L: var only, unreadable, stale) exist so the whole fallback chain can be exercised without the sim.
 
 ## Tests

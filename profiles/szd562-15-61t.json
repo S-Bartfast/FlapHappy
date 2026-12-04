@@ -1,0 +1,95 @@
+{
+  "schema": "flaphappy.profile/3",
+  "id": "szd562-15-61t",
+  "match": {
+    "title_contains": []
+  },
+  "units": "ms",
+  "flaps": [
+    {
+      "label": "28°",
+      "handle_index": 6
+    },
+    {
+      "label": "21°",
+      "handle_index": 5
+    },
+    {
+      "label": "14°",
+      "handle_index": 4
+    },
+    {
+      "label": "8°",
+      "handle_index": 3
+    },
+    {
+      "label": "3°",
+      "handle_index": 2
+    },
+    {
+      "label": "0°",
+      "handle_index": 1
+    },
+    {
+      "label": "-2°",
+      "handle_index": 0
+    }
+  ],
+  "handle_count": 7,
+  "vs_min": {
+    "no_ballast_ms": 20,
+    "max_ballast_ms": 23.33
+  },
+  "transitions": [
+    {
+      "no_ballast_ms": 20.56,
+      "max_ballast_ms": 25.28,
+      "exclude_from_display": true
+    },
+    {
+      "no_ballast_ms": 21.11,
+      "max_ballast_ms": 27.22
+    },
+    {
+      "no_ballast_ms": 22.78,
+      "max_ballast_ms": 29.72
+    },
+    {
+      "no_ballast_ms": 28.61,
+      "max_ballast_ms": 36.67
+    },
+    {
+      "no_ballast_ms": 41.11,
+      "max_ballast_ms": 51.11
+    },
+    {
+      "no_ballast_ms": 49.72,
+      "max_ballast_ms": 61.11
+    }
+  ],
+  "vne_ms": 76.39,
+  "vne_kind": "tas",
+  "weight_kg": {
+    "light": 312,
+    "heavy": 500
+  },
+  "ballast": {
+    "source": "manual",
+    "default_fraction": 1,
+    "drag_snap": 0.05,
+    "max_ballast_litres": null,
+    "dump_minutes": 4,
+    "auto": {
+      "enabled": false
+    }
+  },
+  "current_flap": {
+    "source": "index",
+    "lvar_name": null,
+    "manual_fallback": false
+  },
+  "marker_smoothing_ms": 300,
+  "bank_scaling": "off",
+  "source": "user",
+  "notes": "Fetched anonymously from WSG.org catalog revision 27 on 2026-12-03 and converted by Flap Happy. PZL SZD-56-2 Diana 2 15m (61 Tree) (SZD562-15-61T). VNE is WSG TAS (275 km/h); stall and transition speeds are IAS. MSFS only. Aircraft title matching is not set."
+}
