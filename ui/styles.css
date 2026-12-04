@@ -141,11 +141,17 @@ button, input, select { font-family: inherit; font-size: 14px; }
 .fh-settitle { font-size: 18px; font-weight: 600; margin-left: 14px; flex: 1; }
 .fh-savestate { color: #8da0b6; font-size: 13px; }
 .fh-savestate.dirty { color: #ffb84d; }
+.fh-savebar { display: inline-flex; align-items: center; }
+.fh-savebar .fh-savestate { margin-right: 10px; font-weight: 400; }
+.fh-profile-details > summary { position: relative; }
+.fh-details > summary > .fh-savebar { position: absolute; right: 0; top: 50%; transform: translateY(-50%); }
 .fh-prow { display: flex; align-items: center; flex-wrap: wrap; margin: 4px 0; }
 .fh-prow > * { margin-right: 8px; margin-top: 3px; margin-bottom: 3px; }
 .fh-prow .fh-btn { margin-left: 0; }
 .fh-prow label { color: #9fb0c3; width: 50px; }
 .fh-toggles { margin: 14px 0 18px 0; }
+.fh-section-body .fh-toggles { margin: 6px 0 8px 0; }
+.fh-pbar-hint:empty { display: none; }
 .fh-optrow { display: flex; align-items: center; margin: 5px 0; }
 .fh-optrow .fh-unitlab { flex:0 0 184px; max-width:100%; width:184px; margin: 0; color: #9fb0c3; }
 .fh-optrow .fh-unitlab.fh-beside { flex:0 0 auto; width:auto; margin-left: 28px; margin-right: 8px; }
@@ -234,6 +240,11 @@ button, input, select { font-family: inherit; font-size: 14px; }
 .fh-validhead.err { color: #ff7a7a; }
 .fh-validhead.warn { color: #ffb84d; }
 .fh-validhead.ok { color: #62d28b; }
+.fh-profile-status { margin-left: 10px; font-weight: 600; }
+.fh-profile-status:empty, .fh-profile-details[open] .fh-profile-status { display: none; }
+.fh-profile-status.err { color: #ff7a7a; }
+.fh-profile-status.warn { color: #ffb84d; }
+.fh-profile-status.ok { color: #62d28b; }
 .fh-issues { margin: 4px 0 8px 18px; padding: 0; }
 .fh-issues li.error { color: #ff9a9a; }
 .fh-issues li.warning { color: #ffd08a; }
@@ -289,6 +300,7 @@ button, input, select { font-family: inherit; font-size: 14px; }
 .fh-panel-install .fh-panel-path { min-width:0; flex:1; }
 .fh-panel-update { position:relative; }
 .fh-panel-update::after { content:'!'; font:bold 11px sans-serif; color:#171717; background:#ffc557; position:absolute; right:-4px; top:-4px; border-radius:50%; width:15px; height:15px; line-height:15px; text-align:center; }
+.fh-details > summary.fh-panel-update::after { position:static; display:inline-block; margin-left:8px; vertical-align:middle; }
 
 .fh-badge.mapped { color:#fff; background:#275b82; }
 .fh-trow { max-width:100%; }

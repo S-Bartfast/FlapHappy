@@ -40,6 +40,12 @@ const settingsOnDisk = (ud: string) => JSON.parse(fs.readFileSync(path.join(ud, 
 const panelPage = (app: ElectronApplication) => waitUntil(() => app.windows().find(w => w.url() === panelUrl + '/panel.html'), 'external panel page');
 const countWindows = (app: ElectronApplication) => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length);
 const pct = (page: Page, text: string) => page.waitForFunction(t => document.querySelector('.fh-sl-pct')?.textContent === t, text);
+// The Settings and Profile sections start collapsed. Open Settings when a test needs its switches or units.
+const openOptions = (page: Page) => page.click('.fh-options-details > summary');
+const openProfile = (page: Page) => page.click('.fh-profile-details > summary');
+// The main window always shows Settings; these close and rebuild the page, as the old toggle did.
+const closeSettings = (page: Page) => page.evaluate(() => (window as any).__flapHappy.app.closeSettings());
+const openSettings = (page: Page) => page.evaluate(() => (window as any).__flapHappy.app.openSettings());
 
 it.skipIf(!canRun || process.platform !== 'win32')('acknowledges the portable launch only when its Demo window and feed are ready', async () => {
   const fixture=fs.mkdtempSync(path.join(os.tmpdir(),'fh-launch-ui-'));
@@ -101,7 +107,7 @@ describe.skipIf(!canRun)('visible control window and optional external panel', (
       const hosts=[external,cockpit];
       for(const host of hosts)await host.waitForFunction(()=>document.querySelector('.fh-cell.current')!==null);
       expect((await getFeed()).simpleFlap).toBe(false);
-      await page.click('.fh-main-settings');await page.waitForSelector('.fh-simple-flap');
+      await openOptions(page);await page.waitForSelector('.fh-simple-flap');
       await page.locator('.fh-show-transitions').locator('..').click();
       await page.locator('.fh-simple-flap').locator('..').click();
       expect(await page.locator('.fh-show-transitions').isDisabled()).toBe(true);expect(await page.locator('.fh-show-transitions').isChecked()).toBe(true);
@@ -113,10 +119,9 @@ describe.skipIf(!canRun)('visible control window and optional external panel', (
       for(const host of hosts)await host.waitForFunction(()=>document.querySelector('.fh-simple-arrow.on.slower')!==null);
       await page.locator('.fh-simple-flap').locator('..').click();expect(await page.locator('.fh-show-transitions').isEnabled()).toBe(true);expect(await page.locator('.fh-show-transitions').isChecked()).toBe(true);
       await page.locator('.fh-simple-flap').locator('..').click();
-      await page.click('.fh-main-settings');
       await app.close();session=await launch(ud);({app,page}=session);
       expect((await getFeed()).simpleFlap).toBe(true);
-      await page.click('.fh-main-settings');expect(await page.locator('.fh-simple-flap').isChecked()).toBe(true);
+      expect(await page.locator('.fh-simple-flap').isChecked()).toBe(true);
     }finally{await browser?.close();await session.app.close().catch(()=>{});fs.rmSync(ud,{recursive:true,force:true});}
 
   });
@@ -147,7 +152,7 @@ describe.skipIf(!canRun)('visible control window and optional external panel', (
     try{
       let {app,page}=session;
       await app.evaluate(({dialog},target)=>{dialog.showOpenDialog=async()=>({canceled:false,filePaths:[target]});},custom);
-      await page.click('.fh-main-settings');await page.getByText('Window and app',{exact:true}).click();
+      await page.getByText('Window and app',{exact:true}).click();
       await page.getByLabel('Panel destination').selectOption('custom');
       const browse=page.getByRole('button',{name:'Browse',exact:true});await browse.waitFor({state:'visible'});await browse.click();
       await page.waitForFunction(p=>(document.querySelector('[aria-label="Custom package parent"]') as HTMLInputElement)?.value===p,custom);
@@ -155,12 +160,12 @@ describe.skipIf(!canRun)('visible control window and optional external panel', (
       await waitUntil(()=>process.exitCode!==null,'immediate native close');
       expect(settingsOnDisk(ud).panel_destination).toEqual(destination);
       session=await launch(ud,['--source=simulated'],env);({app,page}=session);
-      await page.click('.fh-main-settings');await page.getByText('Window and app',{exact:true}).click();
+      await page.getByText('Window and app',{exact:true}).click();
       expect(await page.getByLabel('Panel destination').inputValue()).toBe('custom');
       expect(await page.getByLabel('Custom package parent').inputValue()).toBe(custom);
       const update=page.getByRole('button',{name:'Update',exact:true});await update.waitFor({state:'visible'});
       expect(await page.locator('.fh-panel-install').textContent()).toContain('Installed version: 1.0.0');
-      expect(await page.locator('.fh-main-settings').getAttribute('class')).toContain('fh-panel-update');
+      expect(await page.locator('.fh-appbox > details > summary').getAttribute('class')).toContain('fh-panel-update');
       await update.click();await update.waitFor({state:'hidden'});
       await page.waitForFunction(()=>document.querySelector('.fh-panel-install')?.textContent?.includes('Up to date'));
       const newVersion=JSON.parse(fs.readFileSync(path.join(bundle,'manifest.json'),'utf8')).package_version;
@@ -168,7 +173,7 @@ describe.skipIf(!canRun)('visible control window and optional external panel', (
       expect(JSON.parse(fs.readFileSync(path.join(target,'manifest.json'),'utf8')).package_version).toBe(newVersion);
       for(const file of [wrapper,'html_ui/InGamePanels/FlapHappy/FlapHappy.html','html_ui/InGamePanels/FlapHappy/FlapHappy.css','InGamePanels/FlapHappy.spb'])
         expect(fs.readFileSync(path.join(target,file))).toEqual(fs.readFileSync(path.join(bundle,file)));
-      expect(await page.locator('.fh-main-settings').getAttribute('class')).not.toContain('fh-panel-update');
+      expect(await page.locator('.fh-appbox > details > summary').getAttribute('class')).not.toContain('fh-panel-update');
       expect(await page.locator('.fh-auto-hide-external').count()).toBe(1);
       expect(fs.readdirSync(community)).toEqual([]);
       expect(fs.readdirSync(custom)).toEqual(['flaphappy-ingamepanel']);
@@ -182,7 +187,7 @@ describe.skipIf(!canRun)('visible control window and optional external panel', (
       let {app,page}=session; const read=async()=> (await (await fetch(panelUrl+'/panel-settings')).json()).autoHideExternal;
       const external=await openExternal(app,page);
       expect(await read()).toBe(false);
-      await page.click('.fh-main-settings');await page.getByText('Window and app',{exact:true}).click();
+      await page.getByText('Window and app',{exact:true}).click();
       const check=page.locator('.fh-auto-hide-external');
       expect(await check.isChecked()).toBe(false);
       await check.check();
@@ -194,7 +199,7 @@ describe.skipIf(!canRun)('visible control window and optional external panel', (
       session=await launch(ud);({app,page}=session);
       expect(await read()).toBe(true);
       const again=await openExternal(app,page);expect(await again.locator('.fh-fit').isVisible()).toBe(true);
-      await page.click('.fh-main-settings');await page.getByText('Window and app',{exact:true}).click();
+      await page.getByText('Window and app',{exact:true}).click();
       expect(await page.locator('.fh-auto-hide-external').isChecked()).toBe(true);
       await page.locator('.fh-auto-hide-external').uncheck();
       await waitUntil(async()=>await read()===false,'auto-hide disabled');
@@ -218,7 +223,7 @@ describe.skipIf(!canRun)('visible control window and optional external panel', (
       const hosts=[external,cockpit];
       for(const host of hosts)await host.waitForFunction(()=>document.querySelector('.fh-cell.current')!==null);
       expect((await getFeed()).groupHiddenFlapLabels).toBe(false);
-      await page.click('.fh-main-settings');await page.waitForSelector('.fh-group-hidden-labels');
+      await openOptions(page);await openProfile(page);await page.waitForSelector('.fh-group-hidden-labels');
       const profileFile=path.join(ud,'profiles',fixture.id+'.json');
       const savedBefore=fs.readFileSync(profileFile,'utf8');
       const field=page.locator('[data-path="flaps[7].label"]');
@@ -248,10 +253,9 @@ describe.skipIf(!canRun)('visible control window and optional external panel', (
       for(const host of hosts)await host.waitForFunction(()=>Array.from(document.querySelectorAll<HTMLElement>('.fh-simple-pill')).some(e=>e.offsetHeight>0&&e.textContent==='5'));
       await page.locator('.fh-group-hidden-labels').locator('..').click();
       await page.locator('.fh-simple-flap').locator('..').click();
-      await page.click('.fh-main-settings');
       await app.close();session=await launch(ud);({app,page}=session);
       expect((await getFeed()).groupHiddenFlapLabels).toBe(true);
-      await page.click('.fh-main-settings');expect(await page.locator('.fh-group-hidden-labels').isChecked()).toBe(true);
+      expect(await page.locator('.fh-group-hidden-labels').isChecked()).toBe(true);
     }finally{await browser?.close();await session.app.close().catch(()=>{});fs.rmSync(ud,{recursive:true,force:true});}
   });
 
@@ -265,7 +269,7 @@ describe.skipIf(!canRun)('visible control window and optional external panel', (
     let session=await launch(ud);
     try{
       let {app,page}=session;
-      await page.click('.fh-main-settings');
+      await openProfile(page);
       const first=()=>page.locator('.fh-trow').nth(2), second=()=>page.locator('.fh-trow').nth(1);
       const light=()=>first().locator('[data-path="transitions[0].no_ballast_kt"]'), heavy=()=>first().locator('[data-path="transitions[0].max_ballast_kt"]');
       await first().getByRole('switch',{name:'Show divider Transition 1 -> 2'}).waitFor();
@@ -299,7 +303,7 @@ describe.skipIf(!canRun)('visible control window and optional external panel', (
       await external.waitForFunction(()=>document.querySelector('.fh-cell.current')?.textContent==='3'&&document.querySelector('.fh-badge')?.textContent==='2');
       expect(await external.locator('.fh-cell').allTextContents()).toEqual(['3','4']);
       await app.close();session=await launch(ud);({app,page}=session);
-      await page.click('.fh-main-settings');await first().getByRole('switch').waitFor();
+      await openProfile(page);await first().getByRole('switch').waitFor();
       expect(await first().getByRole('switch').isChecked()).toBe(false);expect(await first().locator('.fh-speed:visible').count()).toBe(0);
       await first().locator('.fh-transition-toggle').click();
       expect(await light().inputValue()).toBe('54');expect(await heavy().inputValue()).toBe('68');
@@ -333,7 +337,7 @@ describe.skipIf(!canRun)('visible control window and optional external panel', (
       const hosts=[external,cockpit];
       for(const host of hosts)await host.waitForFunction(()=>document.querySelector('.fh-cell.current')!==null);
       expect((await getFeed()).highlightRecommended).toBe(false);
-      await page.click('.fh-main-settings');await page.waitForSelector('.fh-highlight-recommended');
+      await openOptions(page);await page.waitForSelector('.fh-highlight-recommended');
 
       await page.locator('.fh-highlight-recommended').locator('..').click();
 
@@ -352,10 +356,9 @@ describe.skipIf(!canRun)('visible control window and optional external panel', (
       await sim({iasKt:0});for(const host of hosts)await host.waitForFunction(()=>document.querySelector('.fh-cell.recommended')?.textContent==='1');
       await page.locator('.fh-group-hidden-labels').locator('..').click();
       for(const host of hosts)await host.waitForFunction(()=>document.querySelector('.fh-cell.recommended')?.textContent==='L-1'&&document.querySelector('.fh-cell.current')?.textContent==='2');
-      await page.click('.fh-main-settings');
       await app.close();session=await launch(ud);({app,page}=session);
       expect((await getFeed()).highlightRecommended).toBe(true);
-      await page.click('.fh-main-settings');expect(await page.locator('.fh-highlight-recommended').isChecked()).toBe(true);
+      expect(await page.locator('.fh-highlight-recommended').isChecked()).toBe(true);
     }finally{await browser?.close();await session.app.close().catch(()=>{});fs.rmSync(ud,{recursive:true,force:true});}
   });
 
@@ -384,7 +387,7 @@ describe.skipIf(!canRun)('visible control window and optional external panel', (
         expect(await host.locator('.fh-vne-fill').isVisible()).toBe(false);
         expect(await host.locator('.fh-vne-status').textContent()).toBe('VNE exceeded (TAS)');
       }
-      await page.click('.fh-main-settings');
+      await openOptions(page);
       expect(await page.locator('.fh-vne-kind').count()).toBe(0);
       const field=page.getByLabel('VNE ribbon scale');
       expect(await field.inputValue()).toBe('dynamic');
@@ -407,7 +410,6 @@ describe.skipIf(!canRun)('visible control window and optional external panel', (
       await app.close();
       session=await launch(ud,['--source=replay','--trace='+trace]);({app,page}=session);
       expect((await getFeed()).vneRibbonScale).toBe('fixed');
-      await page.click('.fh-main-settings');
       expect(await page.getByLabel('VNE ribbon scale').inputValue()).toBe('fixed');
     } finally {await browser?.close();await app.close();fs.rmSync(ud,{recursive:true,force:true});}
   });
@@ -519,12 +521,12 @@ describe.skipIf(!canRun)('visible control window and optional external panel', (
     try {
       instance = await launch(ud);
       let {app,page} = instance;
-      await page.click('.fh-main-settings');
       await page.evaluate(async p => {
         const a = (window as any).__flapHappy.app;
         await a.store.save(p); await a.refreshMetas(); await a.activate(p.id, true);
         a.closeSettings(); a.openSettings();
       }, createBlankProfile('new-profile'));
+      await openProfile(page);
       await page.waitForSelector('.fh-settings .fh-addrow');
       const labels = ['5','N','4','3','2','1'];
       for (let i=0;i<6;i++) await page.click('.fh-settings .fh-addrow');
@@ -539,9 +541,8 @@ describe.skipIf(!canRun)('visible control window and optional external panel', (
       }
       await page.fill('.fh-settings [data-path="vne"]','145');
       await page.click('.fh-settings .fh-save');
-      await page.waitForFunction(() => document.querySelector('.fh-settings .fh-savestate')?.textContent === 'Saved and applied');
+      await page.waitForFunction(() => document.querySelector('.fh-savestate')?.textContent === 'Saved and applied');
       await page.screenshot({path:`${SHOT_DIR}/flaphappy-main-settings.png`});
-      await page.click('.fh-main-settings');
       let panel = await openExternal(app,page);
       await waitUntil(async()=> (await getFeed()).profile?.id==='new-profile','saved profile feed');
       await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().find(w=>w.getTitle().includes('External panel'))!.setSize(720,360));
@@ -573,35 +574,30 @@ describe.skipIf(!canRun)('visible control window and optional external panel', (
     }
   });
 
-  it('toggles Settings, keeps one Save, coalesces display drags and flushes on editor and native close',async()=>{
+  it('always shows Settings, keeps one Save, coalesces display drags and flushes on editor and native close',async()=>{
     const ud=fs.mkdtempSync(path.join(os.tmpdir(),'flaphappy-settings-feedback-'));
     let session=await launch(ud);
     try{
       let {app,page}=session;
-      const toggle=page.locator('.fh-main-settings');
-      expect(await toggle.textContent()).toBe('Settings and profiles');
-      await toggle.click();await page.waitForSelector('[data-path="flaps[0].label"]');
-      expect(await toggle.textContent()).toBe('Close settings');
-      expect(await toggle.getAttribute('aria-expanded')).toBe('true');
+      expect(await page.locator('.fh-main-settings').count()).toBe(0);
+      await openProfile(page);await page.waitForSelector('[data-path="flaps[0].label"]');
       expect(await page.locator('.fh-settings .fh-back').count()).toBe(0);
       expect(await page.locator('button.fh-save:visible').count()).toBe(1);
       const label=page.locator('[data-path="flaps[0].label"]');
       const original=await label.inputValue();
       await label.fill(original+'x');
-      await toggle.click();
-      expect(await toggle.textContent()).toBe('Settings and profiles');
-      expect(await toggle.getAttribute('aria-expanded')).toBe('false');
+      await closeSettings(page);
       expect(await page.locator('button.fh-save:visible').count()).toBe(1);
       expect(await page.locator('button.fh-save:visible').isEnabled()).toBe(true);
-      await toggle.click();await page.waitForSelector('[data-path="flaps[0].label"]');
+      await openSettings(page);await openProfile(page);await page.waitForSelector('[data-path="flaps[0].label"]');
       expect(await label.inputValue()).toBe(original+'x');
       expect(await page.locator('button.fh-save:visible').count()).toBe(1);
-      await toggle.click();
+      await closeSettings(page);
       await page.locator('button.fh-save:visible').click();
       const profile=await page.evaluate(()=>(window as any).__flapHappy.profileId());
       await waitUntil(()=>JSON.parse(fs.readFileSync(path.join(ud,'profiles',profile+'.json'),'utf8')).flaps[0].label===original+'x','header Save retained draft');
 
-      await toggle.click();await page.getByText('Window and app',{exact:true}).click();
+      await openSettings(page);await page.getByText('Window and app',{exact:true}).click();
       await page.waitForTimeout(800); // window bounds and previous writes settled
       const settingsPath=path.join(ud,'settings.json');
       const originalSettings=fs.readFileSync(settingsPath,'utf8');
@@ -617,17 +613,17 @@ describe.skipIf(!canRun)('visible control window and optional external panel', (
       await drag();
       await waitUntil(async()=> (await getFeed()).zoom===1.5,'immediate panel zoom');
       expect(fs.readFileSync(settingsPath,'utf8')).toBe(originalSettings);
-      await toggle.click(); // flush pending settings without Save
+      await closeSettings(page); // flush pending settings without Save
       await waitUntil(()=>settingsOnDisk(ud).ui.zoom===1.5,'editor close persists display settings');
       expect(settingsOnDisk(ud).ui.opacity).toBe(0.95);
-      await toggle.click();await page.getByText('Window and app',{exact:true}).click();
+      await openSettings(page);await page.getByText('Window and app',{exact:true}).click();
       await range('Zoom').evaluate((input:HTMLInputElement)=>{input.value='1.8';input.dispatchEvent(new Event('input',{bubbles:true}));});
       const process=app.process();
       await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().find(w=>w.getTitle()==='Flap Happy')!.close());
       await waitUntil(()=>process.exitCode!==null,'native close flush');
       expect(settingsOnDisk(ud).ui.zoom).toBe(1.8);
       session=await launch(ud);({app,page}=session);
-      await page.click('.fh-main-settings');await page.getByText('Window and app',{exact:true}).click();
+      await page.getByText('Window and app',{exact:true}).click();
       expect(await range('Zoom').inputValue()).toBe('1.8');
     }finally{await session.app.close().catch(()=>{});fs.rmSync(ud,{recursive:true,force:true});}
   });
@@ -647,7 +643,7 @@ describe.skipIf(!canRun)('visible control window and optional external panel', (
       browser=await chromium.launch({executablePath,args:['--no-sandbox']});const cockpit=await browser.newPage();await cockpit.goto(panelUrl+'/panel.html');
       await page.evaluate(()=>{const sim=(window as any).__flapHappy.sim;Object.assign(sim.controls,{flapCount:2,flapIndex:1});sim.tick(0);});
       for(const host of [external,cockpit])await host.waitForFunction(()=>document.querySelector('.fh-cell.current')?.textContent==='First');
-      await page.click('.fh-main-settings');await page.waitForSelector('[data-path="flaps[0].label"]');
+      await openProfile(page);await page.waitForSelector('[data-path="flaps[0].label"]');
       await page.fill('[data-path="flaps[0].label"]','First X');
       await page.evaluate(()=>{const sim=(window as any).__flapHappy.sim;Object.assign(sim.controls,{title:'Other glider',totalWeightKg:500,flapCount:3,flapIndex:2});sim.tick(0);});
       await waitUntil(async()=> (await getFeed()).profile?.id===second.id,'new profile in panel session');
@@ -659,6 +655,7 @@ describe.skipIf(!canRun)('visible control window and optional external panel', (
       expect(await page.evaluate(()=>(window as any).__flapHappy.profileId())).toBe(second.id);
       expect(await page.locator('[data-path="flaps[0].label"]').inputValue()).toBe('First X');
       expect(await page.locator('.fh-liveline').textContent()).toContain('second-profile');
+      await openOptions(page);
       await page.click('[data-weight-unit="lb"]');
       await waitUntil(async()=> (await getFeed()).weightUnit==='lb','display setting while editing previous aircraft');
       expect((await getFeed()).profile.id).toBe(second.id);
@@ -667,7 +664,8 @@ describe.skipIf(!canRun)('visible control window and optional external panel', (
       expect((await getFeed()).profile.id).toBe(second.id);
       expect(await page.evaluate(()=>(window as any).__flapHappy.profileId())).toBe(second.id);
       expect((await getFeed()).ballast).not.toBe(0.25);
-      await page.click('.fh-main-settings');await page.click('.fh-main-settings');
+      await closeSettings(page);await openSettings(page);
+      await openProfile(page);
       await page.waitForSelector('[data-path="flaps[0].label"]');
       expect(await page.locator('[data-path="flaps[0].label"]').inputValue()).toBe('Second');
     }finally{await browser?.close();await app.close();fs.rmSync(ud,{recursive:true,force:true});}
@@ -749,7 +747,7 @@ describe.skipIf(!canRun)('visible control window and optional external panel', (
       for(const host of [panel,cockpit]){
         await host.waitForFunction(()=>document.querySelector('.fh-aglread')?.textContent?.includes('183 m')&&document.querySelector('.fh-aglwindtext')?.textContent?.includes('17 kt'),{}, {polling:100,timeout:10000});
       }
-      await page.click('.fh-main-settings');await page.waitForSelector('.fh-show-agl');await page.locator('.fh-show-agl').locator('..').click();
+      await openOptions(page);await page.waitForSelector('.fh-show-agl');await page.locator('.fh-show-agl').locator('..').click();
       await waitUntil(async()=> (await getFeed()).showAgl===false,'AGL setting reaches session');
       for(const host of [panel,cockpit])await host.waitForFunction(()=>!document.querySelector<HTMLElement>('.fh-agl-row')?.offsetHeight,{}, {polling:100,timeout:10000});
       await page.locator('.fh-show-agl').locator('..').click();await page.locator('.fh-show-wind').locator('..').click();
@@ -797,7 +795,8 @@ describe.skipIf(!canRun)('visible control window and optional external panel', (
       }
       await verify(300, ['40','52','82']);
       await verify(500, ['45','59','82']);
-      await page.click('.fh-main-settings');
+      await openOptions(page);
+      await openProfile(page);
       await page.waitForSelector('[data-weight-unit="lb"]');
       await page.click('[data-weight-unit="lb"]');
       expect(await page.locator('[data-path="weight_kg.light"]').inputValue()).toBe('882');
@@ -813,13 +812,10 @@ describe.skipIf(!canRun)('visible control window and optional external panel', (
       await page.click('.fh-settings .fh-save');
       await page.waitForFunction(() => document.querySelector('.fh-savestate')?.textContent === 'Saved and applied');
       await page.click('[data-weight-unit="lb"]');
-      await page.click('.fh-main-settings');
       for (const view of [external, panel]) {
         await view.waitForFunction(() => document.querySelector('.fh-sl-pct')?.textContent === '1102 lb');
       }
-      await page.click('.fh-main-settings');
       await page.click('[data-weight-unit="kg"]');
-      await page.click('.fh-main-settings');
       await verify(800, ['50','66','82']);
       expect((await fetch(panelUrl + '/api/ballast', { method: 'POST', body: '{"f":0}' })).status).toBe(405);
       await verify(null, []);
@@ -890,7 +886,7 @@ describe.skipIf(!canRun)('visible control window and optional external panel', (
       expect((await fetch(panelUrl + '/api/ballast', { method: 'POST', body: JSON.stringify({ profileId: 'wrong-profile', f: 0 }) })).status).toBe(409);
       await page.evaluate(() => { const sim = (window as any).__flapHappy.sim; sim.controls.totalWeightKg = 800; sim.tick(0); });
       for (const view of [external, panel]) await read(view, '50% 100 L', ['45', '59', '82']);
-      await page.click('.fh-main-settings');await page.waitForFunction(()=>document.querySelector('.fh-liveline')?.textContent?.includes('800 kg'));await page.click('.fh-main-settings');
+      await page.waitForFunction(()=>document.querySelector('.fh-liveline')?.textContent?.includes('800 kg'));
       await page.waitForTimeout(650);
       expect(JSON.parse(fs.readFileSync(path.join(ud, 'settings.json'), 'utf8')).ballast_by_profile[legacy.id]).toBe(0.5);
       await browser.close(); browser = undefined;
@@ -898,7 +894,7 @@ describe.skipIf(!canRun)('visible control window and optional external panel', (
       ({ app, page } = await launch(ud));
       external=await openExternal(app,page);
       await read(external, '50% 100 L', ['45', '59', '82']);
-      await page.click('.fh-main-settings');await page.waitForSelector('.fh-weight-mode');
+      await openProfile(page);await page.waitForSelector('.fh-weight-mode');
       expect(await page.locator('.fh-weight-mode').inputValue()).toBe('manual');
       await page.selectOption('.fh-weight-mode','live');
       await page.fill('[data-path="weight_kg.light"]','400');await page.fill('[data-path="weight_kg.heavy"]','600');
@@ -1005,8 +1001,8 @@ it.skipIf(!canRun)('shows live main status cards and keeps external and Settings
     const ext=page.locator('[aria-label="External panel"] .fh-main-value');
     expect(await ext.textContent()).toBe('Closed');
     await openExternal(app,page);expect(await ext.textContent()).toBe('Open');
-    await page.click('.fh-main-settings');expect(await page.locator('.fh-main-settings').textContent()).toBe('Close settings');
-    await page.click('.fh-main-settings');await closeExternal(app,page);expect(await ext.textContent()).toBe('Closed');
+    expect(await page.locator('.fh-main-settings').count()).toBe(0);
+    await closeExternal(app,page);expect(await ext.textContent()).toBe('Closed');
     for(const width of [480,760,1200]){
        await app.evaluate(({BrowserWindow},width)=>BrowserWindow.getAllWindows()[0].setSize(width,560),width);
        await page.waitForTimeout(150);
@@ -1035,7 +1031,6 @@ it.skipIf(!canRun)('launch display units reach both panels and remain session-on
       expect(await host.locator('.fh-aglread').textContent()).toMatch(/ m$/);
       expect(await host.locator('.fh-aglwindtext').textContent()).toBe('10.3 m/s');
     }
-    await page.click('.fh-main-settings');
     expect(await page.locator('.fh-unitbtn.on:disabled').count()).toBe(4);
     const {spawn}=await import('node:child_process');
     const child=spawn(electronBin,[root,'--no-sandbox','--user-data='+ud,'--airspeed-unit=kt','--weight-unit=kg','--altitude-unit=ft','--wind-unit=kt'],{cwd:root,stdio:'ignore',windowsHide:true});
@@ -1045,11 +1040,9 @@ it.skipIf(!canRun)('launch display units reach both panels and remain session-on
       expect(await host.locator('.fh-sl-pct').textContent()).toBe('400 kg');
       expect(await host.locator('.fh-aglwindtext').textContent()).toBe('20 kt');
     }
-    await page.click('.fh-main-settings');
     await app.close();
     expect(settingsOnDisk(ud)).toMatchObject({units:'kmh',height:'ft',weight_unit:'kg',wind_unit:'auto'});
     session=await launch(ud);({app,page}=session);
-    await page.click('.fh-main-settings');
     expect(await page.locator('.fh-unitbtn.on:disabled').count()).toBe(0);
     expect(await page.locator('.fh-unitbtn.on').allTextContents()).toEqual(['km/h','ft','kg','Follow airspeed']);
   } finally {await browser?.close();await session.app.close().catch(()=>{});}
@@ -1076,7 +1069,6 @@ it.skipIf(!canRun)('restores an independent Demo profile and never replaces genu
     let { page } = session;
     await waitUntil(async () => (await getFeed()).sample?.aircraftTitle === 'Replay weight missing', 'Replay startup');
     expect(await page.locator('.fh-devpanel').count()).toBe(0);
-    await page.click('.fh-main-settings');
     await page.getByText('Window and app', { exact: true }).click();
     await page.locator('.fh-demo').check();
     await page.locator('.fh-dev-count').waitFor();
@@ -1119,7 +1111,7 @@ it.skipIf(!canRun)('expands About inline in the native main window without losin
   fs.writeFileSync(path.join(ud,'settings.json'),JSON.stringify({schema:'flaphappy.settings/1',last_profile_id:profile.id,active_by_title:{'Simulated glider':profile.id}}));
   const {app,page}=await launch(ud);
   try{
-    await page.click('.fh-main-settings');await page.waitForSelector('[data-path="flaps[0].label"]');
+    await openProfile(page);await page.waitForSelector('[data-path="flaps[0].label"]');
     const field=page.locator('[data-path="flaps[0].label"]');await field.fill('My draft');
     const before=await page.evaluate(()=>(window as any).__flapHappy.app.unsaved);
     const toggle=page.locator('.fh-about-details summary'), about=page.locator('.fh-about');
@@ -1162,7 +1154,7 @@ it.skipIf(!canRun)('preserves exact native profile speeds on no-op, unrelated ed
   let session=await launch(ud);
   try {
     let page=session.page;
-    await page.click('.fh-main-settings');
+    await openOptions(page); await openProfile(page);
     const field=()=>page.locator('[data-path="transitions[0].no_ballast_kt"]');
     const save=()=>page.locator('.fh-settings .fh-save');
     await field().waitFor(); expect(await field().inputValue()).toBe('55');
@@ -1198,7 +1190,7 @@ it.skipIf(!canRun)('preserves exact native profile speeds on no-op, unrelated ed
     expect(JSON.parse(fs.readFileSync(file,'utf8')).transitions[0].no_ballast_ms).toBe(28.29);
     persisted=JSON.parse(fs.readFileSync(file,'utf8'));
     await session.app.close(); session=await launch(ud); page=session.page;
-    await page.click('.fh-main-settings'); await field().waitFor();
+    await openOptions(page); await openProfile(page); await field().waitFor();
     expect(await field().inputValue()).toBe('55');
     await field().fill('55.0'); expect(await save().isDisabled()).toBe(true);
     expect(JSON.parse(fs.readFileSync(file,'utf8'))).toEqual(persisted);

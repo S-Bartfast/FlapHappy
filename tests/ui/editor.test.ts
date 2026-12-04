@@ -41,6 +41,7 @@ describe('settings editor: build the AS 33 Me table from scratch', () => {
       a.closeSettings();
       a.openSettings();
     }, createBlankProfile('new-profile'));
+    await page.click('.fh-profile-details > summary');
     await page.waitForSelector('.fh-settings .fh-addrow');
     expect(await rowCount(page)).toBe(0);
     expect(await page.$eval('.fh-settings .fh-profilename', (e) => e.textContent)).toBe('new-profile');
@@ -115,6 +116,7 @@ describe('settings editor: row rules, validation, undo', () => {
       a.closeSettings();
       a.openSettings();
     }, profileJson as any);
+    await page.click('.fh-profile-details > summary');
     await page.waitForSelector('.fh-settings .fh-addrow');
     return page;
   }
@@ -146,6 +148,7 @@ describe('settings editor: row rules, validation, undo', () => {
     const good = await ticks();
     expect(good).toEqual(['40', '52', '64', '76', '114']);
     await page.click('.fh-cog');
+    await page.click('.fh-profile-details > summary');
     await fill(page, 'transitions[2].no_ballast_kt', '62'); // below T2 (64)
     expect(await validHead(page)).toContain('Not applied: fix 1 error');
     expect(await page.$eval(fieldSel('transitions[2].no_ballast_kt'), (e) => e.classList.contains('err'))).toBe(true);
@@ -155,6 +158,7 @@ describe('settings editor: row rules, validation, undo', () => {
     await page.click('.fh-settings .fh-back');
     expect(await ticks()).toEqual(good);
     await page.click('.fh-cog');
+    await page.click('.fh-profile-details > summary');
     await fill(page, 'transitions[2].no_ballast_kt', '77');
     await page.click('.fh-settings .fh-save');
     await page.waitForFunction(() => document.querySelector('.fh-settings .fh-savestate')!.textContent === 'Saved and applied');
@@ -176,8 +180,11 @@ describe('settings editor: row rules, validation, undo', () => {
     expect(await page.$$eval('.fh-settings .fh-frow.live', (e) => e.length)).toBe(1);
     expect(await page.locator('.fh-settings .fh-frow.live .fh-lbl').inputValue()).toBe('2');
     const readout = page.locator('.fh-settings .fh-liveline');
+    await page.click('.fh-options-details > summary');
     await page.click('[data-weight-unit="lb"]');
     expect(await readout.textContent()).toContain('1184 lb');
+    // The click re-renders the section's contents; it must stay open.
+    expect(await page.locator('.fh-options-details').evaluate((e) => (e as HTMLDetailsElement).open)).toBe(true);
     await page.click('[data-weight-unit="kg"]');
     expect(await readout.textContent()).toContain('537 kg');
     await sim(page, { totalWeightKg: 820.8 });
@@ -230,6 +237,7 @@ describe('profile library: presets, import and export', () => {
   it('shows the name of the loaded profile and has no profile menus', async () => {
     const page = await env.newPage('?seed=demo', { width: 1100, height: 900 });
     await page.click('.fh-cog');
+    await page.click('.fh-profile-details > summary');
     await page.waitForSelector('.fh-settings .fh-profilename');
     expect(await page.$eval('.fh-settings .fh-profilename', (e) => e.textContent)).toBe('as33-18-gf');
     expect(await page.$eval('.fh-dev-count', (e) => (e as HTMLInputElement).value)).toBe('8');
@@ -240,11 +248,42 @@ describe('profile library: presets, import and export', () => {
     await page.close();
   });
 
+  it('starts with Settings and Profile collapsed, opens each independently and keeps them open when a control re-renders', async () => {
+    const page = await env.newPage('?seed=demo', { width: 900, height: 900 });
+    await page.click('.fh-cog');
+    await page.waitForSelector('.fh-settings .fh-options-details');
+    const isOpen = (sel: string) => page.locator(sel).evaluate((e) => (e as HTMLDetailsElement).open);
+    expect(await isOpen('.fh-options-details')).toBe(false);
+    expect(await isOpen('.fh-profile-details')).toBe(false);
+    expect(await page.locator('.fh-unitbtn').first().isVisible()).toBe(false);
+    expect(await page.locator('.fh-profilename').isVisible()).toBe(false);
+    // The validation status shows in the Profile title only while it is collapsed.
+    expect(await page.locator('.fh-profile-status').textContent()).toMatch(/^Valid/);
+    expect(await page.locator('.fh-profile-status').isVisible()).toBe(true);
+    // Keyboard: Enter on the summary opens only that section.
+    await page.locator('.fh-options-details > summary').focus();
+    await page.keyboard.press('Enter');
+    expect(await isOpen('.fh-options-details')).toBe(true);
+    expect(await isOpen('.fh-profile-details')).toBe(false);
+    // Choosing a unit re-renders the section's contents; it must not collapse.
+    await page.getByRole('button', { name: 'km/h', exact: true }).click();
+    expect(await isOpen('.fh-options-details')).toBe(true);
+    expect(await page.locator('.fh-unitbtn.on').first().textContent()).toBe('km/h');
+    await page.click('.fh-profile-details > summary');
+    expect(await page.locator('.fh-profile-status').isVisible()).toBe(false);
+    expect(await page.locator('.fh-profilename').isVisible()).toBe(true);
+    await page.click('.fh-options-details > summary');
+    expect(await isOpen('.fh-options-details')).toBe(false);
+    expect(await isOpen('.fh-profile-details')).toBe(true);
+    await page.close();
+  });
+
   it('expands inline About using the keyboard, copies version info and preserves the draft', async () => {
     const page = await env.newPage('?seed=demo', { width: 480, height: 360 });
     await page.click('.fh-cog');
     expect(await page.locator('.fh-about-details').getAttribute('open')).toBeNull();
     expect(await page.locator('.fh-about').isVisible()).toBe(false);
+    await page.click('.fh-profile-details > summary');
     await page.fill('[data-path="flaps[0].label"]','My draft');
     const before=await page.evaluate(()=>(window as any).__flapHappy.app.unsaved);
     const button=page.locator('.fh-about-details summary');await button.focus();await page.keyboard.press('Enter');
@@ -356,7 +395,7 @@ it('fits focused one-decimal IAS fields and suffixes without horizontal overflow
 
 it('does not create a dirty profile from numerically unchanged or reverted displayed values', async () => {
   const page = await env.newPage('?seed=demo',{width:1100,height:1200});
-  await page.click('.fh-cog');
+  await page.click('.fh-cog'); await page.click('.fh-options-details > summary'); await page.click('.fh-profile-details > summary');
   const field=page.locator('[data-path="transitions[2].no_ballast_kt"]');
   const stall=page.locator('[data-path="vs_min.no_ballast_kt"]');
   const vne=page.locator('[data-path="vne"]');
@@ -387,7 +426,7 @@ it('does not create a dirty profile from numerically unchanged or reverted displ
   await field.fill(String(Math.round(initial.transitions[2].no_ballast_kt*1.852*10)/10));
   await isClean();
   await selectUnit('kt'); await field.fill(String(Number(originalKt)+2));
-  await page.click('.fh-back'); await page.click('.fh-cog');
+  await page.click('.fh-back'); await page.click('.fh-cog'); await page.click('.fh-options-details > summary'); await page.click('.fh-profile-details > summary');
   await field.fill(originalKt); await isClean();
   await page.getByRole('button',{name:'lb',exact:true}).click();
   const pounds=await weight.inputValue(); await weight.fill(''); await weight.fill(pounds); await isClean();
