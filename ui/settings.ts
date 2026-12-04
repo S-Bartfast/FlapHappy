@@ -7,10 +7,11 @@ import {
   handleIndexOf,
   moveLabel,
   profileLabel,
+  rebaseNativeSpeeds,
   rowForHandle,
   transitionName,
 } from '../core/profile';
-import { knotsToUnit, formatSpeedField, heightToMetres, heightUnitLabel, metresToHeight, unitLabel, unitToKnots, type SpeedUnit, type WeightUnit, type WindUnit, formatWeightField, weightToKilograms, kilogramsToWeight } from '../core/units';
+import { knotsToUnit, msToKnots, formatSpeedField, heightToMetres, heightUnitLabel, metresToHeight, unitLabel, unitToKnots, type SpeedUnit, type WeightUnit, type WindUnit, formatWeightField, weightToKilograms, kilogramsToWeight } from '../core/units';
 import { MAX_LABEL_CHARS, validateProfile } from '../core/validate';
 import { deriveLink } from '../core/display-model';
 import { canSaveWeightMode, liveWeight, profileForWeightMode, weightModeForProfile, type WeightMode } from '../core/weight';
@@ -30,6 +31,8 @@ type Field = HTMLInputElement | HTMLSelectElement;
 export class SettingsView {
   readonly el: HTMLElement;
   private draft: Profile | null = null;
+  private baseline: Profile | null = null;
+  private transitionsAligned = true;
   private weightMode: WeightMode = 'manual';
   private previousWeights: Profile['weight_kg'] | null = null;
   private saveAsBtn: HTMLButtonElement | null = null;
@@ -95,6 +98,8 @@ export class SettingsView {
     const imp = this.app.consumeImport();
     if (this.app.unsaved) this.draft = cloneProfile(this.app.unsaved);
     else if (this.app.profile) this.draft = cloneProfile(this.app.profile);
+    this.baseline = this.app.unsavedOrigin ? cloneProfile(this.app.unsavedOrigin.profile) : this.draft ? cloneProfile(this.draft) : null;
+    this.transitionsAligned = this.app.unsavedOrigin?.transitionsAligned ?? true;
     this.weightMode = this.app.unsaved ? this.app.unsavedWeightMode : weightModeForProfile(this.draft);
     this.dirty = !!this.app.unsaved;
     this.revalidate();
@@ -112,7 +117,7 @@ export class SettingsView {
   dispose(): void {
     this.disposed = true;
     this.endDrag();
-    if (this.dirty && this.draft) this.app.setUnsaved(this.draft, this.weightMode);
+    if (this.dirty && this.draft) this.rememberDraft();
   }
 
   private close(): void {
@@ -133,11 +138,18 @@ export class SettingsView {
     this.updateFieldStates();
     this.renderValidation();
     this.updateLive();
-    this.dirty = true;
-    if (this.draft) this.app.setUnsaved(this.draft, this.weightMode);
-    toggleClass(this.saveState, 'dirty', true);
-    setText(this.saveState, 'Unsaved');
+    this.dirty = !!this.draft && (!this.baseline || this.weightMode !== weightModeForProfile(this.baseline) ||
+      exportProfileJson(this.draft) !== exportProfileJson(this.baseline));
+    if (!this.dirty) this.transitionsAligned = true;
+    this.rememberDraft();
+    toggleClass(this.saveState, 'dirty', this.dirty);
+    setText(this.saveState, this.dirty ? 'Unsaved' : '');
     this.paintSaveState();
+  }
+
+  private rememberDraft(): void {
+    this.app.setUnsaved(this.dirty ? this.draft : null, this.weightMode,
+      this.baseline ? { profile: this.baseline, transitionsAligned: this.transitionsAligned } : null);
   }
 
   async saveNow(): Promise<void> {
@@ -147,6 +159,9 @@ export class SettingsView {
     this.draft = d;
     const applied = !!(this.validation && this.validation.ok);
     const did = await this.app.saveProfile(d, this.weightMode);
+    rebaseNativeSpeeds(d);
+    this.baseline = cloneProfile(d);
+    this.transitionsAligned = true;
     this.dirty = false;
     toggleClass(this.saveState, 'dirty', false);
     setText(this.saveState, applied && did ? 'Saved and applied' : applied ? 'Saved' : 'Saved as incomplete. Not applied: fix errors');
@@ -163,6 +178,8 @@ export class SettingsView {
 
   private setDraft(p: Profile | null): void {
     this.draft = p;
+    this.baseline = p ? cloneProfile(p) : null;
+    this.transitionsAligned = true;
     this.weightMode = weightModeForProfile(p);
     this.previousWeights = null;
     this.dirty = false;
@@ -178,6 +195,7 @@ export class SettingsView {
   private mutate(next: Profile, what?: string, prefilled?: number | null): void {
     if (!this.draft) return;
     if (what) this.undo = { profile: cloneProfile(this.draft), what };
+    if (next.transitions.length !== this.draft.transitions.length) this.transitionsAligned = false;
     this.draft = next;
     this.prefilled = this.prefilled.filter(() => false);
     if (prefilled !== undefined && prefilled !== null) this.prefilled.push(prefilled);
@@ -258,7 +276,7 @@ export class SettingsView {
     }
   }
 
-  private fieldInput(path: string, value: string, opts: { cls?: string; placeholder?: string; type?: string; step?: string; onInput: (text: string) => void; label?: string }): HTMLInputElement {
+  private fieldInput(path: string, value: string, opts: { cls?: string; placeholder?: string; type?: string; step?: string; onInput: (text: string) => boolean | void; label?: string }): HTMLInputElement {
     const inp = h('input', {
       class: 'fh-in ' + (opts.cls ?? ''),
       type: opts.type ?? 'number',
@@ -269,14 +287,30 @@ export class SettingsView {
       'data-path': path,
       oninput: (e: Event) => {
         const el = e.target as HTMLInputElement;
+        if (opts.onInput(el.value) === false) return;
         const idx = this.prefilled.indexOf(parseTransitionIndex(path));
         if (idx >= 0 && path.indexOf('transitions[') === 0) this.prefilled.splice(idx, 1);
-        opts.onInput(el.value);
         this.edited(false);
       },
     }) as HTMLInputElement;
     this.fields[path] = inp;
     return inp;
+  }
+
+  /** Compare display-domain values before converting. Restoring the original
+   * displayed value restores the exact original working value, not a new
+   * round trip through a rounded display unit. */
+  private numericEdit(text: string, current: number | null, original: number | null | undefined,
+    format: (value: number | null) => string, convert: (value: number) => number, set: (value: number | null) => void,
+    roundInput: (value: number) => number = value => value): boolean {
+    const parsed = numberOrNull(text);
+    const typed = parsed === null ? null : roundInput(parsed);
+    if (typed === numberOrNull(format(current))) return false;
+    const next = original !== undefined && typed === numberOrNull(format(original))
+      ? original : typed === null ? null : convert(typed);
+    if (next === current) return false;
+    set(next);
+    return true;
   }
 
   private renderTable(): void {
@@ -290,10 +324,20 @@ export class SettingsView {
 
     const unit = this.app.displayUnits.units;
     const fieldSpeed=(value:number|null)=>value===null?'':String(Math.round(knotsToUnit(value,unit)*10)/10);
-    const storeSpeed = (text: string): number | null => {
-      const n = numberOrNull(text);
-      return n === null ? null : unitToKnots(Math.round(n*10)/10, unit);
+    const roundSpeed = (value: number) => Math.round(value*10)/10;
+    const savedSpeed = (path: string) => path === 'vs_min' ? this.baseline?.vs_min :
+      this.transitionsAligned ? this.baseline?.transitions[parseTransitionIndex(path)] : undefined;
+    const editSpeed = (s: Profile['vs_min'], path: string, end: 'no_ballast_kt'|'max_ballast_kt', text: string) => {
+      const saved = savedSpeed(path);
+      const native = s.native_ms?.[end];
+      // Structural inserts/deletes can change indices. Native provenance
+      // stays with the individual speed object, never with an old row index.
+      const original = saved ? saved[end] : native !== undefined ? msToKnots(native) : undefined;
+      return this.numericEdit(text, s[end], original, fieldSpeed, value=>unitToKnots(value,unit), value=>{s[end]=value;}, roundSpeed);
     };
+    const weightUnit = this.app.displayUnits.weight_unit;
+    const editWeight = (end: 'light'|'heavy', text: string) => this.numericEdit(text, d.weight_kg[end], this.baseline?.weight_kg[end],
+      value=>formatWeightField(value,weightUnit), value=>weightToKilograms(value,weightUnit), value=>{d.weight_kg[end]=value;});
     const withUnit = (inp: HTMLInputElement, text = unitLabel(unit), cls = '') => h('span', { class: 'fh-speedbox' + cls }, inp, h('span', { class: 'fh-insuffix', 'aria-hidden': 'true' }, h('span', {}, text)));
     const [lightName, heavyName] = this.weightMode === 'live' ? ['Min weight', 'Max weight'] : ['No ballast', 'Max ballast'];
     const speedRow = (title: string, cls: string, nameEl: HTMLElement | null, get: () => { no_ballast_kt: number | null; max_ballast_kt: number | null }, path: string, isEnd: boolean) => {
@@ -303,9 +347,9 @@ export class SettingsView {
         { class: 'fh-erow fh-speedrow ' + cls },
         nameEl ?? h('div', { class: 'fh-rowname' }, title),
         h('label', { class: 'fh-sub' }, lightName),
-        withUnit(this.fieldInput(path + '.no_ballast_kt', fieldSpeed(s.no_ballast_kt), { cls: 'fh-speed', step: '0.1', onInput: (t) => { get().no_ballast_kt = storeSpeed(t); }, label: title + ' ' + lightName })),
+        withUnit(this.fieldInput(path + '.no_ballast_kt', fieldSpeed(s.no_ballast_kt), { cls: 'fh-speed', step: '0.1', onInput: (t) => editSpeed(get(), path, 'no_ballast_kt', t), label: title + ' ' + lightName })),
         h('label', { class: 'fh-sub' }, heavyName),
-        withUnit(this.fieldInput(path + '.max_ballast_kt', fieldSpeed(s.max_ballast_kt), { cls: 'fh-speed', step: '0.1', placeholder: isEnd ? 'same' : '', onInput: (t) => { get().max_ballast_kt = storeSpeed(t); }, label: title + ' ' + heavyName })),
+        withUnit(this.fieldInput(path + '.max_ballast_kt', fieldSpeed(s.max_ballast_kt), { cls: 'fh-speed', step: '0.1', placeholder: isEnd ? 'same' : '', onInput: (t) => editSpeed(get(), path, 'max_ballast_kt', t), label: title + ' ' + heavyName })),
       );
     };
 
@@ -317,9 +361,9 @@ export class SettingsView {
     this.table.appendChild(modeRow);
     if (this.weightMode === 'live') modeRow.append(
       h('label', { class: 'fh-sub fh-weightlab' }, 'Light'),
-      withUnit(this.fieldInput('weight_kg.light', formatWeightField(d.weight_kg.light, this.app.displayUnits.weight_unit), { cls: 'fh-speed', step: '1', label: 'Light flying weight (' + this.app.displayUnits.weight_unit + ')', onInput: (t) => { const v = numberOrNull(t); d.weight_kg.light = v === null ? null : weightToKilograms(v, this.app.displayUnits.weight_unit); } }), this.app.displayUnits.weight_unit, ' fh-weightbox'),
+      withUnit(this.fieldInput('weight_kg.light', formatWeightField(d.weight_kg.light, this.app.displayUnits.weight_unit), { cls: 'fh-speed', step: '1', label: 'Light flying weight (' + this.app.displayUnits.weight_unit + ')', onInput: (t) => editWeight('light', t) }), this.app.displayUnits.weight_unit, ' fh-weightbox'),
       h('label', { class: 'fh-sub' }, 'Heavy'),
-      withUnit(this.fieldInput('weight_kg.heavy', formatWeightField(d.weight_kg.heavy, this.app.displayUnits.weight_unit), { cls: 'fh-speed', step: '1', label: 'Heavy flying weight (' + this.app.displayUnits.weight_unit + ')', onInput: (t) => { const v = numberOrNull(t); d.weight_kg.heavy = v === null ? null : weightToKilograms(v, this.app.displayUnits.weight_unit); } }), this.app.displayUnits.weight_unit, ' fh-weightbox'));
+      withUnit(this.fieldInput('weight_kg.heavy', formatWeightField(d.weight_kg.heavy, this.app.displayUnits.weight_unit), { cls: 'fh-speed', step: '1', label: 'Heavy flying weight (' + this.app.displayUnits.weight_unit + ')', onInput: (t) => editWeight('heavy', t) }), this.app.displayUnits.weight_unit, ' fh-weightbox'));
     this.table.appendChild(h('div', { class: 'fh-hint' }, this.weightMode === 'live' ? 'Enter both positive loaded weights (Light below Heavy) before saving. The display uses live MSFS aircraft weight.' : 'No flying weights are required. The display uses the saved manual slider position with the No ballast and Max ballast speeds.'));
     // Built slowest first (the profile's order), then shown fastest at the top.
     const rows: HTMLElement[] = [speedRow('Min (stall)', 'fh-minrow', null, () => d.vs_min, 'vs_min', true)];
@@ -392,9 +436,8 @@ export class SettingsView {
             cls: 'fh-speed',
             step: '1',
             label: 'Max (Vne)',
-            onInput: (t) => {
-              const value=numberOrNull(t);d.vne = value===null?null:unitToKnots(value,unit);
-            },
+            onInput: (t) => this.numericEdit(t,d.vne,this.baseline?.vne,value=>formatSpeedField(value,unit),
+              value=>unitToKnots(value,unit),value=>{d.vne=value;}),
           })),
         ),
       ));

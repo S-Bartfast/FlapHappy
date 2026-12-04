@@ -352,3 +352,45 @@ it('fits focused one-decimal IAS fields and suffixes without horizontal overflow
   await page.setViewportSize({width:480,height:850});await check('188.6','km/h');
   await page.close();
 });
+
+
+it('does not create a dirty profile from numerically unchanged or reverted displayed values', async () => {
+  const page = await env.newPage('?seed=demo',{width:1100,height:1200});
+  await page.click('.fh-cog');
+  const field=page.locator('[data-path="transitions[2].no_ballast_kt"]');
+  const stall=page.locator('[data-path="vs_min.no_ballast_kt"]');
+  const vne=page.locator('[data-path="vne"]');
+  const weight=page.locator('[data-path="weight_kg.light"]');
+  const save=page.locator('.fh-settings .fh-save');
+  const isClean=async()=>{
+    expect(await save.isDisabled()).toBe(true);
+    expect(await page.evaluate(()=>(window as any).__flapHappy.app.unsaved)).toBeNull();
+  };
+  await field.waitFor();
+  const initial=await page.evaluate(()=>(window as any).__flapHappy.app.profile);
+  const selectUnit=async(name:string)=>page.getByRole('button',{name,exact:true}).first().click();
+  for (const unit of ['kt','km/h','mph']) {
+    await selectUnit(unit);
+    for (const control of [field,stall,vne,weight]) {
+      const original=await control.inputValue();
+      await control.fill(Number(original).toFixed(1)); await isClean();
+      await control.fill(''); expect(await page.evaluate(()=>(window as any).__flapHappy.app.unsaved)).not.toBeNull();
+      await control.fill(original); await isClean();
+      await control.fill(String(Number(original)+3)); expect(await save.isEnabled()).toBe(true);
+      await control.fill(original); await isClean();
+    }
+  }
+  await selectUnit('kt');
+  const originalKt=await field.inputValue();
+  await field.fill(String(Number(originalKt)+2));
+  await selectUnit('km/h');
+  await field.fill(String(Math.round(initial.transitions[2].no_ballast_kt*1.852*10)/10));
+  await isClean();
+  await selectUnit('kt'); await field.fill(String(Number(originalKt)+2));
+  await page.click('.fh-back'); await page.click('.fh-cog');
+  await field.fill(originalKt); await isClean();
+  await page.getByRole('button',{name:'lb',exact:true}).click();
+  const pounds=await weight.inputValue(); await weight.fill(''); await weight.fill(pounds); await isClean();
+  expect(await page.evaluate(()=>(window as any).__flapHappy.app.profile)).toEqual(initial);
+  await page.close();
+});

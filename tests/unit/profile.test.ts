@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   addRow, createBlankProfile, deleteRow, exportProfileJson, handleIndexOf, insertRowAfter, insertRowBefore, moveLabel,
-  normalizeProfile, parseProfileJson, prefillMaxBallast, rowForHandle, sanitizeId,
+  normalizeProfile, parseProfileJson, prefillMaxBallast, rebaseNativeSpeeds, rowForHandle, sanitizeId,
   uniqueId, transitionName, profileMatchesTitle,
 } from '../../core/profile';
 import { PRESETS } from '../../profiles';
@@ -49,10 +49,38 @@ describe('profile import / export', () => {
     const raw = JSON.parse(text);
     expect(raw.units).toBe('ms');
     expect(raw.vne).toBeUndefined();
-    expect(raw.vne_ms).toBe(knotsToMs(PRESETS[0].profile.vne as number));
+    expect(raw.vne_ms).toBe(JSON.parse(PRESETS[0].fileJson).vne_ms);
     const again = parseProfileJson(text);
     expect(again.errors).toEqual([]);
     expect(again.profile).toEqual(PRESETS[0].profile);
+  });
+
+  it('preserves native stored speeds for all bundled profiles, without changing rounded working knots', () => {
+    for (const preset of PRESETS) {
+      const native = JSON.parse(preset.fileJson);
+      const p = normalizeProfile(native).profile!;
+      expect(p.vne).toBe(Math.round(native.vne_ms*3600/1852*10)/10);
+      p.notes += ' (edited elsewhere)';
+      const saved = JSON.parse(exportProfileJson(p));
+      expect(saved.vs_min).toEqual(native.vs_min);
+      expect(saved.transitions).toEqual(native.transitions);
+      expect(saved.vne_ms).toBe(native.vne_ms);
+      expect(saved.weight_kg).toEqual(native.weight_kg);
+      expect(saved).not.toHaveProperty('vne_native_ms');
+    }
+  });
+
+  it('discards stale native provenance after a genuine saved change', () => {
+    const raw = JSON.parse(exportProfileJson(makeProfile(3)));
+    raw.transitions[0].no_ballast_ms = 28.31;
+    const p = normalizeProfile(raw).profile!;
+    expect(p.transitions[0].no_ballast_kt).toBe(55);
+    expect(JSON.parse(exportProfileJson(p)).transitions[0].no_ballast_ms).toBe(28.31);
+    p.transitions[0].no_ballast_kt = 56;
+    expect(JSON.parse(exportProfileJson(p)).transitions[0].no_ballast_ms).toBe(knotsToMs(56));
+    rebaseNativeSpeeds(p);
+    p.transitions[0].no_ballast_kt = 55;
+    expect(JSON.parse(exportProfileJson(p)).transitions[0].no_ballast_ms).toBe(knotsToMs(55));
   });
 
   it('ignores a ballast VNE object and knot speed keys', () => {
