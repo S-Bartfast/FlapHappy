@@ -125,7 +125,7 @@ export class SettingsView {
 
   private revalidate(): void {
     const activeDraft = !this.app.info.mainWindow || this.draft?.id === this.app.profile?.id;
-    this.validation = this.draft ? validateProfile(this.draft, { liveHandleCount: activeDraft ? this.app.liveCount() : null, requireWeightAnchors: this.weightMode === 'live' }) : null;
+    this.validation = this.draft ? validateProfile(this.draft, { liveHandleCount: activeDraft ? this.app.liveCount() : null, requireWeightAnchors: this.weightMode === 'live', speedUnit: this.app.displayUnits.units }) : null;
   }
 
   /** After any edit: re-validate and refresh field states. The file is written only from Save. */
@@ -190,6 +190,8 @@ export class SettingsView {
 
   private setUnits(unit: SpeedUnit): void {
     this.app.setSpeedUnit(unit);
+    this.revalidate();
+    this.renderValidation();
     this.renderProfileBar();
     this.renderTable();
     this.updateFieldStates();
@@ -209,6 +211,8 @@ export class SettingsView {
   }
 
   launchUnitsChanged(): void {
+    this.revalidate();
+    this.renderValidation();
     this.renderProfileBar();
     this.renderTable();
     this.updateFieldStates();
