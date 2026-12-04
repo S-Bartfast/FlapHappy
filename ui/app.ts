@@ -67,6 +67,7 @@ export class App {
   private statusEl!: HTMLElement;
   private mainAircraftEl?: HTMLElement;
   private mainExternalState?: HTMLElement;
+  private mainProfileSource?: HTMLElement;
   private titleEl!: HTMLElement;
   private pinBtn: HTMLElement | null = null;
   private settingsView: SettingsView | null = null;
@@ -133,7 +134,14 @@ export class App {
     const mainBridge = this.deps.info.mainWindow ? window.flapHappyBridge : undefined;
     if (mainBridge) {
       mainBridge.on('panel:session', value => this.receiveSession(value as ActiveSession));
+      mainBridge.on('store:catalogChanged', () => {
+        void this.refreshMetas().then(() => {
+          this.settingsView?.catalogChanged();
+          window.dispatchEvent(new Event('fh-catalog-changed'));
+        });
+      });
       this.receiveSession(await mainBridge.invoke('panel:getSession') as ActiveSession);
+      await this.refreshMetas();
     } else {
       const id = selectProfileId(this.metas, this.settings, null);
       if (id) await this.activate(id, false);
@@ -207,6 +215,7 @@ export class App {
         onchange: (e: Event) => { this.settings.ui.external_panel_on_launch = (e.target as HTMLInputElement).checked; this.persistSoon(); } }) as HTMLInputElement;
       this.mainAircraftEl = h('div', { class: 'fh-main-value' }, 'Waiting for aircraft');
       this.mainExternalState = h('div', { class: 'fh-main-value' }, 'Closed');
+      this.mainProfileSource = h('div', { class: 'fh-sub fh-profile-source' });
       const card = (label: string, ...children: HTMLElement[]) => h('section', { class: 'fh-main-card', 'aria-label': label },
         h('h2', null, label), ...children);
       const controls = h('div', { class: 'fh-main-controls' },
@@ -214,7 +223,7 @@ export class App {
         h('div', { class: 'fh-main-grid' },
           card('Simulator connection', this.statusEl),
           card('Detected aircraft', this.mainAircraftEl),
-          card('Active profile', this.titleEl, this.saveBtn),
+          card('Active profile', this.titleEl, this.mainProfileSource, this.saveBtn),
           card('External panel', this.mainExternalState, this.externalBtn,
             h('label', { class: 'fh-check fh-main-launch' }, this.launchCheck, ' Open the external panel on launch'))),
         h('p', { class: 'fh-hint' }, this.deps.info.panelAvailable ? 'Install the in-sim panel from Settings > Window and app. The feed remains available while Flap Happy runs.' : 'Panel feed unavailable. Check that another instance is not using the cockpit port.'));
@@ -732,6 +741,7 @@ export class App {
     this.slider?.render(this.profile, model.weight, this.ballast, this.displayUnits.weight_unit, model.frozen);
     this.strip?.render(model, { profile: this.profile, zoom: this.settings.ui.zoom, showBallast: this.settings.ui.show_ballast, showAgl: this.settings.ui.show_agl, simpleFlap: this.settings.ui.simple_flap, highlightRecommended: this.settings.ui.highlight_recommended, showTransitions: this.settings.ui.show_transitions, showWind: this.settings.ui.show_wind, barShading: this.settings.ui.bar_shading });
     setText(this.titleEl, this.profile ? profileLabel(this.profile.id) : 'Flap Happy');
+    if (this.mainProfileSource) setText(this.mainProfileSource, !this.profile ? '' : this.profile.source === 'preset' ? 'Default profile' : 'Local profile');
     const bits: string[] = [];
     if (model.statusText) bits.push(model.statusText);
     else if (this.deps.info.mainWindow && model.link === 'live') bits.push('Connected');

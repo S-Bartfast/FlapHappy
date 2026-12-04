@@ -63,6 +63,8 @@ export interface SaveOptions {
   incomplete?: boolean;
   /** Main-process startup only: create an absent built-in from its original JSON. */
   seedPreset?: boolean;
+  /** Import may replace an official default, never an existing local profile. */
+  importIfUnowned?: boolean;
 }
 
 export interface ProfileStore {
@@ -70,6 +72,7 @@ export interface ProfileStore {
   load(id: string): Promise<Profile>;
   save(p: Profile, opts?: SaveOptions): Promise<void>;
   remove(id: string): Promise<void>;
+  resetToOfficial?(id: string): Promise<boolean>;
   getSettings(): Promise<Settings>;
   setSettings(s: Settings): Promise<void>;
 }

@@ -33,6 +33,7 @@ export class SettingsView {
   private weightMode: WeightMode = 'manual';
   private previousWeights: Profile['weight_kg'] | null = null;
   private saveAsBtn: HTMLButtonElement | null = null;
+  private profilePicker: HTMLSelectElement | null = null;
   private validation: ValidationResult | null = null;
   private prefilled: number[] = [];
   private undo: { profile: Profile; what: string } | null = null;
@@ -172,6 +173,7 @@ export class SettingsView {
     this.dirty = false;
     toggleClass(this.saveState, 'dirty', false);
     setText(this.saveState, applied && did ? 'Saved and applied' : applied ? 'Saved' : 'Saved as incomplete. Not applied: fix errors');
+    this.updateProfilePicker();
     this.paintSaveState();
     this.updateLive();
   }
@@ -180,6 +182,8 @@ export class SettingsView {
     const canSave = canSaveWeightMode(this.draft, this.weightMode);
     this.saveBtn.disabled = !this.dirty || !canSave;
     if (this.saveAsBtn) this.saveAsBtn.disabled = !canSave;
+    if (this.profilePicker) this.profilePicker.disabled = this.dirty;
+    this.updateResetButton();
     toggleClass(this.saveBtn, 'dirty', this.dirty);
   }
 
@@ -251,6 +255,51 @@ export class SettingsView {
     this.updateLive();
   }
 
+  catalogChanged(): void {
+    if (this.disposed) return;
+    // A refresh can update the active default, but it cannot replace a draft
+    // the pilot is editing. Their ordinary Save remains a local customization.
+    if (!this.dirty && this.draft?.id === this.app.profile?.id && this.app.profile &&
+        JSON.stringify(this.draft) !== JSON.stringify(this.app.profile)) {
+      this.setDraft(cloneProfile(this.app.profile));
+    } else {
+      this.updateProfilePicker();
+    }
+  }
+
+  private resetBtn: HTMLButtonElement | null = null;
+
+  private updateResetButton(): void {
+    if (!this.resetBtn) return;
+    const id = this.draft?.id;
+    this.resetBtn.hidden = !this.app.metas.some(m => m.id === id && m.hasOfficialDefault);
+    this.resetBtn.disabled = this.dirty;
+  }
+
+  private async resetOfficial(): Promise<void> {
+    const id = this.draft?.id;
+    if (!id || this.dirty || !this.app.store.resetToOfficial) return;
+    if (!window.confirm('Restore the official default for ' + profileLabel(id) +
+      '? Your saved customization will be archived as a .custom.bak file.')) return;
+    if (await this.app.store.resetToOfficial(id)) {
+      await this.app.refreshMetas();
+      await this.app.activate(id, true);
+      if (!this.disposed && this.app.profile?.id === id) this.setDraft(cloneProfile(this.app.profile));
+    }
+  }
+
+  private updateProfilePicker(): void {
+    if (!this.profilePicker) return;
+    const id = this.draft?.id ?? '';
+    this.profilePicker.replaceChildren(
+      h('option', { value: '' }, 'Choose profile'),
+      ...this.app.metas.map(m => h('option', { value: m.id, disabled: !!m.error },
+        profileLabel(m.id) + (m.source === 'preset' ? ' (default)' : ' (local)'))));
+    this.profilePicker.value = id;
+    this.profilePicker.disabled = this.dirty;
+    this.updateResetButton();
+  }
+
   private renderProfileBar(): void {
     const app = this.app;
     clear(this.optionsBody);
@@ -266,20 +315,31 @@ export class SettingsView {
     const weight = app.displayUnits.weight_unit;
     const weightBtn = (id: WeightUnit) => h('button', { class: 'fh-btn fh-unitbtn' + (weight === id ? ' on' : ''), type: 'button', 'data-weight-unit': id, disabled: app.launchUnits.weight_unit !== undefined, onclick: () => { app.setWeightUnit(id); this.renderProfileBar(); this.renderTable(); this.updateFieldStates(); this.updateLive(); } }, id);
     const windBtn = (id: WindUnit, label: string) => h('button', { class: 'fh-btn fh-unitbtn' + (app.displayUnits.wind_unit === id ? ' on' : ''), type: 'button', disabled: app.launchUnits.wind_unit !== undefined, onclick: () => { app.setWindUnit(id); this.renderProfileBar(); } }, label);
-    const shown = this.draft ? h('span', { class: 'fh-profilename' }, profileLabel(this.draft.id)) : null;
+    this.profilePicker = app.info.mainWindow ? h('select', { class: 'fh-select fh-library-profile', 'aria-label': 'Stored or default profile',
+      onchange: async () => {
+        const id = this.profilePicker?.value;
+        if (!id || this.dirty) return;
+        await app.activate(id, true);
+        if (!this.disposed && app.profile?.id === id) this.setDraft(cloneProfile(app.profile));
+      } }) as HTMLSelectElement : null;
+    this.resetBtn = app.info.mainWindow && app.store.resetToOfficial ?
+      h('button', { class: 'fh-btn fh-reset-official', type: 'button', onclick: () => void this.resetOfficial() },
+        'Restore official default') as HTMLButtonElement : null;
+    this.updateProfilePicker();
+    const shown = this.profilePicker ?? (this.draft ? h('span', { class: 'fh-profilename' }, profileLabel(this.draft.id)) : null);
     const u = app.settings.ui;
     const sw = (cls: string, on: boolean, label: string, set: (v: boolean) => void, enabled = true) =>
       h('label', { class: 'fh-slide' + (enabled ? '' : ' off') }, h('input', { type: 'checkbox', class: cls, 'aria-label': label, checked: on, disabled: !enabled, onchange: (e: Event) => set((e.target as HTMLInputElement).checked) }), h('span', { class: 'fh-slidetrack' }, h('span', { class: 'fh-slideknob' })));
     const row = (label: string, control: HTMLElement, enabled = true) => h('div', { class: 'fh-optrow' }, h('span', { class: 'fh-unitlab' + (enabled ? '' : ' off') }, label), control);
     const toggles = h('div', { class: 'fh-toggles' }, h('div', { class: 'fh-optrow' }, h('span', { class: 'fh-unitlab' }, 'Speed'), h('span', { class: 'fh-units' }, unitBtn('kt', 'kt'), unitBtn('kmh', 'km/h'), unitBtn('mph', 'mph'))), h('div', { class: 'fh-optrow' }, h('span', { class: 'fh-unitlab' }, 'Altitude'), h('span', { class: 'fh-units fh-height' }, heightBtn('ft', 'ft'), heightBtn('m', 'm'))), row('Weight', h('span', { class: 'fh-units' }, weightBtn('kg'), weightBtn('lb'))), row('Wind units', h('span', { class: 'fh-units' }, windBtn('auto', 'Follow airspeed'), windBtn('kt', 'kt'), windBtn('mps', 'm/s'))), row('VNE ribbon scale', h('select', { class: 'fh-in fh-vne-scale', 'aria-label': 'VNE ribbon scale', onchange: (e: Event) => app.setVneRibbonScale((e.target as HTMLSelectElement).value === 'fixed' ? 'fixed' : 'dynamic') }, h('option', { value: 'dynamic', selected: u.vne_ribbon_scale !== 'fixed' }, 'Dynamic IAS limit'), h('option', { value: 'fixed', selected: u.vne_ribbon_scale === 'fixed' }, 'Fixed scale'))), row('Group hidden flap labels', sw('fh-group-hidden-labels', u.group_hidden_flap_labels, 'Group hidden flap labels', (v) => app.setGroupHiddenFlapLabels(v))), row('Simple flap indicator', sw('fh-simple-flap', u.simple_flap, 'Simple flap indicator', (v) => { const focused = document.activeElement?.classList.contains('fh-simple-flap'); app.setSimpleFlap(v); this.renderProfileBar(); if (focused) this.profileBar.querySelector<HTMLInputElement>('.fh-simple-flap')?.focus(); })), row('Flap transitions', sw('fh-show-transitions', u.show_transitions, 'Flap transitions', (v) => app.setShowTransitions(v), !u.simple_flap), !u.simple_flap), row('Highlight suggested flap', sw('fh-highlight-recommended', u.highlight_recommended, 'Highlight suggested flap', (v)=>app.setHighlightRecommended(v))), row('Weight / ballast bar', sw('fh-show-ballast', u.show_ballast, 'Weight / ballast bar', (v) => app.setShowBallast(v))), h('div', { class: 'fh-optrow' }, h('span', { class: 'fh-unitlab' }, 'AGL bar'), sw('fh-show-agl', u.show_agl, 'AGL bar', (v) => { app.setShowAgl(v); this.renderProfileBar(); }), h('span', { class: 'fh-unitlab fh-beside' + (u.show_agl ? '' : ' off') }, 'Wind speed'), sw('fh-show-wind', u.show_wind, 'Wind speed', (v) => app.setShowWind(v), u.show_agl)));
     this.saveAsBtn = files ? h('button', { class: 'fh-btn fh-saveas', type: 'button', disabled: !canSaveWeightMode(this.draft, this.weightMode), onclick: () => void this.saveAs() }, 'Save As...') as HTMLButtonElement : null;
-    const profile = h('div', { class: 'fh-prow' }, h('label', null, 'Profile'), shown, files ? h('button', { class: 'fh-btn fh-open', type: 'button', onclick: () => void this.openFile() }, 'Open...') : null, this.saveAsBtn, app.host.capabilities.openFolder ? h('button', { class: 'fh-btn', type: 'button', onclick: () => app.host.openProfilesFolder() }, 'Open profiles folder') : null);
+    const profile = h('div', { class: 'fh-prow' }, h('label', null, 'Profile'), shown, files ? h('button', { class: 'fh-btn fh-open', type: 'button', onclick: () => void this.openFile() }, 'Open...') : null, this.saveAsBtn, this.resetBtn, app.host.capabilities.openFolder ? h('button', { class: 'fh-btn', type: 'button', onclick: () => app.host.openProfilesFolder() }, 'Open profiles folder') : null);
     this.optionsBody.appendChild(toggles);
     if (Object.keys(app.launchUnits).length) this.optionsBody.appendChild(h('div', { class: 'fh-hint' }, 'Launch-supplied units are locked for this session. Your standalone preferences are retained.'));
     this.profileRow.appendChild(profile);
     // Outside the sections, so the instruction stays visible while they are collapsed.
     if (!this.draft) {
-      this.profileHint.appendChild(h('div', { class: 'fh-hint' }, 'No profile yet. Open a profile file to start.'));
+      this.profileHint.appendChild(h('div', { class: 'fh-hint' }, app.info.mainWindow ? 'No profile yet. Choose a stored profile or open a profile file to start.' : 'No profile yet. Open a profile file to start.'));
     }
   }
 
@@ -773,9 +833,12 @@ export class SettingsView {
         h('div', { class: 'fh-importbtns' },
           h('button', { class: 'fh-btn fh-discard', type: 'button', onclick: () => this.closeImport() }, 'Discard'),
           h('button', { class: 'fh-btn fh-accept', type: 'button', onclick: async () => {
-            const known = this.app.metas.some((m) => m.id === p.id);
-            if (!known) {
-              await this.app.store.save(p);
+            // An accepted custom import may replace an official default,
+            // but must never clobber a pilot-owned file with the same ID.
+            await this.app.refreshMetas();
+            const known = this.app.metas.find((m) => m.id === p.id);
+            if (!known || (this.app.info.mainWindow && known.source === 'preset')) {
+              await this.app.store.save(p, { importIfUnowned: true });
               await this.app.refreshMetas();
             }
             await this.app.activate(p.id, true);

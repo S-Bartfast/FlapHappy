@@ -167,7 +167,7 @@ export class PanelRuntime {
     const g = ++this.generation;
     const settings = this.preferences;
     const metas = await this.store.list();
-    const id = selectProfileId(metas, settings, this.title);
+    const id = selectProfileId(metas, settings, this.title, true);
     let profile: Profile | null = null;
     try { if (id) profile = await this.store.load(id); } catch { /* unavailable */ }
     if (g !== this.generation) return;

@@ -79,11 +79,13 @@ export interface ValidationResult {
 
 export interface ProfileMeta {
   id: string;
-  /** File name in the profile folder, including `.json`. */
+  /** File name in the profile folder. */
   filename: string;
   incomplete: boolean;
   match: string[];
   source: 'user' | 'preset';
+  /** A local profile can be explicitly restored to a managed official reference. */
+  hasOfficialDefault?: true;
   error?: string;
 }
 
