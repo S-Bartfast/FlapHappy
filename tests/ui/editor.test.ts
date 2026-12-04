@@ -149,7 +149,7 @@ describe('settings editor: row rules, validation, undo', () => {
     await fill(page, 'transitions[2].no_ballast_kt', '62'); // below T2 (64)
     expect(await validHead(page)).toContain('Not applied: fix 1 error');
     expect(await page.$eval(fieldSel('transitions[2].no_ballast_kt'), (e) => e.classList.contains('err'))).toBe(true);
-    expect(await page.$eval('.fh-settings .fh-issues li.error', (e) => e.textContent)).toBe('T3 (No Ballast) 62 must be above T2 (No Ballast) 64');
+    expect(await page.$eval('.fh-settings .fh-issues li.error', (e) => e.textContent)).toBe('Transition 3 → 4 (Light) 62 kt must be above Transition 2 → 3 (Light) 64 kt');
     await page.click('.fh-settings .fh-save');
     await page.waitForFunction(() => /Saved as incomplete/.test(document.querySelector('.fh-settings .fh-savestate')!.textContent || ''));
     await page.click('.fh-settings .fh-back');
@@ -240,14 +240,53 @@ describe('profile library: presets, import and export', () => {
     await page.close();
   });
 
-  it('shows the About section with version and project links', async () => {
-    const page = await env.newPage('?seed=demo', { width: 900, height: 900 });
+  it('expands inline About using the keyboard, copies version info and preserves the draft', async () => {
+    const page = await env.newPage('?seed=demo', { width: 480, height: 360 });
     await page.click('.fh-cog');
-    await page.waitForSelector('.fh-about');
-    expect(await page.$eval('.fh-about-ver', (e) => e.textContent)).toMatch(/^Version /);
-    expect(await page.$eval('.fh-about', (e) => e.textContent)).toContain('Slartibartfast and Major Dad');
-    await page.click('.fh-about-btns .fh-btn >> text=Copy version info');
+    expect(await page.locator('.fh-about-details').getAttribute('open')).toBeNull();
+    expect(await page.locator('.fh-about').isVisible()).toBe(false);
+    await page.fill('[data-path="flaps[0].label"]','My draft');
+    const before=await page.evaluate(()=>(window as any).__flapHappy.app.unsaved);
+    const button=page.locator('.fh-about-details summary');await button.focus();await page.keyboard.press('Enter');
+    const about=page.locator('.fh-about');await about.waitFor();
+    expect(await about.locator('.fh-about-ver').textContent()).toMatch(/^Version /);
+    expect(await about.textContent()).toContain('Slartibartfast and Major Dad');
+    expect(await about.locator('img').evaluate(async (img:HTMLImageElement)=>{await img.decode();return img.complete&&img.naturalWidth>0})).toBe(true);
+    expect(await about.getByRole('button',{name:'Project page'}).count()).toBe(1);
+    expect(await about.getByRole('button',{name:'Report a problem'}).count()).toBe(1);
+    expect(await about.evaluate(e=>{const b=e.getBoundingClientRect();return b.left>=0&&b.right<=innerWidth&&e.scrollWidth<=e.clientWidth+1})).toBe(true);
+    expect(await page.locator('dialog[open]').count()).toBe(0);
+    // Restore the original nominal logo size while proving it remains contained
+    // when a small window gives the inline section less than 190px of usable space.
+    for (const size of [{width:1366,height:768},{width:1920,height:1080},{width:2160,height:3840},{width:480,height:360},{width:210,height:360}]) {
+      await page.setViewportSize(size);
+      const bounds = await about.locator('img').evaluate((img:HTMLImageElement) => {
+        const b=img.getBoundingClientRect(), parent=img.parentElement!.getBoundingClientRect();
+        return {width:b.width,height:b.height,naturalRatio:img.naturalWidth/img.naturalHeight,
+          contained:b.left>=parent.left-1&&b.right<=Math.min(parent.right,innerWidth)+1};
+      });
+      expect(bounds.contained).toBe(true);
+      expect(bounds.width/bounds.height).toBeCloseTo(bounds.naturalRatio,2);
+      if (size.width>=480) expect(bounds.width).toBeCloseTo(190,1);
+      else expect(bounds.width).toBeLessThan(190);
+    }
+    await page.setViewportSize({width:480,height:360});
+    // Read the real Chromium clipboard, not merely the command's success flag.
+    // Seed a previous value so copying nothing or stale text fails the assertion.
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: env.url });
+    await page.evaluate(() => navigator.clipboard.writeText('previous clipboard contents'));
+    const copyButton = about.getByRole('button',{name:'Copy version info'});
+    await copyButton.click();
     await page.waitForFunction(() => document.querySelector('.fh-about-copy')?.textContent === 'Copied');
+    expect((await page.evaluate(() => navigator.clipboard.readText())).replace(/\r\n/g, '\n')).toBe('Flap Happy harness\nPlatform: browser\nData source: simulated');
+    expect(await copyButton.evaluate(e => document.activeElement === e)).toBe(true);
+    expect(await page.locator('textarea').count()).toBe(0);
+    await button.focus();await page.keyboard.press('Space');await about.waitFor({state:'hidden'});
+    expect(await button.evaluate(e=>document.activeElement===e)).toBe(true);
+    expect(await page.locator('[data-path="flaps[0].label"]').inputValue()).toBe('My draft');
+    expect(await page.evaluate(()=>(window as any).__flapHappy.app.unsaved)).toEqual(before);
+    await button.click();await about.waitFor();await button.click();await about.waitFor({state:'hidden'});
+    expect(await button.evaluate(e=>document.activeElement===e)).toBe(true);
     await page.close();
   });
 

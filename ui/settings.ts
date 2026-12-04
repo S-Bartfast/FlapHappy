@@ -54,7 +54,6 @@ export class SettingsView {
   private validBox: HTMLElement;
   private advanced: HTMLElement;
   private appBox: HTMLElement;
-  private aboutBox: HTMLElement;
   private dragStop: (() => void) | null = null;
   private aglInputs: HTMLInputElement[] = [];
   private aglUnits: HTMLElement[] = [];
@@ -71,14 +70,12 @@ export class SettingsView {
     this.validBox = h('div', { class: 'fh-validbox' });
     this.advanced = h('div', { class: 'fh-advanced' });
     this.appBox = h('div', { class: 'fh-appbox' });
-    this.aboutBox = h('div', { class: 'fh-aboutbox' });
 
     const back = app.info.mainWindow ? null : h('button', { class: 'fh-btn fh-back', type: 'button', onclick: () => this.close() }, '\u2190 Back to display');
     this.el = h(
       'div',
       { class: 'fh-settings' },
       h('div', { class: 'fh-sethead' }, back, h('div', { class: 'fh-settitle' }, 'Settings'), this.saveState, this.saveBtn),
-      this.aboutBox,
       this.profileBar,
       this.banner,
       this.table,
@@ -88,6 +85,7 @@ export class SettingsView {
       this.validBox,
       this.advanced,
       this.appBox,
+      this.aboutSection(),
     );
   }
 
@@ -125,7 +123,7 @@ export class SettingsView {
 
   private revalidate(): void {
     const activeDraft = !this.app.info.mainWindow || this.draft?.id === this.app.profile?.id;
-    this.validation = this.draft ? validateProfile(this.draft, { liveHandleCount: activeDraft ? this.app.liveCount() : null, requireWeightAnchors: this.weightMode === 'live' }) : null;
+    this.validation = this.draft ? validateProfile(this.draft, { liveHandleCount: activeDraft ? this.app.liveCount() : null, requireWeightAnchors: this.weightMode === 'live', speedUnit: this.app.displayUnits.units }) : null;
   }
 
   /** After any edit: re-validate and refresh field states. The file is written only from Save. */
@@ -190,6 +188,8 @@ export class SettingsView {
 
   private setUnits(unit: SpeedUnit): void {
     this.app.setSpeedUnit(unit);
+    this.revalidate();
+    this.renderValidation();
     this.renderProfileBar();
     this.renderTable();
     this.updateFieldStates();
@@ -209,6 +209,8 @@ export class SettingsView {
   }
 
   launchUnitsChanged(): void {
+    this.revalidate();
+    this.renderValidation();
     this.renderProfileBar();
     this.renderTable();
     this.updateFieldStates();
@@ -223,7 +225,6 @@ export class SettingsView {
     this.renderValidation();
     this.renderAdvanced();
     this.renderAppBox();
-    this.renderAbout();
     this.updateFieldStates();
     this.updateLive();
   }
@@ -628,9 +629,8 @@ export class SettingsView {
     this.appBox.appendChild(h('details', { class: 'fh-details' }, h('summary', null, 'Window and app'), ...rows));
   }
 
-  private renderAbout(): void {
+  private aboutSection(): HTMLElement {
     const app = this.app;
-    clear(this.aboutBox);
     const copyState = h('span', { class: 'fh-about-copy', 'aria-live': 'polite' });
     const open = (target: 'project' | 'issues' | 'wsg') => () => app.host.openLink?.(target);
     const wsg = h('button', { type: 'button', class: 'fh-linkbtn', onclick: open('wsg') }, 'WeSimGlide');
@@ -642,7 +642,7 @@ export class SettingsView {
       setText(copyState, ok ? 'Copied' : 'Could not copy');
       if (ok) window.setTimeout(() => setText(copyState, ''), 2000);
     };
-    this.aboutBox.appendChild(
+    return h('details', { class: 'fh-details fh-about-details' }, h('summary', null, 'About'),
       h('section', { class: 'fh-about', 'aria-label': 'About Flap Happy' },
         h('img', { class: 'fh-about-logo', src: 'logo.png', alt: '' }),
         h('div', { class: 'fh-about-text' },
