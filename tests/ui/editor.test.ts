@@ -149,7 +149,7 @@ describe('settings editor: row rules, validation, undo', () => {
     await fill(page, 'transitions[2].no_ballast_kt', '62'); // below T2 (64)
     expect(await validHead(page)).toContain('Not applied: fix 1 error');
     expect(await page.$eval(fieldSel('transitions[2].no_ballast_kt'), (e) => e.classList.contains('err'))).toBe(true);
-    expect(await page.$eval('.fh-settings .fh-issues li.error', (e) => e.textContent)).toBe('T3 (No Ballast) 62 must be above T2 (No Ballast) 64');
+    expect(await page.$eval('.fh-settings .fh-issues li.error', (e) => e.textContent)).toBe('Transition 3 → 4 (Light) 62 kt must be above Transition 2 → 3 (Light) 64 kt');
     await page.click('.fh-settings .fh-save');
     await page.waitForFunction(() => /Saved as incomplete/.test(document.querySelector('.fh-settings .fh-savestate')!.textContent || ''));
     await page.click('.fh-settings .fh-back');
