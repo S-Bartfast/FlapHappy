@@ -55,12 +55,18 @@ export class BrowserHost implements Host {
     area.setAttribute('readonly', '');
     area.style.position = 'fixed';
     area.style.left = '-9999px';
+    const focused = document.activeElement;
     document.body.appendChild(area);
-    area.select();
-    let ok = false;
-    try { ok = document.execCommand('copy'); } catch { ok = false; }
-    document.body.removeChild(area);
-    return ok;
+    try {
+      area.focus();
+      area.select();
+      return document.execCommand('copy');
+    } catch {
+      return false;
+    } finally {
+      area.remove();
+      if (focused instanceof HTMLElement && focused.isConnected) focused.focus({ preventScroll: true });
+    }
   }
   quit(): void {}
 }

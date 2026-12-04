@@ -153,6 +153,8 @@ The desktop UI talks to three adapter interfaces (data, profiles, and host). The
 
 Coherent-safe rules, enforced by `npm run lint:coherent` and by compiling the renderer to ES2015 and checking it with es-check: flexbox and absolute positioning only (no grid, `gap`, CSS variables), no `ResizeObserver`, `localStorage`, `fetch`, clipboard, pointer events, `Object.entries`, `padStart`; mouse and touch events only.
 
+The **About** section at the bottom of Settings starts collapsed. Expand it to see the app version, credits, project/support links and **Copy version info**. It does not affect the profile draft.
+
 ### WSG profile reference files
 
 The eleven JSON files in `profiles/` are MSFS-only reference snapshots from the anonymous [WSG catalog v2](https://wesimglide.org/api/flap-happy/catalog-v2.json), revision 27 (2026-12-03), with matching variant reference data. They were generated using the fetch/conversion/export path in PR #17 at `bdd35ef328fc20c0bd2e0ec50e315b760ba811c8`: `SessionWsgSource.catalog()` and `.variant(key)`, `wsgFlightProfile(match, {})`, then `exportProfileJson` with the lowercase variant ID, published TAS VNE and provenance note. The current native format also explicitly records `vne_kind: "tas"`, matching the merged TAS VNE feature. The conversion retains exact physical detents, exclusions, weight anchors and IAS pairs, rounding speed fields to two decimal places in m/s. All eleven are registered built-ins: on launch, the desktop creates missing profile files from their exact bundled JSON and never overwrites existing pilot-owned files. The browser Demo also exposes all eleven. No network fetch is introduced. These are simulator starter values, not real-aircraft flight instructions.
@@ -168,7 +170,7 @@ A profile has N flap rows (any N from 0 up; each row: a label; its sim handle in
 - Extra warnings were added when the profile has more rows than the sim reports handle positions for ("live count" check).
 - The renderer is compiled with esbuild target `es2015` (not newer) to match the Coherent engine.
 - There is no `--serve` mode; the browser harness is `npm run harness`.
-- `profiles/as33-18m.json`, `profiles/as33-15m.json`, and `profiles/js3.json` are copied into an empty profile folder on first launch. AS33-18m opens first. An id that is already present is not written again.
+- All eleven bundled WSG profile JSON files are copied into missing profile slots on launch. AS33-18-GF opens first on a clean installation. An ID that is already present is not written again.
 - The dev panel, scenarios and fault injection (index missing/out of range, percent only, L: var only, unreadable, stale) exist so the whole fallback chain can be exercised without the sim.
 
 ## Tests
@@ -197,7 +199,7 @@ Enable installs the verified bundled panel, disabling removes a verified physica
 ### Merged flap bands
 In Settings, each transition has a **Show divider** switch. On displays its Min weight and Max weight speed inputs; Off hides them, greys the transition row and merges the adjacent bands. Stored speed values are retained and restored when the divider is shown again. Consecutive exclusions form a single band. The actual simulator handle and its exact label are preserved, and excluded speeds are not required until their divider is shown again. The existing profile format and default behavior are unchanged.
 
-**Group hidden flap labels** (Display, off by default) controls the label text for adjacent flap detents with a hidden divider. Off displays the surviving last label (e.g. `5`); On displays all labels (e.g. `L-6-5`). Divider positions, exact handle mapping and recommendation groups remain the same. The setting is shared by the desktop and in-sim display.
+**Group hidden flap labels** (Display, off by default) controls the label text for adjacent flap detents with a hidden divider. Off displays the surviving last label (e.g. `5`); On displays all labels (e.g. `L-6-5`). Divider positions, exact handle mapping and recommendation groups remain the same. The global setting updates both open displays immediately, without saving profile edits. If all dividers are visible, grouping makes no visual difference. Showing or hiding dividers or trigger labels does not rescale the IAS, weight or AGL rows; the trigger label row can still use or reclaim its own space.
 
 ### Responsive speed-trigger labels
 When **Flap transitions** is enabled, the whole-number speed labels occupy a single row where their measured text widths fit. Crowded labels alternate between two rows while remaining aligned with the real dividers. Extremely dense values remain available on the dividers rather than overlapping neighboring text. The IAS calculations and units are unchanged.
