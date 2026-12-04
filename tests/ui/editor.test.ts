@@ -148,7 +148,7 @@ describe('settings editor: row rules, validation, undo', () => {
     const good = await ticks();
     expect(good).toEqual(['40', '52', '64', '76', '114']);
     await page.click('.fh-cog');
-    await page.click('.fh-profile-details > summary');
+    expect(await page.locator('.fh-profile-details').getAttribute('open')).not.toBeNull();
     await fill(page, 'transitions[2].no_ballast_kt', '62'); // below T2 (64)
     expect(await validHead(page)).toContain('Not applied: fix 1 error');
     expect(await page.$eval(fieldSel('transitions[2].no_ballast_kt'), (e) => e.classList.contains('err'))).toBe(true);
@@ -158,7 +158,7 @@ describe('settings editor: row rules, validation, undo', () => {
     await page.click('.fh-settings .fh-back');
     expect(await ticks()).toEqual(good);
     await page.click('.fh-cog');
-    await page.click('.fh-profile-details > summary');
+    expect(await page.locator('.fh-profile-details').getAttribute('open')).not.toBeNull();
     await fill(page, 'transitions[2].no_ballast_kt', '77');
     await page.click('.fh-settings .fh-save');
     await page.waitForFunction(() => document.querySelector('.fh-settings .fh-savestate')!.textContent === 'Saved and applied');
@@ -278,6 +278,32 @@ describe('profile library: presets, import and export', () => {
     await page.close();
   });
 
+  it('retains collapsed profile validation, draft and import access on a narrow viewport', async () => {
+    const page = await env.newPage('?seed=demo', { width: 480, height: 360 });
+    await page.click('.fh-cog');
+    const profile = page.locator('.fh-profile-details');
+    const summary = profile.locator('summary');
+    const field = page.locator('[data-path="flaps[0].label"]');
+    await summary.focus();
+    await page.keyboard.press('Enter');
+    await field.fill('');
+    await page.waitForFunction(() => !!document.querySelector('.fh-issues li.error'));
+    const draft = await page.evaluate(() => (window as any).__flapHappy.app.unsaved);
+    await summary.focus();
+    await page.keyboard.press('Space');
+    expect(await field.isVisible()).toBe(false);
+    expect(await page.locator('.fh-profile-status').isVisible()).toBe(true);
+    expect(await page.locator('.fh-profile-status').textContent()).toMatch(/error/i);
+    expect(await page.locator('.fh-settings .fh-save').isVisible()).toBe(true);
+    await page.evaluate(() => (window as any).__flapHappy.app.importText('{}', 'invalid.json'));
+    await page.locator('.fh-importbox.bad').waitFor();
+    await page.locator('.fh-importbox.bad').getByRole('button', {name:'Dismiss'}).click();
+    expect(await profile.getAttribute('open')).toBeNull();
+    await summary.click();
+    expect(await field.inputValue()).toBe('');
+    expect(await page.evaluate(() => (window as any).__flapHappy.app.unsaved)).toEqual(draft);
+    await page.close();
+  });
   it('expands inline About using the keyboard, copies version info and preserves the draft', async () => {
     const page = await env.newPage('?seed=demo', { width: 480, height: 360 });
     await page.click('.fh-cog');

@@ -155,7 +155,7 @@ The desktop UI talks to three adapter interfaces (data, profiles, and host). The
 
 Coherent-safe rules, enforced by `npm run lint:coherent` and by compiling the renderer to ES2015 and checking it with es-check: flexbox and absolute positioning only (no grid, `gap`, CSS variables), no `ResizeObserver`, `localStorage`, `fetch`, clipboard, pointer events, `Object.entries`, `padStart`; mouse and touch events only.
 
-The **Settings** section (display switches and units) and the **Profile** section (profile name, **Open...**, **Save As...**, flying weight mode, the flap table with its Max (Vne TAS) and Min (stall) rows, and **+ Add flap row**) at the top of the Settings page start collapsed, like **About** at the bottom. Open or close each one independently; changing a switch or unit does not close it. If there is no profile yet, the "No profile yet" hint stays visible while they are collapsed.
+The **Settings** section (display switches and units) and the **Profile** section (profile name, **Open...**, **Save As...**, flying weight mode, the flap table with its Max (Vne TAS) and Min (stall) rows, and **+ Add flap row**) at the top of the Settings page start collapsed, like **About** at the bottom. Open or close each one independently; changing a switch or unit does not close it. Your choices are remembered independently across app restarts. If there is no profile yet, the "No profile yet" hint stays visible while they are collapsed.
 
 The **About** section at the bottom of Settings starts collapsed. Expand it to see the app version, credits, project/support links and **Copy version info**. It does not affect the profile draft.
 

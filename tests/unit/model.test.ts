@@ -344,6 +344,13 @@ describe('ballast state, settings and selection', () => {
     expect(s.ballast_by_profile).toEqual({ a: 1 });
     expect(s.ui.simple_flap).toBe(false);
     expect(s.ui).toMatchObject({ opacity: 0.3, zoom: 3, compact: true, show_ballast: true, show_agl: true, show_transitions: false, show_wind: true, bar_shading: true });
+    expect(defaultSettings().ui).toMatchObject({ settings_section_open: false, profile_section_open: false });
+    expect(normalizeSettings({ schema: SETTINGS_SCHEMA, ui: {} }).ui).toMatchObject({ settings_section_open: false, profile_section_open: false });
+    expect(normalizeSettings({ schema: SETTINGS_SCHEMA, ui: { settings_section_open: true } }).ui).toMatchObject({ settings_section_open: true, profile_section_open: false });
+    expect(normalizeSettings({ schema: SETTINGS_SCHEMA, ui: { profile_section_open: true } }).ui).toMatchObject({ settings_section_open: false, profile_section_open: true });
+    const expanded = { ...s, ui: { ...s.ui, settings_section_open: true, profile_section_open: true } };
+    expect(normalizeSettings(JSON.parse(JSON.stringify(expanded))).ui).toMatchObject({ settings_section_open: true, profile_section_open: true });
+    expect(normalizeSettings({ schema: SETTINGS_SCHEMA, ui: { settings_section_open: 'true', profile_section_open: null } }).ui).toMatchObject({ settings_section_open: false, profile_section_open: false });
     expect(normalizeSettings({ schema: SETTINGS_SCHEMA, ui: { bar_shading: false } }).ui.bar_shading).toBe(false);
     expect(defaultSettings().ui.vne_ribbon_scale).toBe('dynamic');
     expect(normalizeSettings({ schema: SETTINGS_SCHEMA, ui: { vne_ribbon_scale: 'fixed' } }).ui.vne_ribbon_scale).toBe('fixed');
