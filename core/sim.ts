@@ -61,6 +61,8 @@ export interface DataSource {
 export interface SaveOptions {
   /** Informational only; the store recomputes it when listing. */
   incomplete?: boolean;
+  /** Main-process startup only: create an absent built-in from its original JSON. */
+  seedPreset?: boolean;
 }
 
 export interface ProfileStore {

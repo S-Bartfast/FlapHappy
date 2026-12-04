@@ -11,7 +11,7 @@ import {
   transitionName,
 } from '../core/profile';
 import { formatSpeedField, heightToMetres, heightUnitLabel, metresToHeight, unitLabel, unitToKnots, type SpeedUnit, type WeightUnit, type WindUnit, formatWeightField, weightToKilograms, kilogramsToWeight } from '../core/units';
-import { validateProfile } from '../core/validate';
+import { MAX_LABEL_CHARS, validateProfile } from '../core/validate';
 import { deriveLink } from '../core/display-model';
 import { canSaveWeightMode, liveWeight, profileForWeightMode, weightModeForProfile, type WeightMode } from '../core/weight';
 import { clear, fmtNum, h, numberOrNull, setText, toggleClass } from './dom';
@@ -333,7 +333,7 @@ export class SettingsView {
           this.transNames.forEach((el, k) => setText(el, 'Transition ' + transitionName(d, k)));
         },
       });
-      labelIn.setAttribute('maxlength', '8');
+      labelIn.setAttribute('maxlength', String(MAX_LABEL_CHARS));
       const frow = h(
         'div',
         { class: 'fh-erow fh-frow', 'data-handle': String(handleIndexOf(d, i)), title: 'Drag to reorder' },

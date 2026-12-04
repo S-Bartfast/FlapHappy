@@ -76,11 +76,21 @@ describe('validateProfile', () => {
     const p = makeProfile(3);
     p.flaps[0].label = '';
     p.flaps[1].label = '3';
-    p.flaps[2].label = 'toolong7';
+    p.flaps[2].label = 'toolong99';
     const c = codes(p);
     expect(c).toContain('label-empty');
     expect(c).toContain('label-long');
     expect(validateProfile(p).structureOk).toBe(false);
+  });
+
+  it('accepts seven and eight character flap labels without truncating them', () => {
+    const p = makeProfile(3);
+    p.flaps[0].label = 'Partial';
+    p.flaps[1].label = '12345678';
+    const v = validateProfile(p);
+    expect(v.ok).toBe(true);
+    expect(v.warnings.filter(w => w.code === 'label-long-warn')).toHaveLength(2);
+    expect(p.flaps[0].label).toBe('Partial');
   });
 
   it('warns about long labels, direction, many rows, more rows than handle positions', () => {

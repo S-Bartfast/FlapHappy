@@ -47,6 +47,7 @@ export class StripView {
   private tickRow!: HTMLElement;
   private flapsLabel!: HTMLElement;
   private cellEls: HTMLElement[] = [];
+  private cellFitWidths: number[] = [];
   private cellWraps: HTMLElement[] = [];
   private tickEls: HTMLElement[] = [];
   private tickLines: HTMLElement[] = [];
@@ -144,10 +145,12 @@ export class StripView {
 
     clear(this.cellsWrap);
     this.cellEls = [];
+    this.cellFitWidths = [];
     this.cellWraps = [];
     model.cells.forEach((cell) => {
       const long = cell.label.length > 4;
-      const inner = h('div', { class: 'fh-cell' + (long ? ' fh-long' : '') }, cell.label);
+      const inner = h('div', { class: 'fh-cell' + (long ? ' fh-long' : ''), title: cell.label },
+        h('span', { class: 'fh-cell-text' }, cell.label));
       const wrap = h('div', { class: 'fh-cellwrap' }, inner);
       this.cellEls.push(inner);
       this.cellWraps.push(wrap);
@@ -347,6 +350,20 @@ export class StripView {
   rescale(zoom?: number): void {
     if (zoom !== undefined) this.zoom = zoom;
     this.simple.fit();
+    // A proportional band can be narrower than the nominal long-label font.
+    // Fit the full text, without changing the band or its physical mapping.
+    this.cellEls.forEach((cell, i) => {
+      const available = cell.clientWidth - 2;
+      if (available <= 0 || this.cellFitWidths[i] === available) return;
+      this.cellFitWidths[i] = available;
+      const text = cell.firstElementChild as HTMLElement;
+      text.style.fontSize = '';
+      const natural = text.offsetWidth;
+      if (natural > available) {
+        const size = parseFloat(getComputedStyle(cell).fontSize);
+        text.style.fontSize = Math.max(1, Math.floor(size * available / natural)) + 'px';
+      }
+    });
     const avail = this.fit.clientWidth || this.native;
     const s = (avail / this.native) * this.zoom;
     this.panel.style.transform = 'scale(' + s + ')';
