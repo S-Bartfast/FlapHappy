@@ -41,8 +41,12 @@ const panelPage = (app: ElectronApplication) => waitUntil(() => app.windows().fi
 const countWindows = (app: ElectronApplication) => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length);
 const pct = (page: Page, text: string) => page.waitForFunction(t => document.querySelector('.fh-sl-pct')?.textContent === t, text);
 // The Settings and Profile sections start collapsed. Open Settings when a test needs its switches or units.
-const openOptions = (page: Page) => page.click('.fh-options-details > summary');
-const openProfile = (page: Page) => page.click('.fh-profile-details > summary');
+const expand = async (page: Page, selector: string) => {
+  const details = page.locator(selector);
+  if (await details.getAttribute('open') === null) await details.locator('summary').click();
+};
+const openOptions = (page: Page) => expand(page, '.fh-options-details');
+const openProfile = (page: Page) => expand(page, '.fh-profile-details');
 // The main window always shows Settings; these close and rebuild the page, as the old toggle did.
 const closeSettings = (page: Page) => page.evaluate(() => (window as any).__flapHappy.app.closeSettings());
 const openSettings = (page: Page) => page.evaluate(() => (window as any).__flapHappy.app.openSettings());

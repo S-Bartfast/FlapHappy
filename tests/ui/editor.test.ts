@@ -148,7 +148,7 @@ describe('settings editor: row rules, validation, undo', () => {
     const good = await ticks();
     expect(good).toEqual(['40', '52', '64', '76', '114']);
     await page.click('.fh-cog');
-    await page.click('.fh-profile-details > summary');
+    expect(await page.locator('.fh-profile-details').getAttribute('open')).not.toBeNull();
     await fill(page, 'transitions[2].no_ballast_kt', '62'); // below T2 (64)
     expect(await validHead(page)).toContain('Not applied: fix 1 error');
     expect(await page.$eval(fieldSel('transitions[2].no_ballast_kt'), (e) => e.classList.contains('err'))).toBe(true);
@@ -158,7 +158,7 @@ describe('settings editor: row rules, validation, undo', () => {
     await page.click('.fh-settings .fh-back');
     expect(await ticks()).toEqual(good);
     await page.click('.fh-cog');
-    await page.click('.fh-profile-details > summary');
+    expect(await page.locator('.fh-profile-details').getAttribute('open')).not.toBeNull();
     await fill(page, 'transitions[2].no_ballast_kt', '77');
     await page.click('.fh-settings .fh-save');
     await page.waitForFunction(() => document.querySelector('.fh-settings .fh-savestate')!.textContent === 'Saved and applied');
