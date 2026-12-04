@@ -128,6 +128,53 @@ it.skipIf(!canRun)('starts offline, publishes changed and new defaults to both p
     await page.waitForFunction(()=>!!document.querySelector('.fh-library-profile option[value="test-glider"]'));
     expect((await feed()).profile?.source).toBe('user');
     expect(fs.readFileSync(profileFile('as33-18-gf'),'utf8')).toBe(saved);
+
+    // A current catalogue entry without a local file must not swallow a
+    // pilot's distinct JSON import just because its ID appears in the list.
+    const importProfile = async (native: object) => {
+      await page.evaluate(text => (window as any).__flapHappy.app.importText(text, 'pilot.json'), JSON.stringify(native));
+      await page.locator('.fh-accept').click();
+      await page.locator('.fh-importbox').waitFor({state:'hidden'});
+    };
+    const custom = {...raw('as33-18-gf'), id:'test-glider', notes:'Pilot-imported tuning'};
+    custom.transitions[2].no_ballast_ms=27.01;
+    expect(fs.existsSync(profileFile(custom.id))).toBe(false);
+    await importProfile(custom);
+    expect(fs.existsSync(profileFile(custom.id))).toBe(true);
+    await wait(async()=> (await feed()).profile?.id===custom.id && (await feed()).profile?.notes===custom.notes &&
+      (await feed()).profile?.source==='user','imported virtual profile becomes local');
+    expect((await feed()).profile.transitions[2].no_ballast_kt).toBe(52.5);
+    const importedBytes=fs.readFileSync(profileFile(custom.id),'utf8');
+
+    // A duplicate import for a real stored profile still opens the saved copy.
+    await importProfile({...custom,notes:'Do not replace the saved customization'});
+    expect(fs.readFileSync(profileFile(custom.id),'utf8')).toBe(importedBytes);
+    expect((await feed()).profile?.notes).toBe(custom.notes);
+    await importProfile({...pilot,notes:'Do not overwrite the older local profile'});
+    expect(fs.readFileSync(profileFile(pilot.id),'utf8')).toBe(pilotBytes);
+    expect((await feed()).profile?.notes).toBe(pilot.notes);
+    await page.locator('.fh-library-profile').selectOption(custom.id);
+    await wait(async()=> (await feed()).profile?.id===custom.id,'reselect imported customization');
+    await app!.close(); app=undefined;
+
+    // A different official value and an additional virtual profile prove
+    // that the new startup fetch completed, not just that the local file loaded.
+    catalog.profiles.find(p=>p.variantKey==='TEST-GLIDER')!.bands[3].lightStartKt=55;
+    catalog.profiles.push({...structuredClone(changed),variantKey:'TEST-GLIDER2'});
+    const secondRef=structuredClone(newRef); secondRef.glider.gliderKey='TEST-GLIDER2';
+    refs['TEST-GLIDER2']=secondRef;
+    page=await launch(); await page.click('.fh-main-settings');
+    await page.waitForFunction(()=>!!document.querySelector('.fh-library-profile option[value="test-glider2"]'));
+    expect((await feed()).profile?.id).toBe(custom.id);
+    expect((await feed()).profile?.notes).toBe(custom.notes);
+    expect((await feed()).profile.transitions[2].no_ballast_kt).toBe(52.5);
+    expect(fs.readFileSync(profileFile(custom.id),'utf8')).toBe(importedBytes);
+    await app!.close(); app=undefined;
+    online=false; page=await launch();
+    await wait(async()=> (await feed()).profile?.id===custom.id && (await feed()).profile?.notes===custom.notes,
+      'imported customization survives offline startup');
+    expect((await feed()).profile.transitions[2].no_ballast_kt).toBe(52.5);
+    expect(fs.readFileSync(profileFile(custom.id),'utf8')).toBe(importedBytes);
   } finally {
     for (const r of requests.splice(0)) {r.writeHead(503);r.end();}
     await browser?.close(); await app?.close();

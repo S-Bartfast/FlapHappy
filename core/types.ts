@@ -79,11 +79,13 @@ export interface ValidationResult {
 
 export interface ProfileMeta {
   id: string;
-  /** File name in the profile folder, including `.json`. */
+  /** File name in the profile folder, or the prospective name for a session-only default. */
   filename: string;
   incomplete: boolean;
   match: string[];
   source: 'user' | 'preset';
+  /** No persisted file exists for this current-session WSG default. */
+  sessionOnly?: true;
   error?: string;
 }
 

@@ -122,7 +122,7 @@ export class FileProfileStore implements ProfileStore {
     }
     for (const p of this.currentDefaults.values()) {
       if (!out.some(m => m.id === p.id))
-        out.push({ id: p.id, filename: p.id + '.json', incomplete: false, match: p.profile.match.title_contains.slice(), source: 'preset' });
+        out.push({ id: p.id, filename: p.id + '.json', incomplete: false, match: p.profile.match.title_contains.slice(), source: 'preset', sessionOnly: true });
     }
     out.sort((a, b) => a.filename.localeCompare(b.filename));
     return out;

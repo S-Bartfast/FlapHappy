@@ -105,6 +105,11 @@ describe('anonymous WSG catalog refresh', () => {
       expect(fs.readFileSync(broken, 'utf8')).toBe('{broken');
       expect((await store.load('test-glider')).id).toBe('test-glider');
       expect(fs.existsSync(file('test-glider'))).toBe(false);
+      const metas = await store.list();
+      expect(metas.find(m=>m.id==='test-glider')).toMatchObject({source:'preset',sessionOnly:true});
+      expect(metas.find(m=>m.id==='as33-18-gf')?.sessionOnly).toBeUndefined();
+      expect(metas.find(m=>m.id==='as33-15-gf')?.sessionOnly).toBeUndefined();
+      expect(metas.find(m=>m.id==='js3-15-bc')?.sessionOnly).toBeUndefined();
       const edited = await store.load('as33-18-gf');
       edited.notes = 'My exact variant tuning'; await store.save(edited);
       const saved = fs.readFileSync(file(edited.id), 'utf8');

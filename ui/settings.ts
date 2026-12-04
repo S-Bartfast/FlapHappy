@@ -776,7 +776,11 @@ export class SettingsView {
         h('div', { class: 'fh-importbtns' },
           h('button', { class: 'fh-btn fh-discard', type: 'button', onclick: () => this.closeImport() }, 'Discard'),
           h('button', { class: 'fh-btn fh-accept', type: 'button', onclick: async () => {
-            const known = this.app.metas.some((m) => m.id === p.id);
+            // A fetched-only default is selectable but has no local file.
+            // Re-read the library at Accept, and preserve the normal behavior
+            // for actual saved profiles, including existing incomplete files.
+            await this.app.refreshMetas();
+            const known = this.app.metas.some((m) => m.id === p.id && !m.sessionOnly);
             if (!known) {
               await this.app.store.save(p);
               await this.app.refreshMetas();
