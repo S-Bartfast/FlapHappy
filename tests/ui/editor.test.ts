@@ -257,13 +257,13 @@ describe('profile library: presets, import and export', () => {
     await page.evaluate((t) => (window as any).__flapHappy.app.importText(t, 'friend.flaphappy.json'), good);
     await page.waitForSelector('.fh-settings .fh-importbox');
     expect(await page.$eval('.fh-settings .fh-importbox', (e) => e.textContent)).toContain('valid');
-    expect((await page.evaluate(async () => (await (window as any).__flapHappy.app.store.list()).length))).toBe(3);
+    expect((await page.evaluate(async () => (await (window as any).__flapHappy.app.store.list()).length))).toBe(11);
     await page.click('.fh-settings .fh-accept');
     await page.waitForFunction(() => document.querySelector('.fh-settings .fh-profilename')?.textContent === 'as33-18-gf');
     const ids = await page.evaluate(async () => (await (window as any).__flapHappy.app.store.list()).map((m: { id: string }) => m.id));
     expect(ids).toContain('as33-18-gf');
     expect(ids).not.toContain('as33-18-gf-2');
-    expect(ids).toHaveLength(3);
+    expect(ids).toHaveLength(11);
 
     const bad = JSON.parse(good);
     bad.transitions.pop();

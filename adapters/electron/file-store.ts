@@ -5,6 +5,7 @@ import type { Profile, ProfileMeta, Settings } from '../../core/types';
 import { exportProfileJson, normalizeProfile, sanitizeId } from '../../core/profile';
 import { defaultSettings, normalizeSettings } from '../../core/settings';
 import { validateProfile } from '../../core/validate';
+import { presetById } from '../../profiles';
 
 /** Write to a temp file, keep one `.bak` of the previous version, then rename over the target. */
 export function atomicWrite(file: string, text: string): void {
@@ -73,8 +74,21 @@ export class FileProfileStore implements ProfileStore {
     return r.profile;
   }
 
-  async save(p: Profile, _opts?: SaveOptions): Promise<void> {
-    atomicWrite(this.fileFor(p.id), exportProfileJson(p));
+  async save(p: Profile, opts?: SaveOptions): Promise<void> {
+    const file = this.fileFor(p.id);
+    if (opts?.seedPreset) {
+      const preset = presetById(p.id);
+      if (!preset) throw new Error('Unknown built-in profile');
+      // Exclusive create: even an existing malformed or concurrently created
+      // pilot-owned file must never be replaced by a preset.
+      try {
+        fs.writeFileSync(file, preset.fileJson, { encoding: 'utf8', flag: 'wx' });
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+      }
+      return;
+    }
+    atomicWrite(file, exportProfileJson(p));
   }
 
   async remove(id: string): Promise<void> {

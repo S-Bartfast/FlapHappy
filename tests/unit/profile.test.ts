@@ -12,9 +12,9 @@ import { PROFILE_SCHEMA } from '../../core/types';
 const tcount = (n: number) => Math.max(n - 1, 0);
 
 describe('profile import / export', () => {
-  it('ships the three built-in profiles and they normalise cleanly', () => {
-    expect(PRESETS.map((p) => p.id)).toEqual(['as33-18-gf', 'as33-15-gf', 'js3-18-bc']);
-    expect(PRESETS.map(p => p.profile.weight_kg)).toEqual([{light:485,heavy:600},{light:475,heavy:550},{light:378,heavy:600}]);
+  it('ships all eleven built-in profiles and they normalise cleanly', () => {
+    expect(PRESETS.map(p => p.id)).toEqual(['as33-18-gf','as33-15-gf','js3-18-bc','as33-18-md','dg808s-18-tc','js3-15-bc','js3-15-md','js3-18-md','l13-tc','s12g-gf','szd562-15-61t']);
+    expect(PRESETS.slice(0,3).map(p => p.profile.weight_kg)).toEqual([{light:485,heavy:600},{light:475,heavy:550},{light:378,heavy:600}]);
     const as33 = PRESETS[0].profile;
     expect(as33.flaps.map((f) => f.label)).toEqual(['L', '6', '5', 'N', '4', '3', '2', '1']);
     expect(JSON.parse(exportProfileJson(as33)).flaps.map((f: { handle_index: number }) => f.handle_index)).toEqual([7, 6, 5, 4, 3, 2, 1, 0]);

@@ -1078,3 +1078,38 @@ it.skipIf(!canRun)('restores an independent Demo profile and never replaces genu
     fs.rmSync(ud, { recursive: true, force: true });
   }
 });
+
+it.skipIf(!canRun)('seeds all eleven exact WSG profiles and restores only missing files on restart', async () => {
+  const ud = fs.mkdtempSync(path.join(os.tmpdir(), 'fh-wsg-snapshot-seed-'));
+  const dir = path.join(ud, 'profiles');
+  const ids = ['as33-15-gf','as33-18-gf','as33-18-md','dg808s-18-tc','js3-15-bc','js3-15-md','js3-18-bc','js3-18-md','l13-tc','s12g-gf','szd562-15-61t'];
+  const native = (id: string) => JSON.parse(fs.readFileSync(path.join(root, 'profiles', id + '.json'), 'utf8'));
+  const local = (id: string) => path.join(dir, id + '.json');
+  const listed = () => fs.readdirSync(dir).filter(f => f.endsWith('.json')).sort();
+  let session = await launch(ud);
+  try {
+    expect(listed()).toEqual(ids.map(id => id + '.json'));
+    for (const id of ids) expect(JSON.parse(fs.readFileSync(local(id), 'utf8'))).toEqual(native(id));
+    const visibleIds = await session.page.evaluate(async () =>
+      (await (window as any).__flapHappy.app.store.list()).map((p:{id:string})=>p.id).sort());
+    expect(visibleIds).toEqual(ids);
+    await session.app.close();
+    const adjusted = native('as33-18-gf');
+    adjusted.notes = 'my local tuning';
+    adjusted.transitions[0].no_ballast_ms += 0.01;
+    const custom = JSON.stringify(adjusted, null, 2) + '\n';
+    fs.writeFileSync(local('as33-18-gf'), custom);
+    fs.unlinkSync(local('l13-tc'));
+    session = await launch(ud);
+    expect(listed()).toEqual(ids.map(id=>id+'.json'));
+    expect(fs.readFileSync(local('as33-18-gf'),'utf8')).toBe(custom);
+    for(const id of ids.filter(id=>id!=='as33-18-gf'))
+      expect(JSON.parse(fs.readFileSync(local(id),'utf8'))).toEqual(native(id));
+    const restored = await session.page.evaluate(async () =>
+      (await (window as any).__flapHappy.app.store.list()).map((p:{id:string})=>p.id).sort());
+    expect(restored).toEqual(ids);
+  } finally {
+    await session.app.close().catch(()=>{});
+    fs.rmSync(ud,{recursive:true,force:true});
+  }
+});

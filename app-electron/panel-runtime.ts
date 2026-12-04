@@ -46,7 +46,7 @@ export class PanelRuntime {
     let added = false;
     for (const preset of PRESETS) {
       if (metas.some(m => m.id === preset.id)) continue;
-      await this.store.save({ ...preset.profile, source: 'user' });
+      await this.store.save({ ...preset.profile, source: 'user' }, { seedPreset: true });
       added = true;
     }
     const settings = await this.store.getSettings();
