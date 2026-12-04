@@ -1141,6 +1141,62 @@ it.skipIf(!canRun)('expands About inline in the native main window without losin
   }finally{await app.close();fs.rmSync(ud,{recursive:true,force:true});}
 });
 
+it.skipIf(!canRun)('preserves exact native profile speeds on no-op, unrelated edit, and after save/restart', async () => {
+  const ud=fs.mkdtempSync(path.join(os.tmpdir(),'fh-exact-edit-'));
+  const raw=JSON.parse(exportProfileJson(makeProfile(3,{id:'exact-edit'})));
+  raw.vs_min.no_ballast_ms=20.59; raw.transitions[0].no_ballast_ms=28.31;
+  raw.vne_ms=78.33; raw.weight_kg={light:485.13,heavy:600.27};
+  fs.mkdirSync(path.join(ud,'profiles'));
+  const file=path.join(ud,'profiles',raw.id+'.json');
+  const bytes=JSON.stringify(raw);
+  fs.writeFileSync(file,bytes);
+  fs.writeFileSync(path.join(ud,'settings.json'),JSON.stringify({schema:'flaphappy.settings/1',last_profile_id:raw.id,active_by_title:{'Simulated glider':raw.id}}));
+  let session=await launch(ud);
+  try {
+    let page=session.page;
+    await openOptions(page); await openProfile(page);
+    const field=()=>page.locator('[data-path="transitions[0].no_ballast_kt"]');
+    const save=()=>page.locator('.fh-settings .fh-save');
+    await field().waitFor(); expect(await field().inputValue()).toBe('55');
+    await field().fill('55.0'); expect(await save().isDisabled()).toBe(true);
+    await field().fill('56'); expect(await save().isEnabled()).toBe(true);
+    await field().fill('55'); expect(await save().isDisabled()).toBe(true);
+    expect(fs.readFileSync(file,'utf8')).toBe(bytes);
+    // An unrelated edit must preserve raw native values even after rounded
+    // stall, transition, VNE and weight controls are cleared and re-entered.
+    await page.locator('[data-path="flaps[0].label"]').fill('My flap');
+    await page.getByRole('button',{name:'km/h',exact:true}).click();
+    await page.getByRole('button',{name:'lb',exact:true}).click();
+    for(const path of ['vs_min.no_ballast_kt','transitions[0].no_ballast_kt','vne','weight_kg.light','weight_kg.heavy']) {
+      const control=page.locator('[data-path="'+path+'"]');
+      const original=await control.inputValue(); await control.fill(''); await control.fill(original);
+    }
+    await save().click();
+    await page.waitForFunction(()=>document.querySelector('.fh-settings .fh-savestate')?.textContent==='Saved and applied');
+    let persisted=JSON.parse(fs.readFileSync(file,'utf8'));
+    expect(persisted.vs_min).toEqual(raw.vs_min);
+    expect(persisted.transitions).toEqual(raw.transitions);
+    expect(persisted.vne_ms).toBe(raw.vne_ms);
+    expect(persisted.weight_kg).toEqual(raw.weight_kg);
+    expect(persisted.flaps[0].label).toBe('My flap');
+    await page.getByRole('button',{name:'kt',exact:true}).first().click();
+    await field().fill('56'); await save().click();
+    await page.waitForFunction(()=>document.querySelector('.fh-settings .fh-savestate')?.textContent==='Saved and applied');
+    expect(JSON.parse(fs.readFileSync(file,'utf8')).transitions[0].no_ballast_ms).toBe(28.81);
+    // Edit again after saving, in the same editor, then restart. Former
+    // native provenance must not be resurrected by an intentionally new value.
+    await field().fill('55'); await save().click();
+    await page.waitForFunction(()=>document.querySelector('.fh-settings .fh-savestate')?.textContent==='Saved and applied');
+    expect(JSON.parse(fs.readFileSync(file,'utf8')).transitions[0].no_ballast_ms).toBe(28.29);
+    persisted=JSON.parse(fs.readFileSync(file,'utf8'));
+    await session.app.close(); session=await launch(ud); page=session.page;
+    await openOptions(page); await openProfile(page); await field().waitFor();
+    expect(await field().inputValue()).toBe('55');
+    await field().fill('55.0'); expect(await save().isDisabled()).toBe(true);
+    expect(JSON.parse(fs.readFileSync(file,'utf8'))).toEqual(persisted);
+  } finally { await session.app.close().catch(()=>{}); fs.rmSync(ud,{recursive:true,force:true}); }
+});
+
 it.skipIf(!canRun)('seeds all eleven exact WSG profiles and restores only missing files on restart', async () => {
   const ud = fs.mkdtempSync(path.join(os.tmpdir(), 'fh-wsg-snapshot-seed-'));
   const dir = path.join(ud, 'profiles');

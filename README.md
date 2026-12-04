@@ -46,6 +46,7 @@ In Settings → Window and app, enable **Auto-hide from external views (in-sim p
 ### First use
 1. The Settings page is always shown below the status cards in the main window; there is no button to open or close it.
    Only one **Save** button is shown; an unsaved profile draft is kept until you save it.
+   IAS stall/transition fields allow one decimal. Re-entering or reverting to an unchanged displayed value does not create a draft or round stored speeds; a real edit still uses the existing native m/s conversion.
    Display preferences apply immediately and are saved after a short pause or on close; they do not require profile Save.
    The active flight profile follows the main session even while editing; an earlier aircraft's retained draft can
    be saved without assigning it to the newly detected aircraft.

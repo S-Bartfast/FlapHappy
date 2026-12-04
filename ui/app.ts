@@ -9,7 +9,7 @@ import { canSaveWeightMode, interpolationFraction, liveWeight, profileForWeightM
 import { initialBallast, type BallastState } from '../core/ballast';
 import { selectProfileId } from '../core/select';
 import { AGL_AVERAGE_MS, RollingAverage, effectiveBoundaries, smoothStep } from '../core/scale';
-import { clamp01, cloneProfile, exportProfileJson, parseProfileJson, profileLabel } from '../core/profile';
+import { clamp01, cloneProfile, exportProfileJson, parseProfileJson, profileLabel, rebaseNativeSpeeds } from '../core/profile';
 import { defaultSettings } from '../core/settings';
 import { SimulatedSource } from '../adapters/simulated/simulated-source';
 import { PRESETS } from '../profiles';
@@ -75,6 +75,8 @@ export class App {
   private saveBtn: HTMLButtonElement | null = null;
   /** Profile edits that have not been written yet. The display keeps the last saved profile until Save. */
   unsaved: Profile | null = null;
+  /** Original draft context survives closing the editor and aircraft changes. */
+  unsavedOrigin: { profile: Profile; transitionsAligned: boolean } | null = null;
   /** In-memory editor intent; only the anchors are persisted in a profile file. */
   unsavedWeightMode: WeightMode = 'manual';
   private lastTitle: string | null = null;
@@ -422,8 +424,9 @@ export class App {
   }
 
   /** Remember an edited profile until Save. Passing null clears the unsaved copy. */
-  setUnsaved(p: Profile | null, weightMode = weightModeForProfile(p)): void {
+  setUnsaved(p: Profile | null, weightMode = weightModeForProfile(p), origin: typeof this.unsavedOrigin = this.unsavedOrigin): void {
     this.unsaved = p ? cloneProfile(p) : null;
+    this.unsavedOrigin = p && origin ? { profile: cloneProfile(origin.profile), transitionsAligned: origin.transitionsAligned } : null;
     this.unsavedWeightMode = p ? weightMode : 'manual';
     this.paintSaveButton();
   }
@@ -442,7 +445,7 @@ export class App {
   async saveProfile(p?: Profile, weightMode = p ? weightModeForProfile(p) : this.unsavedWeightMode): Promise<boolean> {
     const draft = p ?? this.unsaved;
     if (!draft || !canSaveWeightMode(draft, weightMode)) return false;
-    const d = profileForWeightMode(draft, weightMode);
+    const d = rebaseNativeSpeeds(cloneProfile(profileForWeightMode(draft, weightMode)));
     await this.deps.store.save(d);
     await this.refreshMetas();
     if (this.deps.info.mainWindow && window.flapHappyBridge) {
