@@ -580,7 +580,10 @@ export class App {
 
   setGroupHiddenFlapLabels(on: boolean): void {
     this.settings.ui.group_hidden_flap_labels = on;
-    this.persistSoon();
+    if (this.deps.info.mainWindow && window.flapHappyBridge) {
+      void window.flapHappyBridge.invoke('panel:setGroupHiddenFlapLabels', on)
+        .catch(e => console.error('Could not save grouping preference', e));
+    } else this.persistSoon();
     this.renderAll();
   }
 
