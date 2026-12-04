@@ -375,7 +375,7 @@ describe('profile library: presets, import and export', () => {
 
 it('fits focused one-decimal IAS fields and suffixes without horizontal overflow',async()=>{
   const page=await env.newPage('?seed=demo',{width:820,height:900});
-  await page.click('.fh-cog');
+  await page.click('.fh-cog'); await page.click('.fh-options-details > summary'); await page.click('.fh-profile-details > summary');
   const input=page.locator('[data-path="transitions[2].no_ballast_kt"]');
   const check=async(value:string,unit:string)=>{
     await input.fill(value);await input.focus();
