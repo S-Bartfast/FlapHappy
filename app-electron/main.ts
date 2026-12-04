@@ -4,6 +4,7 @@ import * as path from 'path';
 import { parseCli } from './cli';
 import { launchReporter } from './launch-ready';
 import { FileProfileStore } from '../adapters/electron/file-store';
+import { fetchWsgDefaults } from '../adapters/electron/wsg-defaults';
 import { SimConnectSource } from '../adapters/electron/simconnect-source';
 import { ReplaySource, parseTraceJsonl } from '../adapters/simulated/replay-source';
 import type { DataSource, HostInfo, SimSample } from '../core/sim';
@@ -379,6 +380,14 @@ if (configurationError !== null) {
     registerIpc();
     panelRuntime = new PanelRuntime(store, (name) => source?.setLvarName?.(name), (session) => send('panel:session', session), launchUnits);
     await panelRuntime.initialize();
+    store.registerBundledSeedReceipts();
+    // Local profiles and bundled defaults are ready before the anonymous
+    // background fetch; failure never prevents startup or loads stale data.
+    void fetchWsgDefaults().then(async defaults => {
+      if (quitting || !store.applyWsgDefaults(defaults)) return;
+      await panelRuntime?.refresh();
+      if (!quitting) send('store:catalogChanged', null);
+    }).catch(error => console.warn('WSG default refresh unavailable:', error instanceof Error ? error.message : error));
     try {
       await startPanelServer({
         root: path.join(__dirname, 'renderer'),

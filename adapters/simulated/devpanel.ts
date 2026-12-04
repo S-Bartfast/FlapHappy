@@ -314,6 +314,19 @@ export function mountDevPanel(container: HTMLElement, sim: SimulatedSource, prof
   );
   showFlap();
   chooser.addEventListener('focus', () => { void refreshProfiles(); });
+  window.addEventListener('fh-catalog-changed', () => {
+    // Update the open Demo list. Re-prime the controls only if the selected
+    // profile's effective data actually changed; do not stop unrelated scenarios.
+    const selected = demoProfile;
+    void refreshProfiles().then(async () => {
+      if (!selected || demoProfile !== selected) return;
+      try {
+        const current = await profiles.load(selected.id);
+        if (demoProfile === selected && JSON.stringify(current) !== JSON.stringify(selected))
+          await loadProfile(selected.id, false);
+      } catch { /* keep existing control state */ }
+    });
+  });
   void refreshProfiles(rememberedId ?? '', true).then(async () => {
     if (loadVersion === 0 && rememberedId) {
       if (chooser.value === rememberedId) await loadProfile(rememberedId, false);

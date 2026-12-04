@@ -6,7 +6,7 @@ const INVOKE = new Set([
   'host:openProfilesFolder', 'host:openLink', 'host:copyText', 'host:quit', 'host:panelStatus', 'host:panelBrowse', 'host:panelSetEnabled', 'host:panelUpdate', 'host:setExternalPanel', 'host:getExternalPanel', 'source:start', 'source:stop', 'source:setLvar', 'source:simulateControls',
   'panel:getSession', 'panel:selectProfile', 'panel:setBallast', 'panel:setGroupHiddenFlapLabels',
 ]);
-const EVENTS = new Set(['sample', 'source:log', 'panel:session', 'host:externalPanel']);
+const EVENTS = new Set(['sample', 'source:log', 'panel:session', 'host:externalPanel', 'store:catalogChanged']);
 
 contextBridge.exposeInMainWorld('flapHappyBridge', {
   invoke(channel: string, ...args: unknown[]): Promise<unknown> {

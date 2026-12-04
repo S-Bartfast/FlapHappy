@@ -33,6 +33,7 @@ export class SettingsView {
   private weightMode: WeightMode = 'manual';
   private previousWeights: Profile['weight_kg'] | null = null;
   private saveAsBtn: HTMLButtonElement | null = null;
+  private profilePicker: HTMLSelectElement | null = null;
   private validation: ValidationResult | null = null;
   private prefilled: number[] = [];
   private undo: { profile: Profile; what: string } | null = null;
@@ -150,6 +151,7 @@ export class SettingsView {
     this.dirty = false;
     toggleClass(this.saveState, 'dirty', false);
     setText(this.saveState, applied && did ? 'Saved and applied' : applied ? 'Saved' : 'Saved as incomplete. Not applied: fix errors');
+    this.updateProfilePicker();
     this.paintSaveState();
     this.updateLive();
   }
@@ -158,6 +160,7 @@ export class SettingsView {
     const canSave = canSaveWeightMode(this.draft, this.weightMode);
     this.saveBtn.disabled = !this.dirty || !canSave;
     if (this.saveAsBtn) this.saveAsBtn.disabled = !canSave;
+    if (this.profilePicker) this.profilePicker.disabled = this.dirty;
     toggleClass(this.saveBtn, 'dirty', this.dirty);
   }
 
@@ -229,6 +232,29 @@ export class SettingsView {
     this.updateLive();
   }
 
+  catalogChanged(): void {
+    if (this.disposed) return;
+    // A refresh can update the active default, but it cannot replace a draft
+    // the pilot is editing. Their ordinary Save remains a local customization.
+    if (!this.dirty && this.draft?.id === this.app.profile?.id && this.app.profile &&
+        JSON.stringify(this.draft) !== JSON.stringify(this.app.profile)) {
+      this.setDraft(cloneProfile(this.app.profile));
+    } else {
+      this.updateProfilePicker();
+    }
+  }
+
+  private updateProfilePicker(): void {
+    if (!this.profilePicker) return;
+    const id = this.draft?.id ?? '';
+    this.profilePicker.replaceChildren(
+      h('option', { value: '' }, 'Choose profile'),
+      ...this.app.metas.map(m => h('option', { value: m.id, disabled: !!m.error },
+        profileLabel(m.id) + (m.source === 'preset' ? ' (default)' : ' (local)'))));
+    this.profilePicker.value = id;
+    this.profilePicker.disabled = this.dirty;
+  }
+
   private renderProfileBar(): void {
     const app = this.app;
     clear(this.profileBar);
@@ -242,7 +268,15 @@ export class SettingsView {
     const weight = app.displayUnits.weight_unit;
     const weightBtn = (id: WeightUnit) => h('button', { class: 'fh-btn fh-unitbtn' + (weight === id ? ' on' : ''), type: 'button', 'data-weight-unit': id, disabled: app.launchUnits.weight_unit !== undefined, onclick: () => { app.setWeightUnit(id); this.renderProfileBar(); this.renderTable(); this.updateFieldStates(); this.updateLive(); } }, id);
     const windBtn = (id: WindUnit, label: string) => h('button', { class: 'fh-btn fh-unitbtn' + (app.displayUnits.wind_unit === id ? ' on' : ''), type: 'button', disabled: app.launchUnits.wind_unit !== undefined, onclick: () => { app.setWindUnit(id); this.renderProfileBar(); } }, label);
-    const shown = this.draft ? h('span', { class: 'fh-profilename' }, profileLabel(this.draft.id)) : null;
+    this.profilePicker = app.info.mainWindow ? h('select', { class: 'fh-select fh-library-profile', 'aria-label': 'Stored or default profile',
+      onchange: async () => {
+        const id = this.profilePicker?.value;
+        if (!id || this.dirty) return;
+        await app.activate(id, true);
+        if (!this.disposed && app.profile?.id === id) this.setDraft(cloneProfile(app.profile));
+      } }) as HTMLSelectElement : null;
+    this.updateProfilePicker();
+    const shown = this.profilePicker ?? (this.draft ? h('span', { class: 'fh-profilename' }, profileLabel(this.draft.id)) : null);
     const u = app.settings.ui;
     const sw = (cls: string, on: boolean, label: string, set: (v: boolean) => void, enabled = true) =>
       h('label', { class: 'fh-slide' + (enabled ? '' : ' off') }, h('input', { type: 'checkbox', class: cls, 'aria-label': label, checked: on, disabled: !enabled, onchange: (e: Event) => set((e.target as HTMLInputElement).checked) }), h('span', { class: 'fh-slidetrack' }, h('span', { class: 'fh-slideknob' })));
@@ -254,7 +288,7 @@ export class SettingsView {
     if (Object.keys(app.launchUnits).length) this.profileBar.appendChild(h('div', { class: 'fh-hint' }, 'Launch-supplied units are locked for this session. Your standalone preferences are retained.'));
     this.profileBar.appendChild(profile);
     if (!this.draft) {
-      this.profileBar.appendChild(h('div', { class: 'fh-hint' }, 'No profile yet. Open a profile file to start.'));
+      this.profileBar.appendChild(h('div', { class: 'fh-hint' }, app.info.mainWindow ? 'No profile yet. Choose a stored profile or open a profile file to start.' : 'No profile yet. Open a profile file to start.'));
     }
   }
 

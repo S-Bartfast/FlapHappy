@@ -1,11 +1,13 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { createHash } from 'crypto';
 import type { ProfileStore, SaveOptions } from '../../core/sim';
 import type { Profile, ProfileMeta, Settings } from '../../core/types';
-import { exportProfileJson, normalizeProfile, sanitizeId } from '../../core/profile';
+import { cloneProfile, exportProfileJson, normalizeProfile, sanitizeId } from '../../core/profile';
 import { defaultSettings, normalizeSettings } from '../../core/settings';
 import { validateProfile } from '../../core/validate';
-import { presetById } from '../../profiles';
+import { PRESETS, presetById, type Preset } from '../../profiles';
+import { nativeDataEqual } from './wsg-defaults';
 
 /** Write to a temp file, keep one `.bak` of the previous version, then rename over the target. */
 export function atomicWrite(file: string, text: string): void {
@@ -29,6 +31,60 @@ export class FileProfileStore implements ProfileStore {
   readonly profilesDir: string;
   readonly settingsFile: string;
   private settings: Settings | null = null;
+  // The network defaults exist only for this run. Never use a previous download
+  // when offline and never write into the pilot's profile directory on refresh.
+  private currentDefaults = new Map<string, Preset>();
+
+  applyWsgDefaults(defaults: Preset[]): boolean {
+    const next = new Map(defaults.filter(p => {
+      const bundled = presetById(p.id);
+      return !bundled || !nativeDataEqual(bundled.fileJson, p.fileJson);
+    }).map(p => [p.id, p]));
+    const changed = next.size !== this.currentDefaults.size ||
+      [...next].some(([id, p]) => !this.currentDefaults.has(id) ||
+        !nativeDataEqual(this.currentDefaults.get(id)!.fileJson, p.fileJson));
+    if (changed) this.currentDefaults = next;
+    return changed;
+  }
+
+  private officialDefault(id: string, text?: string): Preset | undefined {
+    const current = this.currentDefaults.get(id);
+    const bundled = presetById(id);
+    if (text === undefined) return current;
+    if (!bundled) return undefined;
+    const file = this.fileFor(id);
+    // The original exact #32 seed is identifiable by its entire JSON, including
+    // provenance. A receipt records only its hash, not downloaded profile data,
+    // so a later app release can ship newer defaults without misclassifying an
+    // untouched older seed. Any difference or an explicit save remains local.
+    try {
+      const digest = this.seedReceipt(text);
+      if (fs.existsSync(file + '.wsg-origin')) {
+        if (fs.readFileSync(file + '.wsg-origin', 'utf8') === digest) return current ?? bundled;
+        return undefined;
+      }
+      if (!fs.existsSync(file + '.bak') && digest === this.seedReceipt(bundled.fileJson))
+        return current ?? bundled;
+    } catch { /* invalid local file remains visible as such */ }
+    return undefined;
+  }
+
+  private seedReceipt(text: string): string {
+    return 'seed:' + createHash('sha256').update(JSON.stringify(JSON.parse(text))).digest('hex');
+  }
+
+  /** Record ownership only for exact, previously untouched shipped seeds. */
+  registerBundledSeedReceipts(): void {
+    for (const bundled of PRESETS) {
+      const file = this.fileFor(bundled.id);
+      try {
+        if (fs.existsSync(file + '.wsg-origin') || fs.existsSync(file + '.bak')) continue;
+        const digest = this.seedReceipt(fs.readFileSync(file, 'utf8'));
+        if (digest === this.seedReceipt(bundled.fileJson))
+          fs.writeFileSync(file + '.wsg-origin', digest, { encoding: 'utf8', flag: 'wx' });
+      } catch { /* missing, invalid or unwritable metadata must not block startup */ }
+    }
+  }
 
   constructor(public readonly root: string) {
     this.profilesDir = path.join(root, 'profiles');
@@ -48,29 +104,47 @@ export class FileProfileStore implements ProfileStore {
       if (!name.endsWith('.json')) continue;
       const id = name.slice(0, -5);
       try {
-        const parsed = normalizeProfile(JSON.parse(fs.readFileSync(path.join(this.profilesDir, name), 'utf8')));
-        if (!parsed.profile) throw new Error(parsed.errors.join('; '));
-        const p = parsed.profile;
+        const text = fs.readFileSync(path.join(this.profilesDir, name), 'utf8');
+        const official = this.officialDefault(id, text);
+        const parsed = official ? null : normalizeProfile(JSON.parse(text));
+        const p = official?.profile ?? parsed?.profile;
+        if (!p) throw new Error(parsed?.errors.join('; ') || 'Invalid profile');
         out.push({
           id,
           filename: name,
           incomplete: !validateProfile(p).ok,
           match: p.match.title_contains.slice(),
-          source: p.source,
+          source: official ? 'preset' : 'user',
         });
       } catch (e) {
         out.push({ id, filename: name, incomplete: true, match: [], source: 'user', error: e instanceof Error ? e.message : String(e) });
       }
+    }
+    for (const p of this.currentDefaults.values()) {
+      if (!out.some(m => m.id === p.id))
+        out.push({ id: p.id, filename: p.id + '.json', incomplete: false, match: p.profile.match.title_contains.slice(), source: 'preset' });
     }
     out.sort((a, b) => a.filename.localeCompare(b.filename));
     return out;
   }
 
   async load(id: string): Promise<Profile> {
-    const text = fs.readFileSync(this.fileFor(id), 'utf8');
+    const file = this.fileFor(id);
+    let text: string;
+    try { text = fs.readFileSync(file, 'utf8'); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        const official = this.officialDefault(id);
+        if (official) return cloneProfile(official.profile);
+      }
+      throw error;
+    }
+    const official = this.officialDefault(id, text);
+    if (official) return cloneProfile(official.profile);
     const r = normalizeProfile(JSON.parse(text));
     if (!r.profile) throw new Error(r.errors.join('; '));
     r.profile.id = sanitizeId(id);
+    r.profile.source = 'user';
     return r.profile;
   }
 
@@ -85,15 +159,28 @@ export class FileProfileStore implements ProfileStore {
         fs.writeFileSync(file, preset.fileJson, { encoding: 'utf8', flag: 'wx' });
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+        return;
       }
+      // A successful exclusive creation proves this file is the newly shipped
+      // seed even if an older ownership receipt was left behind.
+      try {
+        const origin = file + '.wsg-origin';
+        const digest = this.seedReceipt(preset.fileJson);
+        if (!fs.existsSync(origin)) fs.writeFileSync(origin, digest, { encoding: 'utf8', flag: 'wx' });
+        else if (/^(custom|seed:[a-f0-9]{64})$/.test(fs.readFileSync(origin, 'utf8'))) atomicWrite(origin, digest);
+      } catch { /* leave unknown metadata alone; the exact file remains intact */ }
       return;
     }
-    atomicWrite(file, exportProfileJson(p));
+    // An ordinary Save is an explicit customization, even if all numbers
+    // happen to equal the original snapshot. No naming or second profile ID.
+    if (presetById(p.id)) atomicWrite(file + '.wsg-origin', 'custom');
+    atomicWrite(file, exportProfileJson({ ...p, source: 'user' }));
   }
 
   async remove(id: string): Promise<void> {
     const f = this.fileFor(id);
     if (fs.existsSync(f)) fs.renameSync(f, f + '.deleted.bak');
+    if (fs.existsSync(f + '.wsg-origin')) fs.renameSync(f + '.wsg-origin', f + '.wsg-origin.deleted.bak');
   }
 
   async getSettings(): Promise<Settings> {
