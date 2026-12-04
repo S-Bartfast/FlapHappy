@@ -28,7 +28,7 @@ With MSFS 2024: start the sim first or after, either works. Flap Happy reconnect
 ### Main window and optional external panel
 
 Start Flap Happy normally. The main control window always opens with its normal window
-controls and can be minimized or closed to exit. The main window identifies the simulator connection, detected aircraft, active profile and external panel state separately. It contains **Settings and profiles**,
+controls and can be minimized or closed to exit. The main window identifies the simulator connection, detected aircraft, active profile and external panel state separately. It also shows the Settings page below the cards, plus
 a **Show external panel / Close external panel** button, and a separate **Open the external
 panel on launch** checkbox (off by default). This checkbox is saved across restarts;
 manually opening or closing the ribbon does not change it.
@@ -44,8 +44,8 @@ The previous experimental windowless launch flag is no longer a windowless mode.
 
 In Settings → Window and app, enable **Auto-hide from external views (in-sim panel only)**. It defaults off. Reinstall the cockpit panel from Settings to update an older installed wrapper. The panel stays loaded and becomes visible again in cockpit view. The desktop display is unaffected. The implementation recognizes the SDK's named chase, fixed, environment, showcase and drone states; ambiguous/unknown values remain visible. The [MSFS 2024 Camera Variables documentation](https://docs.flightsimulator.com/msfs2024/retail/programming-apis/simvars/camera-variables/) inconsistently describes value 9, so it is not used as proof of an external view. Live MSFS and VR validation is still needed.
 ### First use
-1. Click **Settings and profiles** in the main window. The same button becomes **Close settings**.
-   Only one **Save** button is shown; closing the editor retains an unsaved profile draft for later saving.
+1. The Settings page is always shown below the status cards in the main window; there is no button to open or close it.
+   Only one **Save** button is shown; an unsaved profile draft is kept until you save it.
    Display preferences apply immediately and are saved after a short pause or on close; they do not require profile Save.
    The active flight profile follows the main session even while editing; an earlier aircraft's retained draft can
    be saved without assigning it to the newly detected aircraft.
@@ -154,6 +154,8 @@ tests/      unit (core + adapters) and ui (Playwright)
 The desktop UI talks to three adapter interfaces (data, profiles, and host). The main process keeps SimConnect and serves a shared ribbon page on localhost for the in-sim and external windows.
 
 Coherent-safe rules, enforced by `npm run lint:coherent` and by compiling the renderer to ES2015 and checking it with es-check: flexbox and absolute positioning only (no grid, `gap`, CSS variables), no `ResizeObserver`, `localStorage`, `fetch`, clipboard, pointer events, `Object.entries`, `padStart`; mouse and touch events only.
+
+The **Settings** section (display switches and units) and the **Profile** section (profile name, **Open...**, **Save As...**, flying weight mode, the flap table with its Max (Vne TAS) and Min (stall) rows, and **+ Add flap row**) at the top of the Settings page start collapsed, like **About** at the bottom. Open or close each one independently; changing a switch or unit does not close it. If there is no profile yet, the "No profile yet" hint stays visible while they are collapsed.
 
 The **About** section at the bottom of Settings starts collapsed. Expand it to see the app version, credits, project/support links and **Copy version info**. It does not affect the profile draft.
 
