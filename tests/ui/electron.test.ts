@@ -219,10 +219,20 @@ describe.skipIf(!canRun)('visible control window and optional external panel', (
       for(const host of hosts)await host.waitForFunction(()=>document.querySelector('.fh-cell.current')!==null);
       expect((await getFeed()).groupHiddenFlapLabels).toBe(false);
       await page.click('.fh-main-settings');await page.waitForSelector('.fh-group-hidden-labels');
+      const profileFile=path.join(ud,'profiles',fixture.id+'.json');
+      const savedBefore=fs.readFileSync(profileFile,'utf8');
+      const field=page.locator('[data-path="flaps[7].label"]');
+      await field.fill('1 draft');
+      const draftBefore=await page.evaluate(()=>JSON.stringify((window as any).__flapHappy.app.unsaved));
+      expect(draftBefore).toContain('1 draft');
 
       await page.locator('.fh-group-hidden-labels').locator('..').click();
 
       await waitUntil(async()=> (await getFeed()).groupHiddenFlapLabels===true,'group preference');
+      expect(await page.evaluate(()=>JSON.stringify((window as any).__flapHappy.app.unsaved))).toBe(draftBefore);
+      expect(await field.inputValue()).toBe('1 draft');
+      expect((await getFeed()).profile.flaps[7].label).toBe('1');
+      expect(fs.readFileSync(profileFile,'utf8')).toBe(savedBefore);
       for(const host of hosts){await host.waitForFunction(()=>document.querySelector('.fh-cell.current')?.textContent==='L-6-5');expect(await host.locator('.fh-badge').textContent()).toBe('6');}
       await page.locator('.fh-group-hidden-labels').locator('..').click();await waitUntil(async()=> (await getFeed()).groupHiddenFlapLabels===false);
       for(const host of hosts)await host.waitForFunction(()=>document.querySelector('.fh-cell.current')?.textContent==='5');
@@ -1100,4 +1110,41 @@ it.skipIf(!canRun)('restores an independent Demo profile and never replaces genu
     await session.app.close().catch(() => {});
     fs.rmSync(ud, { recursive: true, force: true });
   }
+});
+
+it.skipIf(!canRun)('expands About inline in the native main window without losing the profile draft',async()=>{
+  const ud=fs.mkdtempSync(path.join(os.tmpdir(),'fh-about-dialog-'));
+  const profile=makeProfile(3,{id:'about-dialog-custom'});
+  fs.mkdirSync(path.join(ud,'profiles'));fs.writeFileSync(path.join(ud,'profiles',profile.id+'.json'),exportProfileJson(profile));
+  fs.writeFileSync(path.join(ud,'settings.json'),JSON.stringify({schema:'flaphappy.settings/1',last_profile_id:profile.id,active_by_title:{'Simulated glider':profile.id}}));
+  const {app,page}=await launch(ud);
+  try{
+    await page.click('.fh-main-settings');await page.waitForSelector('[data-path="flaps[0].label"]');
+    const field=page.locator('[data-path="flaps[0].label"]');await field.fill('My draft');
+    const before=await page.evaluate(()=>(window as any).__flapHappy.app.unsaved);
+    const toggle=page.locator('.fh-about-details summary'), about=page.locator('.fh-about');
+    expect(await page.locator('.fh-about-details').getAttribute('open')).toBeNull();
+    expect(await about.isVisible()).toBe(false);
+    await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setSize(480,360));
+    await toggle.focus();await page.keyboard.press('Enter');await about.waitFor();
+    const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
+    expect(version).toMatch(/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)*$/);
+    expect(await app.evaluate(({app}) => app.getVersion())).toBe(version);
+    expect(await about.locator('.fh-about-ver').textContent()).toBe('Version ' + version);
+    expect(await about.locator('img').evaluate(async (e:HTMLImageElement)=>{await e.decode();return e.complete&&e.naturalWidth>0})).toBe(true);
+    expect(await about.evaluate(e=>{const b=e.getBoundingClientRect();return b.left>=0&&b.right<=innerWidth&&e.scrollWidth<=e.clientWidth+1})).toBe(true);
+    expect(await page.locator('dialog[open]').count()).toBe(0);
+    // Exercise the actual Electron clipboard IPC without replacing the host clipboard.
+    await app.evaluate(({clipboard}) => {
+      clipboard.writeText = async text => { (globalThis as any).__aboutClipboardText = text; };
+    });
+    await about.getByRole('button',{name:'Copy version info'}).click();
+    await page.waitForFunction(()=>document.querySelector('.fh-about-copy')?.textContent==='Copied');
+    expect(await app.evaluate(() => (globalThis as any).__aboutClipboardText)).toBe('Flap Happy ' + version + '\nPlatform: ' + process.platform + '\nData source: simulated');
+    await toggle.focus();await page.keyboard.press('Space');await about.waitFor({state:'hidden'});
+    expect(await toggle.evaluate(e=>document.activeElement===e)).toBe(true);
+    expect(await field.inputValue()).toBe('My draft');expect(await page.evaluate(()=>(window as any).__flapHappy.app.unsaved)).toEqual(before);
+    await toggle.click();await about.waitFor();await toggle.click();await about.waitFor({state:'hidden'});
+    expect(await toggle.evaluate(e=>document.activeElement===e)).toBe(true);
+  }finally{await app.close();fs.rmSync(ud,{recursive:true,force:true});}
 });

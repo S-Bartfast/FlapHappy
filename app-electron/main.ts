@@ -308,6 +308,10 @@ function registerIpc(): void {
     assertMain(e);const choice=normalizePanelDestination(raw),status=panelInstallStatus(panelBundle,choice);
     return status.action==='Update'?installCockpitPanel(panelBundle,choice):{ok:false,message:status.message,status};
   });
+  ipcMain.handle('panel:setGroupHiddenFlapLabels', (e, on: unknown) => {
+    assertMain(e);
+    if (!quitting && typeof on === 'boolean') panelRuntime?.setGroupHiddenFlapLabels(on);
+  });
   ipcMain.handle('panel:getSession', () => panelRuntime?.getSession());
   ipcMain.handle('panel:selectProfile', (_e, id: string, manual: boolean) => quitting || !panelRuntime ? null : panelRuntime.selectProfile(id, manual));
   ipcMain.handle('panel:setBallast', (_e, profileId: string, f: number) => quitting ? false : panelRuntime?.setBallast(f, profileId));
