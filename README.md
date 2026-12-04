@@ -28,7 +28,7 @@ With MSFS 2024: start the sim first or after, either works. Flap Happy reconnect
 ### Main window and optional external panel
 
 Start Flap Happy normally. The main control window always opens with its normal window
-controls and can be minimized or closed to exit. The main window identifies the simulator connection, detected aircraft, active profile and external panel state separately. It contains **Settings and profiles**,
+controls and can be minimized or closed to exit. The main window identifies the simulator connection, detected aircraft, active profile and external panel state separately. It also shows the Settings page below the cards, plus
 a **Show external panel / Close external panel** button, and a separate **Open the external
 panel on launch** checkbox (off by default). This checkbox is saved across restarts;
 manually opening or closing the ribbon does not change it.
@@ -44,8 +44,8 @@ The previous experimental windowless launch flag is no longer a windowless mode.
 
 In Settings → Window and app, enable **Auto-hide from external views (in-sim panel only)**. It defaults off. Reinstall the cockpit panel from Settings to update an older installed wrapper. The panel stays loaded and becomes visible again in cockpit view. The desktop display is unaffected. The implementation recognizes the SDK's named chase, fixed, environment, showcase and drone states; ambiguous/unknown values remain visible. The [MSFS 2024 Camera Variables documentation](https://docs.flightsimulator.com/msfs2024/retail/programming-apis/simvars/camera-variables/) inconsistently describes value 9, so it is not used as proof of an external view. Live MSFS and VR validation is still needed.
 ### First use
-1. Click **Settings and profiles** in the main window. The same button becomes **Close settings**.
-   Only one **Save** button is shown; closing the editor retains an unsaved profile draft for later saving.
+1. The Settings page is always shown below the status cards in the main window; there is no button to open or close it.
+   Only one **Save** button is shown; an unsaved profile draft is kept until you save it.
    Display preferences apply immediately and are saved after a short pause or on close; they do not require profile Save.
    The active flight profile follows the main session even while editing; an earlier aircraft's retained draft can
    be saved without assigning it to the newly detected aircraft.
@@ -155,13 +155,15 @@ The desktop UI talks to three adapter interfaces (data, profiles, and host). The
 
 Coherent-safe rules, enforced by `npm run lint:coherent` and by compiling the renderer to ES2015 and checking it with es-check: flexbox and absolute positioning only (no grid, `gap`, CSS variables), no `ResizeObserver`, `localStorage`, `fetch`, clipboard, pointer events, `Object.entries`, `padStart`; mouse and touch events only.
 
+The **Settings** section (display switches and units) and the **Profile** section (profile name, **Open...**, **Save As...**, flying weight mode, the flap table with its Max (Vne TAS) and Min (stall) rows, and **+ Add flap row**) at the top of the Settings page start collapsed, like **About** at the bottom. Open or close each one independently; changing a switch or unit does not close it. If there is no profile yet, the "No profile yet" hint stays visible while they are collapsed.
+
 The **About** section at the bottom of Settings starts collapsed. Expand it to see the app version, credits, project/support links and **Copy version info**. It does not affect the profile draft.
 
 ### WSG profile reference files
 
 The eleven JSON files in `profiles/` are MSFS-only reference snapshots from the anonymous [WSG catalog v2](https://wesimglide.org/api/flap-happy/catalog-v2.json), revision 27 (2026-12-03), with matching variant reference data. They were generated using the fetch/conversion/export path in PR #17 at `bdd35ef328fc20c0bd2e0ec50e315b760ba811c8`: `SessionWsgSource.catalog()` and `.variant(key)`, `wsgFlightProfile(match, {})`, then `exportProfileJson` with the lowercase variant ID, published TAS VNE and provenance note. The current native format also explicitly records `vne_kind: "tas"`, matching the merged TAS VNE feature. The conversion retains exact physical detents, exclusions, weight anchors and IAS pairs, rounding speed fields to two decimal places in m/s. All eleven are registered built-ins: on launch, the desktop creates missing profile files from their exact bundled JSON and never overwrites existing pilot-owned files. The browser Demo also exposes all eleven. The desktop also tries the public catalog automatically in the background at launch, without a WSG account or login. It reads the separate public glider references for exact variant mapping and TAS VNE; no aircraft title, local file or pilot data is sent. The startup fetch does not delay the main window.
 
-- Under **Settings and profiles**, choose a stored or default profile using the Profile list. Existing saved title assignments and the normal standalone file import/export workflow are retained. Demo lists the same library.
+- In the **Profile** section of the always-visible Settings page, choose a stored or default profile using the Profile list. Existing saved title assignments and the normal standalone file import/export workflow are retained. Demo lists the same library.
 - For the same profile ID, an existing local customization takes precedence, then a successfully fetched current WSG default, then the matching bundled snapshot. The eleven existing exact, untouched bundled seed files are recognizable by their complete contents; ambiguous, edited, invalid or previously saved files remain local. Refresh does not write over any profile file.
 - Changed official data and newly published variants are available for the current run only; previous network downloads are never reused. Unchanged native data is not replaced. If a selected fetched-only profile is unavailable on an offline restart, it stays unavailable rather than silently switching to a different profile. The built-in snapshots remain available offline.
 - Normal **Save** on a default creates or updates the local profile for that ID (a small .wsg-origin ownership receipt beside an untouched bundled seed records its hash or an explicit local save, not any downloaded data). Future refreshes do not replace that local profile. The usual **Save As...** JSON export and file import remain available.

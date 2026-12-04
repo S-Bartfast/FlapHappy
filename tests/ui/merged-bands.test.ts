@@ -27,7 +27,7 @@ it('same merged groups and exact handle in desktop and cockpit',async()=>{
    expect(await page.locator(prefix+'.fh-badge').textContent()).toBe('6');
    expect(await page.locator(prefix+'.fh-ticktext').count()).toBe(6);
  }
- await d.click('.fh-cog');
+ await d.click('.fh-cog');await d.click('.fh-profile-details > summary');
  const hidden=d.locator('.fh-trow').last();
  expect(await hidden.getByRole('switch',{name:'Show divider Transition L -> 6'}).isChecked()).toBe(false);
  expect(await hidden.locator('.fh-speed:visible').count()).toBe(0);

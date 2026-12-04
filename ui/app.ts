@@ -61,7 +61,6 @@ export class App {
   private strip?: StripView;
   private slider?: WeightControl;
   private externalBtn: HTMLButtonElement | null = null;
-  private settingsBtn: HTMLButtonElement | null = null;
   private launchCheck: HTMLInputElement | null = null;
   private externalOpen = false;
   private displayView!: HTMLElement;
@@ -82,7 +81,6 @@ export class App {
   private lastTitle: string | null = null;
   private manualPick = false;
   private sessionRevision = -1;
-  private sessionReady = false;
   private devHost?: HTMLElement;
   private stopDevScenario?: () => void;
   private pendingImport: ImportDraft | null = null;
@@ -159,15 +157,24 @@ export class App {
       this.paintExternal();
     }
     setInterval(() => this.renderAll(), 500);
-    if (!this.profile && (!this.deps.info.mainWindow || this.sessionReady)) this.openSettings();
+    // The main window always shows the settings page; the standalone panel opens it on demand.
+    if (this.deps.info.mainWindow || !this.profile) this.openSettings();
   }
+
+  /** Whether the installed in-sim panel is older than the bundled one. */
+  panelUpdatePending = false;
 
   setPanelUpdateIndicator(status: import('../core/panel-install').PanelInstallStatus): void {
     const pending=status.installed&&status.action==='Update';
-    for(const button of this.deps.root.querySelectorAll<HTMLElement>('.fh-cog,.fh-main-settings')){
-      button.classList.toggle('fh-panel-update',pending);
-      button.title=pending?'Settings — panel update available':'Settings';
-    }
+    this.panelUpdatePending=pending;
+    // The standalone window marks its cog; the main window marks the "Window and app" section title.
+    for(const el of this.deps.root.querySelectorAll<HTMLElement>('.fh-cog,.fh-appbox > details > summary')) this.paintPanelUpdate(el);
+  }
+  /** Also called by the Settings page when it rebuilds the section title. */
+  paintPanelUpdate(el: HTMLElement): void {
+    el.classList.toggle('fh-panel-update',this.panelUpdatePending);
+    const name=el.classList.contains('fh-cog')?'Settings':'Window and app';
+    el.title=this.panelUpdatePending?name+' — panel update available':name;
   }
   async refreshPanelUpdateIndicator(): Promise<void> {
     try{const status=await this.host.panelStatus?.(this.settings.panel_destination);if(status)this.setPanelUpdateIndicator(status);}catch{/* no verified update */}
@@ -198,7 +205,7 @@ export class App {
     }
     this.saveBtn = h('button', { class: 'fh-btn fh-save', type: 'button', title: 'Save profile', disabled: true, onclick: () => void this.saveProfile() }, 'Save') as HTMLButtonElement;
     buttons.push(this.saveBtn);
-    if (!this.deps.info.mainWindow) buttons.push(iconBtn('\u2699', 'Settings', () => this.openSettings(), 'fh-cog'));
+    if (!this.deps.info.mainWindow) buttons.push(iconBtn('⚙', 'Settings', () => this.openSettings(), 'fh-cog'));
     if (this.deps.compact && caps.compact) buttons.push(iconBtn('\u00d7', 'Close', () => this.deps.host.quit(), 'fh-close'));
 
     const header = h('div', { class: 'fh-header' }, h('div', { class: 'fh-head-text' }, this.titleEl, this.statusEl), h('div', { class: 'fh-head-btns' }, ...buttons));
@@ -206,14 +213,13 @@ export class App {
       this.externalBtn = h('button', { class: 'fh-btn fh-external-toggle', type: 'button', onclick: () => void this.toggleExternal() }, 'Show external panel') as HTMLButtonElement;
       this.launchCheck = h('input', { class: 'fh-external-launch', type: 'checkbox', checked: this.settings.ui.external_panel_on_launch,
         onchange: (e: Event) => { this.settings.ui.external_panel_on_launch = (e.target as HTMLInputElement).checked; this.persistSoon(); } }) as HTMLInputElement;
-      this.settingsBtn = h('button', { class: 'fh-btn fh-main-settings', type: 'button', 'aria-expanded': 'false', onclick: () => this.settingsOpen ? this.closeSettings() : this.openSettings() }, 'Settings and profiles') as HTMLButtonElement;
       this.mainAircraftEl = h('div', { class: 'fh-main-value' }, 'Waiting for aircraft');
       this.mainExternalState = h('div', { class: 'fh-main-value' }, 'Closed');
       this.mainProfileSource = h('div', { class: 'fh-sub fh-profile-source' });
       const card = (label: string, ...children: HTMLElement[]) => h('section', { class: 'fh-main-card', 'aria-label': label },
         h('h2', null, label), ...children);
       const controls = h('div', { class: 'fh-main-controls' },
-        h('div', { class: 'fh-main-heading' }, h('h1', null, 'Flap Happy'), this.settingsBtn),
+        h('div', { class: 'fh-main-heading' }, h('h1', null, 'Flap Happy')),
         h('div', { class: 'fh-main-grid' },
           card('Simulator connection', this.statusEl),
           card('Detected aircraft', this.mainAircraftEl),
@@ -376,7 +382,6 @@ export class App {
       this.launchUnits = { ...inherited };
       this.settingsView?.launchUnitsChanged();
     }
-    this.sessionReady = session.ready;
     const changed = this.profile?.id !== session.profile?.id;
     this.profile = session.profile;
     this.validation = this.profile ? validateProfile(this.profile, { liveHandleCount: this.liveCount() }) : null;
@@ -654,7 +659,7 @@ export class App {
     this.settingsHost.appendChild(this.settingsView.el);
     if (!this.deps.info.mainWindow) this.displayView.style.display = 'none';
     this.settingsHost.style.display = 'block';
-    this.paintSettingsButton();
+    this.paintSaveVisibility();
     void this.settingsView.init();
   }
 
@@ -666,16 +671,13 @@ export class App {
     clear(this.settingsHost);
     this.settingsHost.style.display = 'none';
     this.displayView.style.display = 'block';
-    this.paintSettingsButton();
+    this.paintSaveVisibility();
     if (this.deps.info.mainWindow) void window.flapHappyBridge?.invoke('store:flushSettings').catch(e => console.error('Could not save panel settings', e));
     else if (this.saveTimer) void this.persistNow().catch(e => console.error('Could not save settings', e));
     this.renderAll();
   }
 
-  private paintSettingsButton(): void {
-    if (!this.settingsBtn) return;
-    setText(this.settingsBtn, this.settingsOpen ? 'Close settings' : 'Settings and profiles');
-    this.settingsBtn.setAttribute('aria-expanded', String(this.settingsOpen));
+  private paintSaveVisibility(): void {
     // The editor owns Save while open. The header still offers Save for a closed, retained draft.
     if (this.saveBtn) this.saveBtn.style.display = this.settingsOpen ? 'none' : '';
   }

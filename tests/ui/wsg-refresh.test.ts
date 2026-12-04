@@ -84,7 +84,7 @@ it.skipIf(!canRun)('starts offline, publishes changed and new defaults to both p
     await cockpit.waitForSelector('.fh-cell');
     const firstBand = async (panel: import('playwright-core').Page) => panel.locator('.fh-cell').first().evaluate(e=>e.getBoundingClientRect().width);
     const externalBefore = await firstBand(external), cockpitBefore = await firstBand(cockpit);
-    await page.click('.fh-main-settings');
+    await page.click('.fh-profile-details > summary');
     await page.waitForSelector('.fh-library-profile');
     const field=page.locator('[data-path="transitions[3].no_ballast_kt"]');
     await field.fill('61.2');
@@ -111,7 +111,7 @@ it.skipIf(!canRun)('starts offline, publishes changed and new defaults to both p
     page=await launch();
     await wait(async()=> (await feed()).ready && !(await feed()).profile,'offline fetched-only profile unavailable');
     // Settings may already have opened automatically for unavailable active profile.
-    if (!(await page.locator('.fh-library-profile').count())) await page.click('.fh-main-settings');
+    await page.click('.fh-profile-details > summary');
     await page.locator('.fh-library-profile').selectOption('as33-18-gf');
     await wait(async()=> (await feed()).profile?.id==='as33-18-gf' && (await feed()).profile?.source==='user','custom after restart');
     expect(fs.readFileSync(profileFile('as33-18-gf'),'utf8')).toBe(saved);
@@ -124,7 +124,7 @@ it.skipIf(!canRun)('starts offline, publishes changed and new defaults to both p
     await wait(async()=> (await feed()).profile?.id==='as33-18-gf','select customization');
     await app!.close(); app=undefined;
     online=true; page=await launch();
-    await page.click('.fh-main-settings');
+    await page.click('.fh-profile-details > summary');
     await page.waitForFunction(()=>!!document.querySelector('.fh-library-profile option[value="test-glider"]'));
     expect((await feed()).profile?.source).toBe('user');
     expect(fs.readFileSync(profileFile('as33-18-gf'),'utf8')).toBe(saved);
@@ -163,7 +163,7 @@ it.skipIf(!canRun)('starts offline, publishes changed and new defaults to both p
     catalog.profiles.push({...structuredClone(changed),variantKey:'TEST-GLIDER2'});
     const secondRef=structuredClone(newRef); secondRef.glider.gliderKey='TEST-GLIDER2';
     refs['TEST-GLIDER2']=secondRef;
-    page=await launch(); await page.click('.fh-main-settings');
+    page=await launch(); await page.click('.fh-profile-details > summary');
     await page.waitForFunction(()=>!!document.querySelector('.fh-library-profile option[value="test-glider2"]'));
     expect((await feed()).profile?.id).toBe(custom.id);
     expect((await feed()).profile?.notes).toBe(custom.notes);
