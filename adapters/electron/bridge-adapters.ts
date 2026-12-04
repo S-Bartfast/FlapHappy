@@ -1,4 +1,4 @@
-import type { DataSource, Host, HostInfo, ProfileStore, SimSample } from '../../core/sim';
+import type { DataSource, Host, HostInfo, ProfileStore, SaveOptions, SimSample } from '../../core/sim';
 import type { Profile, ProfileMeta, Settings } from '../../core/types';
 
 export interface FlapHappyBridge {
@@ -47,8 +47,11 @@ export class BridgeProfileStore implements ProfileStore {
   load(id: string): Promise<Profile> {
     return this.bridge.invoke('store:load', id) as Promise<Profile>;
   }
-  async save(p: Profile): Promise<void> {
-    await this.bridge.invoke('store:save', p);
+  async save(p: Profile, opts?: SaveOptions): Promise<void> {
+    await this.bridge.invoke('store:save', p, opts);
+  }
+  async resetToOfficial(id: string): Promise<boolean> {
+    return this.bridge.invoke('store:resetToOfficial', id) as Promise<boolean>;
   }
   async remove(id: string): Promise<void> {
     await this.bridge.invoke('store:remove', id);

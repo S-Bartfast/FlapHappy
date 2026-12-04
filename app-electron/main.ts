@@ -239,7 +239,12 @@ async function showDesktop(): Promise<void> {
 function registerIpc(): void {
   ipcMain.handle('store:list', () => store.list());
   ipcMain.handle('store:load', (_e, id: string) => store.load(id));
-  ipcMain.handle('store:save', async (_e, p: Profile) => { await store.save(p); await panelRuntime?.refresh(); });
+  ipcMain.handle('store:save', async (_e, p: Profile, opts?: { importIfUnowned?: boolean }) => { await store.save(p, { importIfUnowned: opts?.importIfUnowned === true }); await panelRuntime?.refresh(); });
+  ipcMain.handle('store:resetToOfficial', async (_e, id: string) => {
+    const changed = await store.resetToOfficial(id);
+    if (changed) await panelRuntime?.refresh();
+    return changed;
+  });
   ipcMain.handle('store:remove', async (_e, id: string) => { await store.remove(id); await panelRuntime?.refresh(); });
   ipcMain.handle('store:getSettings', () => panelRuntime ? panelRuntime.settings() : store.getSettings());
   ipcMain.handle('store:flushSettings', () => panelRuntime?.flush());
@@ -382,7 +387,7 @@ if (configurationError !== null) {
     await panelRuntime.initialize();
     store.registerBundledSeedReceipts();
     // Local profiles and bundled defaults are ready before the anonymous
-    // background fetch; failure never prevents startup or loads stale data.
+    // background fetch; failure leaves the existing native files usable.
     void fetchWsgDefaults().then(async defaults => {
       if (quitting || !store.applyWsgDefaults(defaults)) return;
       await panelRuntime?.refresh();

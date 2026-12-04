@@ -94,9 +94,11 @@ it.skipIf(!canRun)('starts offline, publishes changed and new defaults to both p
     await page.waitForFunction(()=>!!document.querySelector('.fh-library-profile option[value="test-glider"]'));
     expect(await field.inputValue()).toBe('61.2'); // dirty editor draft survived the background refresh
     expect(await page.locator('.fh-library-profile').isDisabled()).toBe(true);
-    expect(fs.readFileSync(profileFile('as33-18-gf'),'utf8')).toBe(bundledBytes);
+    expect(fs.readFileSync(profileFile('as33-18-gf'),'utf8')).not.toBe(bundledBytes);
+    expect(fs.readFileSync(profileFile('as33-18-gf')+'.bak','utf8')).toBe(bundledBytes);
     expect(fs.readFileSync(profileFile('as33-15-gf'),'utf8')).toBe(pilotBytes);
-    expect(fs.existsSync(profileFile('test-glider'))).toBe(false);
+    expect(fs.existsSync(profileFile('test-glider'))).toBe(true);
+    const officialNew = fs.readFileSync(profileFile('test-glider'),'utf8');
     await wait(async()=> Math.abs(await firstBand(external)-externalBefore)>0.5 &&
       Math.abs(await firstBand(cockpit)-cockpitBefore)>0.5,'changed transition geometry in both panels');
     await page.click('.fh-settings .fh-save');
@@ -109,14 +111,15 @@ it.skipIf(!canRun)('starts offline, publishes changed and new defaults to both p
     await app!.close(); app=undefined;
     online=false;
     page=await launch();
-    await wait(async()=> (await feed()).ready && !(await feed()).profile,'offline fetched-only profile unavailable');
+    await wait(async()=> (await feed()).profile?.id==='test-glider' && (await feed()).profile?.source==='preset','offline newly discovered profile available');
+    expect(fs.readFileSync(profileFile('test-glider'),'utf8')).toBe(officialNew);
     // Settings may already have opened automatically for unavailable active profile.
     await page.click('.fh-profile-details > summary');
     await page.locator('.fh-library-profile').selectOption('as33-18-gf');
     await wait(async()=> (await feed()).profile?.id==='as33-18-gf' && (await feed()).profile?.source==='user','custom after restart');
     expect(fs.readFileSync(profileFile('as33-18-gf'),'utf8')).toBe(saved);
     expect(fs.readFileSync(profileFile('as33-15-gf'),'utf8')).toBe(pilotBytes);
-    expect(await page.locator('.fh-library-profile option[value="test-glider"]').count()).toBe(0);
+    expect(await page.locator('.fh-library-profile option[value="test-glider"]').count()).toBe(1);
     expect(fs.readFileSync(path.join(cache,'old.json'),'utf8')).toBe(JSON.stringify({revision:1,profiles:[]}));
     await page.locator('.fh-library-profile').selectOption('l13-tc');
     await wait(async()=> (await feed()).profile?.id==='l13-tc' && (await feed()).profile?.source==='preset','matching offline bundled profile');
@@ -129,8 +132,7 @@ it.skipIf(!canRun)('starts offline, publishes changed and new defaults to both p
     expect((await feed()).profile?.source).toBe('user');
     expect(fs.readFileSync(profileFile('as33-18-gf'),'utf8')).toBe(saved);
 
-    // A current catalogue entry without a local file must not swallow a
-    // pilot's distinct JSON import just because its ID appears in the list.
+    // An official persisted file must not swallow a distinct accepted import.
     const importProfile = async (native: object) => {
       await page.evaluate(text => (window as any).__flapHappy.app.importText(text, 'pilot.json'), JSON.stringify(native));
       await page.locator('.fh-accept').click();
@@ -138,11 +140,11 @@ it.skipIf(!canRun)('starts offline, publishes changed and new defaults to both p
     };
     const custom = {...raw('as33-18-gf'), id:'test-glider', notes:'Pilot-imported tuning'};
     custom.transitions[2].no_ballast_ms=27.01;
-    expect(fs.existsSync(profileFile(custom.id))).toBe(false);
+    expect(fs.existsSync(profileFile(custom.id))).toBe(true);
     await importProfile(custom);
     expect(fs.existsSync(profileFile(custom.id))).toBe(true);
     await wait(async()=> (await feed()).profile?.id===custom.id && (await feed()).profile?.notes===custom.notes &&
-      (await feed()).profile?.source==='user','imported virtual profile becomes local');
+      (await feed()).profile?.source==='user','imported official profile becomes local');
     expect((await feed()).profile.transitions[2].no_ballast_kt).toBe(52.5);
     const importedBytes=fs.readFileSync(profileFile(custom.id),'utf8');
 
@@ -157,14 +159,19 @@ it.skipIf(!canRun)('starts offline, publishes changed and new defaults to both p
     await wait(async()=> (await feed()).profile?.id===custom.id,'reselect imported customization');
     await app!.close(); app=undefined;
 
-    // A different official value and an additional virtual profile prove
+    // A different official value and an additional official profile prove
     // that the new startup fetch completed, not just that the local file loaded.
     catalog.profiles.find(p=>p.variantKey==='TEST-GLIDER')!.bands[3].lightStartKt=55;
     catalog.profiles.push({...structuredClone(changed),variantKey:'TEST-GLIDER2'});
     const secondRef=structuredClone(newRef); secondRef.glider.gliderKey='TEST-GLIDER2';
     refs['TEST-GLIDER2']=secondRef;
+    const preexisting = JSON.stringify({...raw('as33-18-gf'),id:'test-glider2',notes:'Local custom before WSG discovery'});
+    fs.writeFileSync(profileFile('test-glider2'),preexisting,{flag:'wx'});
     page=await launch(); await page.click('.fh-profile-details > summary');
     await page.waitForFunction(()=>!!document.querySelector('.fh-library-profile option[value="test-glider2"]'));
+    await wait(async()=>fs.existsSync(path.join(user,'wsg-official','test-glider2.json.wsg-origin')),'managed reference for pre-existing custom');
+    expect(fs.readFileSync(profileFile('test-glider2'),'utf8')).toBe(preexisting);
+    expect(fs.existsSync(path.join(user,'wsg-official','test-glider2.json'))).toBe(true);
     expect((await feed()).profile?.id).toBe(custom.id);
     expect((await feed()).profile?.notes).toBe(custom.notes);
     expect((await feed()).profile.transitions[2].no_ballast_kt).toBe(52.5);
@@ -175,6 +182,20 @@ it.skipIf(!canRun)('starts offline, publishes changed and new defaults to both p
       'imported customization survives offline startup');
     expect((await feed()).profile.transitions[2].no_ballast_kt).toBe(52.5);
     expect(fs.readFileSync(profileFile(custom.id),'utf8')).toBe(importedBytes);
+    await page.click('.fh-profile-details > summary');
+    const restore = page.getByRole('button', {name:'Restore official default'});
+    await restore.waitFor();
+    expect(await page.locator('.fh-library-profile option[value="test-glider"]').count()).toBe(1);
+    page.once('dialog', dialog=>dialog.dismiss());
+    await restore.click();
+    expect(fs.readFileSync(profileFile(custom.id),'utf8')).toBe(importedBytes);
+    page.once('dialog', dialog=>dialog.accept());
+    await restore.click();
+    await wait(async()=> (await feed()).profile?.id===custom.id && (await feed()).profile?.source==='preset'
+      && (await feed()).profile.transitions[2].no_ballast_kt===55, 'offline restored latest official reference');
+    expect(fs.readFileSync(profileFile(custom.id)+'.custom.bak','utf8')).toBe(importedBytes);
+    expect(await page.locator('.fh-library-profile option[value="test-glider"]').count()).toBe(1);
+    await restore.waitFor({state:'hidden'});
   } finally {
     for (const r of requests.splice(0)) {r.writeHead(503);r.end();}
     await browser?.close(); await app?.close();
