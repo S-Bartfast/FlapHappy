@@ -53,6 +53,7 @@ export class SettingsView {
   private profileStatus: HTMLElement;
   private profileHint: HTMLElement;
   private banner: HTMLElement;
+  private wsgBox: HTMLElement;
   private table: HTMLElement;
   private tools: HTMLElement;
   private panel: HTMLElement;
@@ -92,6 +93,7 @@ export class SettingsView {
       this.profileHint,
     );
     this.banner = h('div', { class: 'fh-banner' });
+    this.wsgBox = h('div', { class: 'fh-wsgoffer' });
     this.liveLine = h('div', { class: 'fh-liveline' });
     this.advanced = h('div', { class: 'fh-advanced' });
     this.appBox = h('div', { class: 'fh-appbox' });
@@ -103,6 +105,7 @@ export class SettingsView {
       { class: 'fh-settings' },
       app.info.mainWindow ? null : h('div', { class: 'fh-sethead' }, back, h('div', { class: 'fh-settitle' }, 'Settings'), this.saveBar),
       this.liveLine,
+      this.wsgBox,
       this.profileBar,
       this.banner,
       this.advanced,
@@ -121,6 +124,7 @@ export class SettingsView {
     this.dirty = !!this.app.unsaved;
     this.revalidate();
     this.renderAll();
+    this.renderWsgOffer();
     if (imp) this.setImport(imp);
     if (this.dirty) {
       toggleClass(this.saveState, 'dirty', true);
@@ -750,6 +754,36 @@ export class SettingsView {
     const p = profileForWeightMode(this.draft, this.weightMode);
     const ok = await this.app.host.saveJson(p.id + '.flaphappy.json', exportProfileJson(p));
     setText(this.saveState, ok ? 'Exported' : 'Export cancelled');
+  }
+
+  /** Asks before adding profiles that WSG publishes and the profile folder lacks. */
+  renderWsgOffer(): void {
+    clear(this.wsgBox);
+    const ids = this.app.wsgOffer;
+    toggleClass(this.wsgBox, 'on', ids.length > 0);
+    if (!ids.length) return;
+    const decline = h('button', { class: 'fh-btn fh-wsg-decline', type: 'button', onclick: () => void this.app.declineWsgOffer() }, 'Not now');
+    if (ids.length === 1) {
+      this.wsgBox.appendChild(h('div', { class: 'fh-importbox' },
+        h('div', { class: 'fh-importtitle' }, 'New profile available from We Sim Glide'),
+        h('div', { class: 'fh-importmsg' }, h('strong', null, profileLabel(ids[0])), ' is not in your profile folder.'),
+        h('div', { class: 'fh-importbtns' }, decline,
+          h('button', { class: 'fh-btn fh-wsg-add', type: 'button', onclick: () => void this.app.acceptWsgOffer() }, 'Add'))));
+      return;
+    }
+    // Several: one row each, with a button to add just that one, and Add all at the bottom.
+    this.wsgBox.appendChild(h('div', { class: 'fh-importbox' },
+      h('div', { class: 'fh-importtitle' }, ids.length + ' new profiles available from We Sim Glide'),
+      ...ids.map(id => h('div', { class: 'fh-wsgrow' },
+        h('div', { class: 'fh-importmsg' }, h('strong', null, profileLabel(id)), ' is not in your profile folder.'),
+        h('button', { class: 'fh-btn fh-wsg-add-one', type: 'button', onclick: () => void this.app.acceptWsgOffer([id]) }, 'Add'))),
+      h('div', { class: 'fh-importbtns' }, decline,
+        h('button', { class: 'fh-btn fh-wsg-add', type: 'button', onclick: () => void this.app.acceptWsgOffer() }, 'Add all'))));
+  }
+
+  /** The profile folder changed outside the editor: refresh the profile picker. */
+  profilesChanged(): void {
+    this.renderProfileBar();
   }
 
   setImport(imp: ImportDraft | null): void {

@@ -14,7 +14,8 @@ import { PanelRuntime } from './panel-runtime';
 import { SimulatedSource, type SimControls } from '../adapters/simulated/simulated-source';
 import { startPanelServer } from './panel-server';
 import { installCockpitPanel, removeCockpitPanel, panelInstallStatus } from './panel-install';
-import { addMissingWsgProfiles, type WsgCatalogResult } from '../adapters/electron/wsg-catalog';
+import type { ConvertedWsgProfile } from '../core/wsg';
+import { findMissingWsgProfiles, type WsgCatalogResult } from '../adapters/electron/wsg-catalog';
 import { normalizePanelDestination } from '../core/panel-install';
 
 /** The only addresses the About section can open. */
@@ -63,6 +64,8 @@ let openingWindow: Promise<void> | null = null;
 let externalRequest: Promise<boolean> = Promise.resolve(false);
 /** Profiles converted from the WSG catalogue this session; kept so later steps can compare them. */
 let wsgCatalog: WsgCatalogResult | null = null;
+/** Converted WSG profiles with no file in the profile folder, waiting for the pilot to accept or decline. */
+let wsgOffer: ConvertedWsgProfile[] = [];
 
 function info(): HostInfo {
   return { source: cli.source, dev: cli.dev, mainWindow: true, panelAvailable, version: app.getVersion(), platform: process.platform };
@@ -285,6 +288,17 @@ function registerIpc(): void {
   ipcMain.handle('host:setCompact', () => { /* retained legacy bridge command; main stays framed */ });
   ipcMain.handle('host:getExternalPanel', () => !!external && !external.isDestroyed());
   ipcMain.handle('host:setExternalPanel', (event, on: boolean) => event.sender === win?.webContents && typeof on === 'boolean' ? setExternalPanel(on) : false);
+  ipcMain.handle('wsg:pending', (e) => { assertMain(e); return wsgOffer.map(p => p.id); });
+  ipcMain.handle('wsg:add', async (e, ids?: unknown) => {
+    assertMain(e);
+    // One named profile, or every offered profile when no list is given.
+    const chosen = Array.isArray(ids) ? wsgOffer.filter(p => ids.includes(p.id)) : wsgOffer;
+    const added = store.addMissing(chosen);
+    wsgOffer = wsgOffer.filter(p => !chosen.includes(p));
+    if (added.length) await panelRuntime?.refresh();
+    return added;
+  });
+  ipcMain.handle('wsg:decline', (e) => { assertMain(e); wsgOffer = []; });
   ipcMain.handle('host:openProfilesFolder', () => shell.openPath(store.profilesDir));
   ipcMain.handle('host:openLink', (event, target: unknown) => {
     if (!win || event.sender !== win.webContents) return;
@@ -424,11 +438,13 @@ if (configurationError !== null) {
     if (cli.smoke || cli.screenshot) void smokeAndCapture();
     // Once the window is up, so a slow or offline WSG never delays startup.
     if (!cli.noWsgFetch && !cli.smoke && !cli.screenshot) {
-      // Only gliders with no file in the profile folder are added; existing profiles are never changed.
-      void addMissingWsgProfiles(store).then(({ added, ...result }) => {
+      // Nothing is written here. Gliders with no profile file are offered to the pilot, who decides.
+      void findMissingWsgProfiles(async () => (await store.list()).map(m => m.id)).then(({ missing, ...result }) => {
         wsgCatalog = result;
-        console.log('WSG catalog revision ' + result.revision + ': converted ' + result.profiles.length + ' profile(s), added ' +
-          (added.length ? added.join(', ') : 'none') +
+        wsgOffer = missing;
+        if (missing.length) send('wsg:offer', missing.map(p => p.id));
+        console.log('WSG catalog revision ' + result.revision + ': converted ' + result.profiles.length + ' profile(s), offered ' +
+          (missing.length ? missing.map(p => p.id).join(', ') : 'none') +
           (result.skipped.length ? ', skipped ' + result.skipped.map(s => s.key + ' (' + s.reason + ')').join(', ') : ''));
       }).catch(e => console.warn('WSG catalog not loaded:', e instanceof Error ? e.message : e));
     }

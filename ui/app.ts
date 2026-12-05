@@ -133,6 +133,8 @@ export class App {
     const mainBridge = this.deps.info.mainWindow ? window.flapHappyBridge : undefined;
     if (mainBridge) {
       mainBridge.on('panel:session', value => this.receiveSession(value as ActiveSession));
+      mainBridge.on('wsg:offer', value => this.setWsgOffer(Array.isArray(value) ? value.filter(v => typeof v === 'string') : []));
+      void mainBridge.invoke('wsg:pending').then(v => { if (Array.isArray(v) && v.length) this.setWsgOffer(v as string[]); }).catch(() => undefined);
       this.receiveSession(await mainBridge.invoke('panel:getSession') as ActiveSession);
     } else {
       const id = selectProfileId(this.metas, this.settings, null);
@@ -154,6 +156,29 @@ export class App {
   }
 
   /** Whether the installed in-sim panel is older than the bundled one. */
+  /** Ids of WSG profiles offered to the pilot but not yet added. */
+  wsgOffer: string[] = [];
+
+  setWsgOffer(ids: string[]): void {
+    this.wsgOffer = ids;
+    this.settingsView?.renderWsgOffer();
+  }
+
+  /** Adds the named offered profiles, or all of them, to the profile folder; they are fetched already but written only now. */
+  async acceptWsgOffer(ids?: string[]): Promise<void> {
+    const added = await window.flapHappyBridge?.invoke('wsg:add', ids) as string[] | undefined;
+    this.wsgOffer = ids ? this.wsgOffer.filter(id => !ids.includes(id)) : [];
+    await this.refreshMetas();
+    this.settingsView?.renderWsgOffer();
+    if (added?.length) this.settingsView?.profilesChanged();
+  }
+
+  async declineWsgOffer(): Promise<void> {
+    this.wsgOffer = [];
+    this.settingsView?.renderWsgOffer();
+    await window.flapHappyBridge?.invoke('wsg:decline');
+  }
+
   panelUpdatePending = false;
 
   setPanelUpdateIndicator(status: import('../core/panel-install').PanelInstallStatus): void {

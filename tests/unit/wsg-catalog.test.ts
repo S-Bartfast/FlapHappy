@@ -82,28 +82,34 @@ describe('adding WSG profiles to the profile folder', () => {
 });
 
 describe('startup pick-up of a glider missing from the profile folder', () => {
-  it('adds the one profile a bundled set lacks and leaves the other ten alone', async () => {
+  it('offers the one profile a bundled set lacks, adds it only on acceptance, and leaves the other ten alone', async () => {
     const fs = await import('node:fs');
     const { tmpdir } = await import('node:os');
     const { join } = await import('node:path');
     const { FileProfileStore } = await import('../../adapters/electron/file-store');
-    const { PRESETS } = await import('../../profiles');
-    const { addMissingWsgProfiles } = await import('../../adapters/electron/wsg-catalog');
+    const { findMissingWsgProfiles } = await import('../../adapters/electron/wsg-catalog');
     const store = new FileProfileStore(fs.mkdtempSync(join(tmpdir(), 'fh-wsg-pickup-')));
-    // A folder holding every bundled profile except DG808S, as if it were not bundled.
-    const kept = PRESETS.filter(p => p.id !== 'dg808s-18-tc');
+    // A folder holding every bundled profile file except DG808S, as if it were not bundled.
+    const bundledDir = new URL('../../profiles/', import.meta.url);
+    const kept = fs.readdirSync(bundledDir).filter(n => n.endsWith('.json') && n !== 'dg808s-18-tc.json')
+      .map(n => ({ id: n.slice(0, -5), fileJson: fs.readFileSync(new URL(n, bundledDir), 'utf8') }));
+    expect(kept).toHaveLength(10);
     for (const p of kept) fs.writeFileSync(join(store.profilesDir, p.id + '.json'), p.fileJson);
     const before = new Map(kept.map(p => [p.id, fs.readFileSync(join(store.profilesDir, p.id + '.json'), 'utf8')]));
 
-    const result = await addMissingWsgProfiles(store, mockFetch());
-    expect(result.added).toEqual(['dg808s-18-tc']);
+    const ids = async () => (await store.list()).map(m => m.id);
+    const result = await findMissingWsgProfiles(ids, mockFetch());
+    expect(result.missing.map(p => p.id)).toEqual(['dg808s-18-tc']);
     expect(result.profiles).toHaveLength(11);
-    expect(fs.readdirSync(store.profilesDir).sort()).toHaveLength(11);
+    // Finding it writes nothing: the pilot is asked first.
+    expect(fs.readdirSync(store.profilesDir)).toHaveLength(10);
+    expect(store.addMissing(result.missing)).toEqual(['dg808s-18-tc']);
+    expect(fs.readdirSync(store.profilesDir)).toHaveLength(11);
     const added = await store.load('dg808s-18-tc');
     expect(added.source).toBe('user');
     expect(added.flaps.length).toBe(7);
     for (const [id, text] of before) expect(fs.readFileSync(join(store.profilesDir, id + '.json'), 'utf8')).toBe(text);
-    // A second startup finds nothing more to add.
-    expect((await addMissingWsgProfiles(store, mockFetch())).added).toEqual([]);
+    // A second startup has nothing left to offer.
+    expect((await findMissingWsgProfiles(ids, mockFetch())).missing).toEqual([]);
   });
 });

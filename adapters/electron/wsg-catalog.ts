@@ -73,13 +73,14 @@ export async function fetchWsgCatalog(fetcher: typeof fetch = fetch): Promise<Ws
 }
 
 /**
- * Fetches the WSG catalogue and adds a profile for every glider with no file in the
- * profile folder. Existing files are never changed.
+ * Fetches the WSG catalogue and works out which gliders have no profile in the folder.
+ * Nothing is written: the pilot is asked first, and only then are the files added.
  */
-export async function addMissingWsgProfiles(
-  store: { addMissing(profiles: ConvertedWsgProfile[]): string[] },
+export async function findMissingWsgProfiles(
+  existingIds: () => Promise<string[]>,
   fetcher: typeof fetch = fetch,
-): Promise<WsgCatalogResult & { added: string[] }> {
+): Promise<WsgCatalogResult & { missing: ConvertedWsgProfile[] }> {
   const result = await fetchWsgCatalog(fetcher);
-  return { ...result, added: store.addMissing(result.profiles) };
+  const have = new Set(await existingIds());
+  return { ...result, missing: result.profiles.filter(p => !have.has(p.id)) };
 }
