@@ -378,7 +378,9 @@ describe('profile library: presets, import and export', () => {
     const box = await page.locator('.fh-wsgoffer').textContent();
     expect(box).toContain('2 profiles differ from We Sim Glide');
     expect(box).toContain('as33-18-gf differs from the We Sim Glide version (transition speeds, weights).');
-    expect(box).toContain('.bak');
+    // What Update does, including the dated backup profile, is explained in the "i" tooltip.
+    expect(await page.locator('.fh-wsgoffer .fh-tip-icon').count()).toBe(2);
+    expect(await page.locator('.fh-wsgoffer .fh-tip-icon').first().getAttribute('title')).toContain('.bak');
     expect(await page.locator('.fh-wsg-update-one').count()).toBe(2);
     expect(await page.locator('.fh-wsg-update').textContent()).toBe('Update all');
     expect(await page.locator('.fh-wsg-add').count()).toBe(0);
