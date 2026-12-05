@@ -364,6 +364,41 @@ describe('profile library: presets, import and export', () => {
     await page.close();
   });
 
+  it('offers an update for a profile that differs from We Sim Glide, one row each with Update and Update all', async () => {
+    const page = await env.newPage('?seed=demo', { width: 1100, height: 1000 });
+    const calls: string[] = [];
+    await page.exposeFunction('recordWsg', (c: string) => { calls.push(c); });
+    await page.evaluate(() => {
+      (window as any).flapHappyBridge = { on() {}, invoke: async (c: string, ids?: string[]) => { await (window as any).recordWsg(c + ':' + JSON.stringify(ids ?? null)); return c === 'wsg:update' ? ids ?? ['as33-18-gf', 'js3-18-md'] : undefined; } };
+    });
+    await page.click('.fh-cog');
+    await page.waitForSelector('.fh-wsgoffer', { state: 'attached' });
+    await page.evaluate(() => (window as any).__flapHappy.app.setWsgOffer([], [
+      { id: 'as33-18-gf', differences: ['transition speeds', 'weights'] }, { id: 'js3-18-md', differences: ['Vne'] }]));
+    const box = await page.locator('.fh-wsgoffer').textContent();
+    expect(box).toContain('2 profiles differ from We Sim Glide');
+    expect(box).toContain('as33-18-gf differs from the We Sim Glide version (transition speeds, weights).');
+    expect(box).toContain('.bak');
+    expect(await page.locator('.fh-wsg-update-one').count()).toBe(2);
+    expect(await page.locator('.fh-wsg-update').textContent()).toBe('Update all');
+    expect(await page.locator('.fh-wsg-add').count()).toBe(0);
+    await page.click('.fh-wsg-update-one >> nth=0');
+    await page.waitForFunction(() => document.querySelectorAll('.fh-wsg-update-one').length === 1);
+    expect(calls).toEqual(['wsg:update:["as33-18-gf"]']);
+    // New and different together: both kinds of row, and an "all" button only when there are several.
+    await page.evaluate(() => (window as any).__flapHappy.app.setWsgOffer(['dg808s-18-tc'], [{ id: 'js3-18-md', differences: ['Vne'] }]));
+    expect(await page.locator('.fh-wsgoffer').textContent()).toContain('We Sim Glide has new and different profiles');
+    expect(await page.locator('.fh-wsg-add-one').count()).toBe(1);
+    expect(await page.locator('.fh-wsg-update-one').count()).toBe(1);
+    expect(await page.locator('.fh-wsg-add, .fh-wsg-update').count()).toBe(0);
+    await page.evaluate(() => (window as any).__flapHappy.app.setWsgOffer([], [
+      { id: 'as33-18-gf', differences: ['Vne'] }, { id: 'js3-18-md', differences: ['Vne'] }]));
+    await page.click('.fh-wsg-update');
+    await page.waitForFunction(() => !document.querySelector('.fh-wsgoffer .fh-importbox'));
+    expect(calls).toEqual(['wsg:update:["as33-18-gf"]', 'wsg:update:null']);
+    await page.close();
+  });
+
   it('import lands as a draft the user must accept; an existing id is reused; bad files are rejected', async () => {
     const page = await env.newPage('?seed=demo', { width: 1100, height: 1000 });
     const good = exportProfileJson(makeProfile(3, { id: 'as33-18-gf' }));

@@ -87,7 +87,7 @@ describe('startup pick-up of a glider missing from the profile folder', () => {
     const { tmpdir } = await import('node:os');
     const { join } = await import('node:path');
     const { FileProfileStore } = await import('../../adapters/electron/file-store');
-    const { findMissingWsgProfiles } = await import('../../adapters/electron/wsg-catalog');
+    const { findWsgChanges } = await import('../../adapters/electron/wsg-catalog');
     const store = new FileProfileStore(fs.mkdtempSync(join(tmpdir(), 'fh-wsg-pickup-')));
     // A folder holding every bundled profile file except DG808S, as if it were not bundled.
     const bundledDir = new URL('../../profiles/', import.meta.url);
@@ -97,8 +97,8 @@ describe('startup pick-up of a glider missing from the profile folder', () => {
     for (const p of kept) fs.writeFileSync(join(store.profilesDir, p.id + '.json'), p.fileJson);
     const before = new Map(kept.map(p => [p.id, fs.readFileSync(join(store.profilesDir, p.id + '.json'), 'utf8')]));
 
-    const ids = async () => (await store.list()).map(m => m.id);
-    const result = await findMissingWsgProfiles(ids, mockFetch());
+    const folder = { ids: async () => (await store.list()).map(m => m.id), load: (id: string) => store.load(id) };
+    const result = await findWsgChanges(folder, mockFetch());
     expect(result.missing.map(p => p.id)).toEqual(['dg808s-18-tc']);
     expect(result.profiles).toHaveLength(11);
     // Finding it writes nothing: the pilot is asked first.
@@ -110,6 +110,65 @@ describe('startup pick-up of a glider missing from the profile folder', () => {
     expect(added.flaps.length).toBe(7);
     for (const [id, text] of before) expect(fs.readFileSync(join(store.profilesDir, id + '.json'), 'utf8')).toBe(text);
     // A second startup has nothing left to offer.
-    expect((await findMissingWsgProfiles(ids, mockFetch())).missing).toEqual([]);
+    const again = await findWsgChanges(folder, mockFetch());
+    expect(again.missing).toEqual([]);
+    expect(again.changed).toEqual([]); // bundled profiles match WSG, so nothing differs
+  });
+
+  it("offers an update only for real differences, applies it keeping the pilot's settings, and keeps a backup", async () => {
+    const fs = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const { FileProfileStore } = await import('../../adapters/electron/file-store');
+    const { findWsgChanges } = await import('../../adapters/electron/wsg-catalog');
+    const { applyWsgData } = await import('../../core/wsg');
+    const store = new FileProfileStore(fs.mkdtempSync(join(tmpdir(), 'fh-wsg-diff-')));
+    const bundledDir = new URL('../../profiles/', import.meta.url);
+    for (const n of fs.readdirSync(bundledDir).filter(n => n.endsWith('.json')))
+      fs.writeFileSync(join(store.profilesDir, n), fs.readFileSync(new URL(n, bundledDir), 'utf8'));
+    const edit = (id: string, change: (j: any) => void) => {
+      const file = join(store.profilesDir, id + '.json');
+      const j = JSON.parse(fs.readFileSync(file, 'utf8')); change(j); fs.writeFileSync(file, JSON.stringify(j, null, 2));
+    };
+    // A real difference, plus pilot-only changes that must not count, plus an unreadable file.
+    edit('as33-18-gf', j => { j.transitions[3].no_ballast_ms += 1; j.match.title_contains = ['AS 33']; j.notes = 'mine'; });
+    edit('js3-18-md', j => { j.match.title_contains = ['JS3']; j.notes = 'only my own notes'; j.ballast.dump_minutes = 9; });
+    fs.writeFileSync(join(store.profilesDir, 'l13-tc.json'), 'not json');
+    const folder = { ids: async () => (await store.list()).map(m => m.id), load: (id: string) => store.load(id) };
+
+    const found = await findWsgChanges(folder, mockFetch());
+    expect(found.missing).toEqual([]);
+    expect(found.changed.map(c => c.converted.id)).toEqual(['as33-18-gf']);
+    expect(found.changed[0].differences).toEqual(['transition speeds']);
+    // Finding it changed nothing on disk.
+    expect(fs.existsSync(join(store.profilesDir, 'as33-18-gf.json.bak'))).toBe(false);
+
+    const [change] = found.changed;
+    const before = fs.readFileSync(join(store.profilesDir, 'as33-18-gf.json'), 'utf8');
+    const next = applyWsgData(await store.load('as33-18-gf'), change.converted.profile);
+    const copy = store.backupWithDate('as33-18-gf', new Date(2026, 11, 5, 9, 8, 7));
+    expect(copy).toBe('as33-18-gf.bak.20261205-090807');
+    // A second copy in the same second gets its own name, and neither is overwritten.
+    expect(store.backupWithDate('as33-18-gf', new Date(2026, 11, 5, 9, 8, 7))).toBe('as33-18-gf.bak.20261205-090807-2');
+    await store.save(next);
+    // The backup is an ordinary profile file: listed, loadable, holding the previous data...
+    expect(fs.existsSync(join(store.profilesDir, copy + '.json'))).toBe(true);
+    expect((await store.list()).map(m => m.id)).toContain(copy);
+    const backup = await store.load(copy!);
+    const original = JSON.parse(before);
+    expect(backup.id).toBe(copy);
+    expect(backup.notes).toContain('Backup of "as33-18-gf"');
+    expect(backup.notes).toContain('mine');
+    expect(JSON.parse(fs.readFileSync(join(store.profilesDir, copy + '.json'), 'utf8')).transitions).toEqual(original.transitions);
+    // ...with its own id and no aircraft titles, so it never competes with the original.
+    expect(backup.match.title_contains).toEqual([]);
+    expect((await store.load('as33-18-gf')).match.title_contains).toEqual(['AS 33']);
+    expect(store.backupWithDate('no-such-profile')).toBeNull();
+    const after = await store.load('as33-18-gf');
+    expect(after.match.title_contains).toEqual(['AS 33']);
+    expect(after.notes).toBe('mine');
+    expect(fs.existsSync(join(store.profilesDir, 'as33-18-gf.json.bak'))).toBe(true);
+    expect(fs.readFileSync(join(store.profilesDir, 'l13-tc.json'), 'utf8')).toBe('not json');
+    expect((await findWsgChanges(folder, mockFetch())).changed).toEqual([]);
   });
 });

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import fixture from '../fixtures/wsg-catalog-rev27.json';
-import { convertWsgProfile } from '../../core/wsg';
+import { applyWsgData, convertWsgProfile, wsgDifferences } from '../../core/wsg';
+import { cloneProfile, exportProfileJson, parseProfileJson } from '../../core/profile';
 
 // Catalogue keys whose reference is requested under a different name.
 const referenceAlias: Record<string, string> = {
@@ -65,5 +66,55 @@ describe('WSG catalogue to Flap Happy profile conversion', () => {
     expect(() => convertWsgProfile({ ...rows[0], schema: 'other' }, ref, 27)).toThrow('Invalid WSG');
     expect(() => convertWsgProfile({ ...rows[0], heavyWeightKg: 1 }, ref, 27)).toThrow('weight');
     expect(() => convertWsgProfile({ ...rows[0], bands: rows[0].bands.slice(1) }, ref, 27)).toThrow('Invalid WSG');
+  });
+});
+
+describe('comparing a profile with its WSG version', () => {
+  const row = rows.find(r => r.variantKey === 'AS33-18-GF')!;
+  const wsg = () => convertWsgProfile(row, refFor('AS33-18-GF'), 27).profile;
+
+  it('finds no difference in an identical profile, or one changed only by the pilot or by saving', () => {
+    const mine = cloneProfile(wsg());
+    expect(wsgDifferences(mine, wsg())).toEqual([]);
+    mine.match.title_contains = ['AS 33'];
+    mine.notes = 'my own notes';
+    mine.ballast.dump_minutes = 9;
+    mine.current_flap = { source: 'lvar', lvar_name: 'L:FLAP', manual_fallback: true };
+    // Saving and reloading through the editor's own format must not look like an edit either.
+    const reloaded = parseProfileJson(exportProfileJson(mine)).profile!;
+    expect(wsgDifferences(reloaded, wsg())).toEqual([]);
+  });
+
+  it('names what differs', () => {
+    const mine = cloneProfile(wsg());
+    mine.transitions[3].no_ballast_kt = mine.transitions[3].no_ballast_kt! + 1;
+    mine.transitions[0].exclude_from_display = false;
+    mine.flaps[1].label = 'X';
+    mine.vne = mine.vne! + 5;
+    mine.weight_kg.heavy = 650;
+    mine.vs_min.no_ballast_kt = null;
+    expect(wsgDifferences(mine, wsg()).sort()).toEqual(
+      ['Vne', 'flap names', 'hidden transitions', 'stall speeds', 'transition speeds', 'weights']);
+    const fewer = cloneProfile(wsg());
+    fewer.flaps.pop(); fewer.transitions.pop(); fewer.handle_count = fewer.flaps.length;
+    expect(wsgDifferences(fewer, wsg())).toContain('flap names');
+    expect(wsgDifferences(fewer, wsg())).toContain('transition speeds');
+  });
+
+  it("updating takes only the WSG data and keeps the pilot's own settings", () => {
+    const mine = cloneProfile(wsg());
+    mine.transitions[3].no_ballast_kt = 1;
+    mine.vne = 1;
+    mine.match.title_contains = ['AS 33'];
+    mine.notes = 'my own notes';
+    mine.ballast.dump_minutes = 9;
+    mine.id = 'my-as33';
+    const updated = applyWsgData(mine, wsg());
+    expect(wsgDifferences(updated, wsg())).toEqual([]);
+    expect(updated.id).toBe('my-as33');
+    expect(updated.match.title_contains).toEqual(['AS 33']);
+    expect(updated.notes).toBe('my own notes');
+    expect(updated.ballast.dump_minutes).toBe(9);
+    expect(mine.vne).toBe(1); // the original is untouched
   });
 });
