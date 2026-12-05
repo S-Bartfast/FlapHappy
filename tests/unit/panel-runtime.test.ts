@@ -15,6 +15,13 @@ describe('main-process panel session', () => {
     expect(normalizeSettings({ schema: 'flaphappy.settings/1', ui: { external_panel_on_launch: true } }).ui.external_panel_on_launch).toBe(true);
   });
 
+  it('downloads WSG profiles at startup unless the pilot turns it off', () => {
+    expect(defaultSettings().ui.wsg_download_on_startup).toBe(true);
+    expect(normalizeSettings({ schema: 'flaphappy.settings/1' }).ui.wsg_download_on_startup).toBe(true);
+    expect(normalizeSettings({ schema: 'flaphappy.settings/1', ui: { wsg_download_on_startup: false } }).ui.wsg_download_on_startup).toBe(false);
+    expect(normalizeSettings({ schema: 'flaphappy.settings/1', ui: { wsg_download_on_startup: 'no' } }).ui.wsg_download_on_startup).toBe(true);
+  });
+
   it('uses saved profiles and telemetry without a renderer, with preserved manual ballast', async () => {
     const p = makeProfile(2, { id: 'fixture' });
     p.weight_kg={light:null,heavy:null};

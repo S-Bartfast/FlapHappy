@@ -475,6 +475,33 @@ describe.skipIf(!canRun)('visible control window and optional external panel', (
     }
   });
 
+  it('keeps the WSG download-at-startup switch on by default and remembers turning it off', async () => {
+    const ud = fs.mkdtempSync(path.join(os.tmpdir(), 'flaphappy-wsg-switch-'));
+    let instance: { app: ElectronApplication; page: Page } | null = null;
+    try {
+      instance = await launch(ud);
+      await openOptions(instance.page);
+      expect(await instance.page.isChecked('.fh-wsg-startup')).toBe(true);
+      // Check now is always offered, and reaches the main process (which refuses under --no-wsg-fetch).
+      expect(await instance.page.isVisible('.fh-wsg-check')).toBe(true);
+      await instance.page.click('.fh-wsg-check');
+      await instance.page.waitForFunction(() => document.querySelector('.fh-wsg-result')?.textContent === 'Downloading is turned off for this session');
+      await instance.page.locator('.fh-wsg-startup').locator('..').click();
+      await waitUntil(() => settingsOnDisk(ud).ui.wsg_download_on_startup === false, 'switch saved off');
+      expect(await instance.page.isVisible('.fh-wsg-check')).toBe(true); // still there with the switch off
+      await instance.app.close();
+      instance = await launch(ud);
+      await openOptions(instance.page);
+      expect(await instance.page.isChecked('.fh-wsg-startup')).toBe(false);
+      expect(await instance.page.isVisible('.fh-wsg-check')).toBe(true);
+      await instance.page.click('.fh-wsg-check'); // a manual check works with the switch off
+      await instance.page.waitForFunction(() => document.querySelector('.fh-wsg-result')?.textContent === 'Downloading is turned off for this session');
+    } finally {
+      await instance?.app.close();
+      fs.rmSync(ud, { recursive: true, force: true });
+    }
+  });
+
   it('persists the separate startup preference across actual restarts, without manual actions changing it', async () => {
     const ud = fs.mkdtempSync(path.join(os.tmpdir(), 'flaphappy-launch-option-'));
     let instance: { app: ElectronApplication; page: Page } | null = null;

@@ -173,6 +173,19 @@ export class App {
     if (added?.length) this.settingsView?.profilesChanged();
   }
 
+  /** The same check as at startup. Resolves with the ids now on offer, or an error message. */
+  async checkWsgNow(): Promise<{ offered: string[]; error: string | null }> {
+    try {
+      const r = await window.flapHappyBridge?.invoke('wsg:check') as { offered?: unknown; error?: unknown } | undefined;
+      const offered = Array.isArray(r?.offered) ? r.offered.filter((v): v is string => typeof v === 'string') : [];
+      const error = typeof r?.error === 'string' ? r.error : null;
+      if (!error) this.setWsgOffer(offered);
+      return { offered, error };
+    } catch {
+      return { offered: [], error: 'Could not reach We Sim Glide' };
+    }
+  }
+
   async declineWsgOffer(): Promise<void> {
     this.wsgOffer = [];
     this.settingsView?.renderWsgOffer();
@@ -633,6 +646,12 @@ export class App {
     this.settings.ui.highlight_recommended = on;
     this.persistSoon();
     this.renderAll();
+  }
+
+  /** Takes effect at the next launch: the catalogue is fetched only at startup. */
+  setWsgDownloadOnStartup(on: boolean): void {
+    this.settings.ui.wsg_download_on_startup = on;
+    this.persistSoon();
   }
 
   setShowWind(on: boolean): void {
