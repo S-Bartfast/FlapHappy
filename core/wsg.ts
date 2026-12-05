@@ -1,4 +1,4 @@
-import { defaultBallast, defaultCurrentFlap, normalizeProfile, sanitizeId } from './profile';
+import { defaultBallast, defaultCurrentFlap, handleIndexOf, normalizeProfile, sanitizeId } from './profile';
 import { PROFILE_SCHEMA, type Profile } from './types';
 import { knotsToMs } from './units';
 import { MAX_LABEL_CHARS, validateProfile } from './validate';
@@ -108,4 +108,47 @@ export function convertWsgProfile(entry: unknown, reference: unknown, revision: 
   const result = normalizeProfile(native);
   if (!result.profile || !validateProfile(result.profile).ok) throw Error('Invalid native flight profile');
   return { id, profile: result.profile, fileJson: JSON.stringify(native, null, 2) + '\n' };
+}
+
+const sameMs = (a: number | null, b: number | null): boolean =>
+  (a === null ? null : knotsToMs(a)) === (b === null ? null : knotsToMs(b));
+const sameKg = (a: number | null, b: number | null): boolean =>
+  (a === null ? null : Math.round(a * 100)) === (b === null ? null : Math.round(b * 100));
+
+/**
+ * What differs between a profile in the folder and the We Sim Glide version, as short phrases.
+ * Only data that WSG supplies is compared, at the precision files are saved with, so a pilot's
+ * own settings (aircraft titles, ballast, notes) and harmless rounding never count as a difference.
+ */
+export function wsgDifferences(existing: Profile, wsg: Profile): string[] {
+  const out: string[] = [];
+  const sameFlaps = existing.flaps.length === wsg.flaps.length && existing.handle_count === wsg.handle_count &&
+    existing.flaps.every((f, i) => f.label === wsg.flaps[i].label && handleIndexOf(existing, i) === handleIndexOf(wsg, i));
+  if (!sameFlaps) out.push('flap names');
+  const sameShape = existing.transitions.length === wsg.transitions.length;
+  if (!sameShape || existing.transitions.some((t, i) =>
+    !sameMs(t.no_ballast_kt, wsg.transitions[i].no_ballast_kt) || !sameMs(t.max_ballast_kt, wsg.transitions[i].max_ballast_kt))) out.push('transition speeds');
+  if (!sameShape || existing.transitions.some((t, i) => !!t.exclude_from_display !== !!wsg.transitions[i].exclude_from_display)) out.push('hidden transitions');
+  if (!sameMs(existing.vs_min.no_ballast_kt, wsg.vs_min.no_ballast_kt) || !sameMs(existing.vs_min.max_ballast_kt, wsg.vs_min.max_ballast_kt)) out.push('stall speeds');
+  if (!sameMs(existing.vne, wsg.vne)) out.push('Vne');
+  if (!sameKg(existing.weight_kg.light, wsg.weight_kg.light) || !sameKg(existing.weight_kg.heavy, wsg.weight_kg.heavy)) out.push('weights');
+  return out;
+}
+
+/**
+ * The profile with the WSG-supplied data (flaps, speeds, VNE, weights) taken from the WSG
+ * version. Everything else is kept: id, aircraft titles, ballast, current-flap source, notes.
+ */
+export function applyWsgData(existing: Profile, wsg: Profile): Profile {
+  const next: Profile = {
+    ...existing,
+    flaps: wsg.flaps.map(f => ({ ...f })),
+    handle_count: wsg.handle_count,
+    vs_min: { ...wsg.vs_min },
+    transitions: wsg.transitions.map(t => ({ ...t })),
+    vne: wsg.vne,
+    weight_kg: { ...wsg.weight_kg },
+  };
+  if (wsg.vne_kind) next.vne_kind = wsg.vne_kind; else delete next.vne_kind;
+  return next;
 }

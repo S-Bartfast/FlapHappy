@@ -1,4 +1,5 @@
-import { convertWsgProfile, type ConvertedWsgProfile } from '../../core/wsg';
+import { convertWsgProfile, wsgDifferences, type ConvertedWsgProfile } from '../../core/wsg';
+import type { Profile } from '../../core/types';
 
 export const WSG_CATALOG_URL = 'https://wesimglide.org/api/flap-happy/catalog-v2.json';
 const REFERENCE_URL = 'https://wesimglide.org/api/GetGliderReference.php?';
@@ -72,15 +73,37 @@ export async function fetchWsgCatalog(fetcher: typeof fetch = fetch): Promise<Ws
   return { revision, profiles, skipped };
 }
 
+/** The profile folder, as far as the comparison needs it. */
+export interface WsgFolder {
+  ids(): Promise<string[]>;
+  load(id: string): Promise<Profile>;
+}
+
+export interface WsgChange {
+  converted: ConvertedWsgProfile;
+  /** Short phrases, such as "transition speeds", for what differs from the WSG version. */
+  differences: string[];
+}
+
 /**
- * Fetches the WSG catalogue and works out which gliders have no profile in the folder.
- * Nothing is written: the pilot is asked first, and only then are the files added.
+ * Fetches the WSG catalogue and compares it with the profile folder: gliders with no
+ * profile (`missing`) and profiles whose WSG-supplied data differs (`changed`).
+ * Nothing is written: the pilot is asked first. A file that cannot be read is left alone.
  */
-export async function findMissingWsgProfiles(
-  existingIds: () => Promise<string[]>,
+export async function findWsgChanges(
+  folder: WsgFolder,
   fetcher: typeof fetch = fetch,
-): Promise<WsgCatalogResult & { missing: ConvertedWsgProfile[] }> {
+): Promise<WsgCatalogResult & { missing: ConvertedWsgProfile[]; changed: WsgChange[] }> {
   const result = await fetchWsgCatalog(fetcher);
-  const have = new Set(await existingIds());
-  return { ...result, missing: result.profiles.filter(p => !have.has(p.id)) };
+  const have = new Set(await folder.ids());
+  const missing = result.profiles.filter(p => !have.has(p.id));
+  const changed: WsgChange[] = [];
+  for (const converted of result.profiles) {
+    if (!have.has(converted.id)) continue;
+    let existing: Profile;
+    try { existing = await folder.load(converted.id); } catch { continue; }
+    const differences = wsgDifferences(existing, converted.profile);
+    if (differences.length) changed.push({ converted, differences });
+  }
+  return { ...result, missing, changed };
 }

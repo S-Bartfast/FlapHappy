@@ -27,6 +27,9 @@ export interface ImportDraft {
 
 type Field = HTMLInputElement | HTMLSelectElement;
 
+const WSG_UPDATE_TOOLTIP =
+  'Updating replaces the flap names, transition speeds, hidden transitions, weights and Vne and stall speeds with the We Sim Glide values. The current version will be kept as a separate profile with .bak and the date and time in its name, which you can open from the profile list.';
+
 export class SettingsView {
   readonly el: HTMLElement;
   private draft: Profile | null = null;
@@ -657,7 +660,7 @@ export class SettingsView {
       setText(result, 'Checking…');
       const r = await app.checkWsgNow();
       check.disabled = false;
-      setText(result, r.error ?? (r.offered.length ? '' : 'No new profiles'));
+      setText(result, r.error ?? (r.missing + r.changed ? '' : 'Everything is up to date'));
     } }) as HTMLButtonElement;
     check.textContent = 'Check now';
     const tools = h('span', { class: 'fh-wsg-tools' }, check, result);
@@ -779,34 +782,64 @@ export class SettingsView {
     setText(this.saveState, ok ? 'Exported' : 'Export cancelled');
   }
 
-  /** Asks before adding profiles that WSG publishes and the profile folder lacks. */
+  /** Asks before adding profiles We Sim Glide publishes that the folder lacks, or updating ones that differ. */
   renderWsgOffer(): void {
     clear(this.wsgBox);
-    const ids = this.app.wsgOffer;
-    toggleClass(this.wsgBox, 'on', ids.length > 0);
-    if (!ids.length) return;
-    const decline = h('button', { class: 'fh-btn fh-wsg-decline', type: 'button', onclick: () => void this.app.declineWsgOffer() }, 'Not now');
-    if (ids.length === 1) {
+    const { missing, changed } = this.app.wsgOffer;
+    const total = missing.length + changed.length;
+    toggleClass(this.wsgBox, 'on', total > 0);
+    if (!total) return;
+    const app = this.app;
+    const decline = h('button', { class: 'fh-btn fh-wsg-decline', type: 'button', onclick: () => void app.declineWsgOffer() }, 'Not now');
+    const wsgUpdateTipIcon = () =>
+      h('button', {
+        type: 'button',
+        class: 'fh-tip-icon',
+        title: WSG_UPDATE_TOOLTIP,
+        'aria-label': WSG_UPDATE_TOOLTIP,
+        onclick: (e: Event) => e.stopPropagation(),
+      }, 'i');
+    const wsgUpdateBtn = (label: string, cls: string, ids?: string[]) =>
+      h('button', {
+        class: 'fh-btn ' + cls,
+        type: 'button',
+        onclick: () => void app.updateFromWsg(ids),
+      }, label);
+    const wsgChangedMsg = (id: string, differences: string[]) =>
+      h('div', { class: 'fh-importmsg' },
+        h('strong', null, profileLabel(id)),
+        ' differs from the We Sim Glide version (' + differences.join(', ') + '). ',
+        wsgUpdateTipIcon());
+    if (total === 1 && missing.length === 1) {
       this.wsgBox.appendChild(h('div', { class: 'fh-importbox' },
         h('div', { class: 'fh-importtitle' }, 'New profile available from We Sim Glide'),
-        h('div', { class: 'fh-importmsg' }, h('strong', null, profileLabel(ids[0])), ' is not in your profile folder.'),
+        h('div', { class: 'fh-importmsg' }, h('strong', null, profileLabel(missing[0])), ' is not in your profile folder.'),
         h('div', { class: 'fh-importbtns' }, decline,
-          h('button', { class: 'fh-btn fh-wsg-add', type: 'button', onclick: () => void this.app.acceptWsgOffer() }, 'Add'))));
+          h('button', { class: 'fh-btn fh-wsg-add', type: 'button', onclick: () => void app.acceptWsgOffer() }, 'Add'))));
       return;
     }
-    // Several: one row each, with a button to add just that one, and Add all at the bottom.
+    const title = !changed.length ? total + ' new profiles available from We Sim Glide'
+      : !missing.length ? (total === 1 ? 'A profile differs from We Sim Glide' : total + ' profiles differ from We Sim Glide')
+        : 'We Sim Glide has new and different profiles';
+    // One row each, with a button for just that one, and "all" buttons at the bottom when there are several.
     this.wsgBox.appendChild(h('div', { class: 'fh-importbox' },
-      h('div', { class: 'fh-importtitle' }, ids.length + ' new profiles available from We Sim Glide'),
-      ...ids.map(id => h('div', { class: 'fh-wsgrow' },
+      h('div', { class: 'fh-importtitle' }, title),
+      ...missing.map(id => h('div', { class: 'fh-wsgrow' },
         h('div', { class: 'fh-importmsg' }, h('strong', null, profileLabel(id)), ' is not in your profile folder.'),
-        h('button', { class: 'fh-btn fh-wsg-add-one', type: 'button', onclick: () => void this.app.acceptWsgOffer([id]) }, 'Add'))),
+        h('button', { class: 'fh-btn fh-wsg-add-one', type: 'button', onclick: () => void app.acceptWsgOffer([id]) }, 'Add'))),
+      ...changed.map(c => h('div', { class: 'fh-wsgrow' },
+        wsgChangedMsg(c.id, c.differences),
+        wsgUpdateBtn('Update', 'fh-wsg-update-one', [c.id]))),
       h('div', { class: 'fh-importbtns' }, decline,
-        h('button', { class: 'fh-btn fh-wsg-add', type: 'button', onclick: () => void this.app.acceptWsgOffer() }, 'Add all'))));
+        missing.length > 1 ? h('button', { class: 'fh-btn fh-wsg-add', type: 'button', onclick: () => void app.acceptWsgOffer() }, 'Add all') : null,
+        changed.length > 1 ? wsgUpdateBtn('Update all', 'fh-wsg-update') : null)));
   }
 
   /** The profile folder changed outside the editor: refresh the profile picker. */
   profilesChanged(): void {
-    this.renderProfileBar();
+    // An update may have rewritten the profile being shown; unless it has unsaved edits, show the new data.
+    if (!this.dirty && !this.app.unsaved && this.app.profile) this.setDraft(cloneProfile(this.app.profile));
+    else this.renderProfileBar();
   }
 
   setImport(imp: ImportDraft | null): void {
