@@ -204,11 +204,12 @@ export class App {
   setWsgOfferFrom(value: unknown): void {
     const v = (value && typeof value === 'object' ? value : {}) as { missing?: unknown; changed?: unknown };
     const missing = Array.isArray(v.missing) ? v.missing.filter((x): x is string => typeof x === 'string') : [];
-    const changed = (Array.isArray(v.changed) ? v.changed : []).flatMap((c): WsgOffer['changed'] => {
+    const changed: WsgOffer['changed'] = [];
+    for (const c of Array.isArray(v.changed) ? v.changed : []) {
       const r = c as { id?: unknown; differences?: unknown };
-      return typeof r?.id === 'string' && Array.isArray(r.differences)
-        ? [{ id: r.id, differences: r.differences.filter((x): x is string => typeof x === 'string') }] : [];
-    });
+      if (typeof r?.id === 'string' && Array.isArray(r.differences))
+        changed.push({ id: r.id, differences: r.differences.filter((x): x is string => typeof x === 'string') });
+    }
     this.setWsgOffer(missing, changed);
   }
 
