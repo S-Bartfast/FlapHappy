@@ -116,6 +116,8 @@ export interface Settings {
     zoom: number;
     demo_mode: boolean;
     external_panel_on_launch: boolean;
+    /** Fetch the We Sim Glide profile catalogue at startup and offer profiles the folder lacks. */
+    wsg_download_on_startup: boolean;
     /** The ballast slider on the display. */
     show_ballast: boolean;
     /** The height bar on the display. */

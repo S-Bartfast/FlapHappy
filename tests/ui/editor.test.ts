@@ -239,7 +239,8 @@ describe('profile library: presets, import and export', () => {
     await page.click('.fh-cog');
     await page.click('.fh-profile-details > summary');
     await page.waitForSelector('.fh-settings .fh-profilename');
-    expect(await page.$eval('.fh-settings .fh-profilename', (e) => e.textContent)).toBe('as33-18-gf');
+    // The Demo opens the first profile in the list (alphabetical by glider name).
+    expect(await page.$eval('.fh-settings .fh-profilename', (e) => e.textContent)).toBe('as33-15-gf');
     expect(await page.$eval('.fh-dev-count', (e) => (e as HTMLInputElement).value)).toBe('8');
     expect(await page.$eval('.fh-settings .fh-liveline', (e) => e.textContent)).toContain('of 8');
     expect(await page.$('.fh-settings .fh-new')).toBeNull();
@@ -326,6 +327,40 @@ describe('profile library: presets, import and export', () => {
     expect(await page.evaluate(()=>(window as any).__flapHappy.app.unsaved)).toEqual(before);
     await button.click();await about.waitFor();await button.click();await about.waitFor({state:'hidden'});
     expect(await button.evaluate(e=>document.activeElement===e)).toBe(true);
+    await page.close();
+  });
+
+  it('asks before adding a WSG profile: Not now adds nothing, Add asks the host to add it', async () => {
+    const page = await env.newPage('?seed=demo', { width: 1100, height: 1000 });
+    const calls: string[] = [];
+    await page.exposeFunction('recordWsg', (c: string) => { calls.push(c); });
+    await page.evaluate(() => {
+      (window as any).flapHappyBridge = { on() {}, invoke: async (c: string) => { await (window as any).recordWsg(c); return c === 'wsg:add' ? ['dg808s-18-tc'] : undefined; } };
+    });
+    await page.click('.fh-cog');
+    await page.waitForSelector('.fh-wsgoffer', { state: 'attached' });
+    expect(await page.locator('.fh-wsgoffer .fh-importbox').count()).toBe(0);
+    await page.evaluate(() => (window as any).__flapHappy.app.setWsgOffer(['dg808s-18-tc']));
+    expect(await page.locator('.fh-wsgoffer').textContent()).toContain('dg808s-18-tc');
+    expect(calls).toEqual([]);
+    await page.click('.fh-wsg-decline');
+    expect(await page.locator('.fh-wsgoffer .fh-importbox').count()).toBe(0);
+    expect(calls).toEqual(['wsg:decline']);
+    await page.evaluate(() => (window as any).__flapHappy.app.setWsgOffer(['dg808s-18-tc', 'test-glider']));
+    expect(await page.locator('.fh-wsgoffer').textContent()).toContain('2 new profiles');
+    expect(await page.locator('.fh-wsgrow').count()).toBe(2);
+    expect(await page.locator('.fh-wsg-add').textContent()).toBe('Add all');
+    await page.click('.fh-wsg-add-one >> nth=0');
+    await page.waitForFunction(() => document.querySelectorAll('.fh-wsgrow').length === 0);
+    // One left: back to the single prompt.
+    expect(await page.locator('.fh-wsgoffer').textContent()).toContain('test-glider');
+    await page.click('.fh-wsg-add');
+    await page.waitForFunction(() => !document.querySelector('.fh-wsgoffer .fh-importbox'));
+    expect(calls).toEqual(['wsg:decline', 'wsg:add', 'wsg:add']);
+    await page.evaluate(() => (window as any).__flapHappy.app.setWsgOffer(['dg808s-18-tc', 'test-glider']));
+    await page.click('.fh-wsg-add');
+    await page.waitForFunction(() => !document.querySelector('.fh-wsgoffer .fh-importbox'));
+    expect(calls).toEqual(['wsg:decline', 'wsg:add', 'wsg:add', 'wsg:add']);
     await page.close();
   });
 
