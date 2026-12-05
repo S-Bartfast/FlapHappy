@@ -91,6 +91,57 @@ export class FileProfileStore implements ProfileStore {
     atomicWrite(file, exportProfileJson(p));
   }
 
+  /**
+   * Adds profiles whose id is not already in the folder and returns the ids added.
+   * Exclusive create: an existing file, even a malformed one, is never touched.
+   */
+  addMissing(profiles: { id: string; fileJson: string }[]): string[] {
+    const added: string[] = [];
+    for (const p of profiles) {
+      try {
+        fs.writeFileSync(this.fileFor(p.id), p.fileJson, { encoding: 'utf8', flag: 'wx' });
+        added.push(p.id);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+      }
+    }
+    return added;
+  }
+
+  /**
+   * Keeps a copy of a profile as its own profile, `<id>.bak.<YYYYMMDD-HHMMSS>.json` (local time), and
+   * returns the new profile id, or null if there is no such file. It is an ordinary `.json` file so it
+   * shows in the profile list and in Open. The copy has its own id, so opening it gives the backup rather
+   * than the current profile, and no aircraft titles, so it never takes over automatic selection.
+   * Unlike the single `.bak` every save rewrites, these are never overwritten.
+   */
+  backupWithDate(id: string, now: Date = new Date()): string | null {
+    const file = this.fileFor(id);
+    if (!fs.existsSync(file)) return null;
+    const text = fs.readFileSync(file, 'utf8');
+    const p = (n: number) => String(n).padStart(2, '0');
+    const stamp = now.getFullYear() + p(now.getMonth() + 1) + p(now.getDate()) + '-' + p(now.getHours()) + p(now.getMinutes()) + p(now.getSeconds());
+    for (let n = 1; ; n++) {
+      const stem = sanitizeId(id) + '.bak.' + stamp + (n > 1 ? '-' + n : '');
+      let out = text;
+      try {
+        const raw = JSON.parse(text);
+        if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+          raw.id = stem;
+          raw.match = { ...(raw.match && typeof raw.match === 'object' ? raw.match : {}), title_contains: [] };
+          raw.notes = 'Backup of "' + sanitizeId(id) + '" made before updating it from We Sim Glide.' + (typeof raw.notes === 'string' && raw.notes ? ' ' + raw.notes : '');
+          out = JSON.stringify(raw, null, 2) + '\n';
+        }
+      } catch { /* an unreadable file is copied as it is */ }
+      try {
+        fs.writeFileSync(this.fileFor(stem), out, { encoding: 'utf8', flag: 'wx' });
+        return stem;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+      }
+    }
+  }
+
   async remove(id: string): Promise<void> {
     const f = this.fileFor(id);
     if (fs.existsSync(f)) fs.renameSync(f, f + '.deleted.bak');
