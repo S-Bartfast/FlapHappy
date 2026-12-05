@@ -12,6 +12,8 @@ export interface CliOptions {
   compact: boolean;
   quit: boolean;
   smoke: boolean;
+  /** Skip the startup fetch of the WSG profile catalogue. */
+  noWsgFetch: boolean;
   screenshot: string | null;
   displayUnits: DisplayUnitOverrides;
 }
@@ -55,6 +57,7 @@ export function parseCli(argv: string[]): CliOptions {
     compact: kv.compact === 'true',
     quit: kv.quit === 'true',
     smoke: kv.smoke === 'true',
+    noWsgFetch: kv['no-wsg-fetch'] === 'true',
     screenshot: kv.screenshot && kv.screenshot !== 'true' ? kv.screenshot : null,
   };
 }

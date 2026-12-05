@@ -20,7 +20,7 @@ const electronBin = (() => {
 const canRun = !!electronBin && fs.existsSync(path.join(root, 'dist/main.js')) && (process.platform === 'win32' || !!process.env.DISPLAY);
 
 async function launch(userData: string, extra: string[] = ['--source=simulated'], env?: Record<string,string>): Promise<{ app: ElectronApplication; page: Page }> {
-  const app = await electron.launch({ executablePath: electronBin, args: [root, '--no-sandbox', `--user-data=${userData}`, ...extra], cwd: root, env });
+  const app = await electron.launch({ executablePath: electronBin, args: [root, '--no-sandbox', '--no-wsg-fetch', `--user-data=${userData}`, ...extra], cwd: root, env });
   const page = await app.firstWindow();
   await page.waitForFunction(() => !!(window as any).__flapHappy && !!(window as any).__flapHappy.app.lastSample);
   return { app, page };
@@ -460,7 +460,7 @@ describe.skipIf(!canRun)('visible control window and optional external panel', (
       const minAt = (await getFeed()).receivedAt;
       await waitUntil(async () => (await getFeed()).receivedAt > minAt + 1200, 'feed while main minimized');
       const { spawn } = await import('node:child_process');
-      const child = spawn(electronBin, [root, '--no-sandbox','--show','--user-data='+ud], {cwd:root, stdio:'ignore', windowsHide:true});
+      const child = spawn(electronBin, [root, '--no-sandbox','--no-wsg-fetch','--show','--user-data='+ud], {cwd:root, stdio:'ignore', windowsHide:true});
       await new Promise<void>((resolve,reject) => { child.once('error',reject); child.once('exit', code => code === 0 ? resolve() : reject(new Error('show exit '+code))); });
       await waitUntil(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible() && !BrowserWindow.getAllWindows()[0].isMinimized()), 'main restored');
       expect(await countWindows(app)).toBe(1);

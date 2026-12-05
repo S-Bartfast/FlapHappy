@@ -14,6 +14,7 @@ import { PanelRuntime } from './panel-runtime';
 import { SimulatedSource, type SimControls } from '../adapters/simulated/simulated-source';
 import { startPanelServer } from './panel-server';
 import { installCockpitPanel, removeCockpitPanel, panelInstallStatus } from './panel-install';
+import { addMissingWsgProfiles, type WsgCatalogResult } from '../adapters/electron/wsg-catalog';
 import { normalizePanelDestination } from '../core/panel-install';
 
 /** The only addresses the About section can open. */
@@ -60,6 +61,8 @@ let panelRuntime: PanelRuntime | null = null;
 let initialized = false;
 let openingWindow: Promise<void> | null = null;
 let externalRequest: Promise<boolean> = Promise.resolve(false);
+/** Profiles converted from the WSG catalogue this session; kept so later steps can compare them. */
+let wsgCatalog: WsgCatalogResult | null = null;
 
 function info(): HostInfo {
   return { source: cli.source, dev: cli.dev, mainWindow: true, panelAvailable, version: app.getVersion(), platform: process.platform };
@@ -419,6 +422,16 @@ if (configurationError !== null) {
       if (!launcher.report('ready', 'Flap Happy started successfully.')) throw new Error('Could not acknowledge the launcher. Check permissions on the Windows temporary folder.');
     }
     if (cli.smoke || cli.screenshot) void smokeAndCapture();
+    // Once the window is up, so a slow or offline WSG never delays startup.
+    if (!cli.noWsgFetch && !cli.smoke && !cli.screenshot) {
+      // Only gliders with no file in the profile folder are added; existing profiles are never changed.
+      void addMissingWsgProfiles(store).then(({ added, ...result }) => {
+        wsgCatalog = result;
+        console.log('WSG catalog revision ' + result.revision + ': converted ' + result.profiles.length + ' profile(s), added ' +
+          (added.length ? added.join(', ') : 'none') +
+          (result.skipped.length ? ', skipped ' + result.skipped.map(s => s.key + ' (' + s.reason + ')').join(', ') : ''));
+      }).catch(e => console.warn('WSG catalog not loaded:', e instanceof Error ? e.message : e));
+    }
   }).catch(e => {
     console.error('Flap Happy startup failed', e);
     if (launcher.enabled) {
