@@ -239,7 +239,8 @@ describe('profile library: presets, import and export', () => {
     await page.click('.fh-cog');
     await page.click('.fh-profile-details > summary');
     await page.waitForSelector('.fh-settings .fh-profilename');
-    expect(await page.$eval('.fh-settings .fh-profilename', (e) => e.textContent)).toBe('as33-18-gf');
+    // The Demo opens the first profile in the list (alphabetical by glider name).
+    expect(await page.$eval('.fh-settings .fh-profilename', (e) => e.textContent)).toBe('as33-15-gf');
     expect(await page.$eval('.fh-dev-count', (e) => (e as HTMLInputElement).value)).toBe('8');
     expect(await page.$eval('.fh-settings .fh-liveline', (e) => e.textContent)).toContain('of 8');
     expect(await page.$('.fh-settings .fh-new')).toBeNull();
