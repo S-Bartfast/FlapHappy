@@ -4,15 +4,28 @@ html, body {
   margin: 0;
 }
 ingame-ui#FlapHappyPanel {
+  /* No frame spacing: the display fills the window evenly on every side. */
+  padding: 0 !important;
+  margin: 0 !important;
+  border: 0 !important;
+  box-sizing: border-box !important;
   display: flex;
   flex-direction: column;
   width: 100% !important;
   height: 100% !important;
 }
+/* The header is a transparent layer over the whole panel, so dragging anywhere moves the window.
+   It starts 6px down so the strip along the top edge keeps its resize cursor and click. */
 ingame-ui#FlapHappyPanel ingame-ui-header {
-  min-height: 10px !important;
-  max-height: 10px !important;
-  margin-bottom: 0;
+  position: absolute !important;
+  left: 0;
+  right: 0;
+  top: 6px;
+  bottom: 0;
+  min-height: 0 !important;
+  max-height: none !important;
+  margin: 0;
+  z-index: 10;
   background: transparent;
   overflow: hidden;
 }
@@ -56,6 +69,8 @@ ingame-ui#FlapHappyPanel .ingameUiWrapper {
   height: 100% !important;
   min-width: 0 !important;
   min-height: 0 !important;
+  padding: 0 !important;
+  margin: 0 !important;
   overflow: hidden !important;
   flex: 1 1 auto !important;
 }

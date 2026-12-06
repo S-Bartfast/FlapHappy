@@ -41,10 +41,10 @@ describe('redirected MSFS 2024 Windows Store Community',()=>{
   expect(panelInstallStatus(f.bundle,def,f.logical).state).toBe('up-to-date');
   const manifestFile=join(f.bundle,'manifest.json');
   const manifest=JSON.parse(readFileSync(manifestFile,'utf8'));
-  manifest.package_version='1.0.2';writeFileSync(manifestFile,JSON.stringify(manifest));
+  manifest.package_version='1.0.3';writeFileSync(manifestFile,JSON.stringify(manifest));
   expect(panelInstallStatus(f.bundle,def,f.logical).action).toBe('Update');
   expect(installCockpitPanel(f.bundle,def,f.logical,renameSync,stopped).ok).toBe(true);
-  expect(panelInstallStatus(f.bundle,def,f.logical).installedVersion).toBe('1.0.2');
+  expect(panelInstallStatus(f.bundle,def,f.logical).installedVersion).toBe('1.0.3');
   expect(removeCockpitPanel(f.bundle,def,f.logical,renameSync,stopped).ok).toBe(true);
   expect(readdirSync(f.physical)).toEqual([]);
   expect(readdirSync(f.packages).some(n=>n.startsWith('.flaphappy-stage-'))).toBe(false);

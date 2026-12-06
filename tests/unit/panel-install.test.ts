@@ -27,7 +27,7 @@ describe('Flap Happy managed panel installation',()=>{
   expect(f.status().action).toBe('Install');
   expect(f.install().ok).toBe(true);expect(f.status().state).toBe('up-to-date');
   expect(existsSync(join(target,'InGamePanels','FlapHappy.spb'))).toBe(true);
-  f.version('1.0.2');expect(f.status().action).toBe('Update');expect(f.install().ok).toBe(true);
+  f.version('1.0.3');expect(f.status().action).toBe('Update');expect(f.install().ok).toBe(true);
   f.version('1.0.0');expect(f.status().state).toBe('newer-installed');expect(f.status().action).toBeNull();
   expect(f.remove().ok).toBe(true);expect(f.status().state).toBe('not-installed');
   expect(readdirSync(f.root).some(n=>n.startsWith('.flaphappy-stage-'))).toBe(false);
@@ -38,7 +38,7 @@ describe('Flap Happy managed panel installation',()=>{
   expect(f.install(f.choice).ok).toBe(true);expect(f.status(f.choice).linked).toBe(false);
   symlinkSync(target,link,'junction');
   expect(f.status(f.choice).linked).toBe(true);expect(f.status().state).toBe('conflict');
-  f.version('1.0.2');expect(f.install(f.choice).ok).toBe(true);
+  f.version('1.0.3');expect(f.install(f.choice).ok).toBe(true);
   expect(f.status(f.choice).linked).toBe(true);expect(f.remove(f.choice).ok).toBe(false);
   unlinkSync(link);expect(f.remove(f.choice).ok).toBe(true);
  });
@@ -55,7 +55,7 @@ describe('Flap Happy managed panel installation',()=>{
  });
  it('rollback on swap failure; running simulator prevents mutation; unknown file survives',()=>{
   const f=fixture(),target=join(f.community,'flaphappy-ingamepanel');
-  f.version('1.0.0');expect(f.install().ok).toBe(true);f.version('1.0.2');
+  f.version('1.0.0');expect(f.install().ok).toBe(true);f.version('1.0.3');
   const result=f.install(def,(a,b)=>{if(String(a).endsWith('new-package'))throw Error('injected failure');renameSync(a,b);});
   expect(result.ok).toBe(false);expect(f.status().installedVersion).toBe('1.0.0');
   expect(installCockpitPanel(f.bundle,def,f.community,renameSync,()=>true).ok).toBe(false);
