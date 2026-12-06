@@ -498,7 +498,12 @@ it('does not create a dirty profile from numerically unchanged or reverted displ
   await field.fill(String(Math.round(initial.transitions[2].no_ballast_kt*1.852*10)/10));
   await isClean();
   await selectUnit('kt'); await field.fill(String(Number(originalKt)+2));
-  await page.click('.fh-back'); await page.click('.fh-cog'); await page.click('.fh-options-details > summary'); await page.click('.fh-profile-details > summary');
+  await page.click('.fh-back'); await page.click('.fh-cog');
+  // Reopen only if needed: independent disclosure persistence may restore these as open.
+  for (const section of ['.fh-options-details', '.fh-profile-details']) {
+    const closed = page.locator(section + ':not([open]) > summary');
+    if (await closed.count()) await closed.click();
+  }
   await field.fill(originalKt); await isClean();
   await page.getByRole('button',{name:'lb',exact:true}).click();
   const pounds=await weight.inputValue(); await weight.fill(''); await weight.fill(pounds); await isClean();
