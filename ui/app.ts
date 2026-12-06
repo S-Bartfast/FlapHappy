@@ -189,6 +189,9 @@ export class App {
   /** What We Sim Glide has offered and the pilot has not yet accepted or declined. */
   wsgOffer: WsgOffer = { missing: [], changed: [] };
 
+  /** Per profile id: why the last update was refused (the chosen differences do not fit together). */
+  wsgProblems: Record<string, string[]> = {};
+
   setWsgOffer(missing: string[], changed: WsgOffer['changed'] = []): void {
     this.wsgOffer = { missing, changed };
     this.settingsView?.renderWsgOffer();
@@ -209,8 +212,18 @@ export class App {
    */
   async updateFromWsg(ids?: string[], accepted?: Record<string, string[]>): Promise<void> {
     const bridge = window.flapHappyBridge;
-    const updated = await bridge?.invoke('wsg:update', ids, accepted) as string[] | undefined;
-    this.wsgOffer = { ...this.wsgOffer, changed: this.wsgOffer.changed.filter(c => !(updated ?? []).includes(c.id)) };
+    const reply = await bridge?.invoke('wsg:update', ids, accepted) as unknown;
+    // The main process answers { updated, rejected }; a bare list of ids is also accepted.
+    const body = (reply && typeof reply === 'object' && !Array.isArray(reply) ? reply : {}) as { updated?: unknown; rejected?: unknown };
+    const strings = (x: unknown): string[] => Array.isArray(x) ? x.filter((s): s is string => typeof s === 'string') : [];
+    const updated = Array.isArray(reply) ? strings(reply) : strings(body.updated);
+    // Profiles left untouched because the chosen differences do not fit together, with what to fix.
+    for (const id of updated) delete this.wsgProblems[id];
+    for (const r of Array.isArray(body.rejected) ? body.rejected : []) {
+      const o = r as { id?: unknown; problems?: unknown };
+      if (typeof o?.id === 'string') this.wsgProblems[o.id] = strings(o.problems);
+    }
+    this.wsgOffer = { ...this.wsgOffer, changed: this.wsgOffer.changed.filter(c => updated.indexOf(c.id) < 0) };
     if (updated?.length && this.deps.info.mainWindow && bridge) this.receiveSession(await bridge.invoke('panel:getSession') as ActiveSession);
     await this.refreshMetas();
     this.settingsView?.renderWsgOffer();

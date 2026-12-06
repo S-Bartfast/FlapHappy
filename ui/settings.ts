@@ -864,9 +864,15 @@ export class SettingsView {
         }, this.wsgOpen[c.id] ? 'Hide details' : 'Show details')
         : null;
       const row = h('div', { class: 'fh-wsgrow' }, wsgChangedMsg(c), toggle, update);
-      if (!items.length || !this.wsgOpen[c.id]) return h('div', { class: 'fh-wsgitem' }, row);
+      // An update that would break the profile is not applied; say which selections to change.
+      const problems = app.wsgProblems[c.id] ?? [];
+      const problem = problems.length
+        ? h('div', { class: 'fh-wsg-problem', role: 'alert' },
+          'Not updated: these selections do not work together. Change them and try again. ' + problems.join('; ') + '.')
+        : null;
+      if (!items.length || !this.wsgOpen[c.id]) return h('div', { class: 'fh-wsgitem' }, row, problem);
       // Open: the line down the left covers the profile row as well as its differences.
-      return h('div', { class: 'fh-wsgitem open' }, row,
+      return h('div', { class: 'fh-wsgitem open' }, row, problem,
         h('div', { class: 'fh-wsg-details' }, ...items.map(item => this.wsgDifferenceBlock(c.id, item))));
     };
     if (total === 1 && missing.length === 1) {

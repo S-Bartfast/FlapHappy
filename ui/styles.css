@@ -200,6 +200,7 @@ button, input, select { font-family: inherit; font-size: 14px; }
 .fh-wsg-update-one:disabled, .fh-wsg-update:disabled { opacity: 0.45; cursor: default; background: #2f8fd8; }
 .fh-wsgrow > .fh-importmsg { flex: 1; min-width: 0; }
 .fh-wsgitem.open { margin-bottom: 16px; padding-left: 10px; border-left: 2px solid #2a3646; }
+.fh-wsg-problem { margin: 4px 0 8px; font-size: 13px; line-height: 1.35; color: #ff9b9b; }
 .fh-wsg-diff { display: flex; align-items: center; flex-wrap: wrap; margin: 4px 0; }
 .fh-wsg-diff .fh-slide { flex: 0 0 44px; margin-right: 10px; }
 .fh-wsg-diff .fh-slide input:focus-visible + .fh-slidetrack { outline: 2px solid #8fc2ee; outline-offset: 2px; }

@@ -221,6 +221,18 @@ export function applyWsgData(existing: Profile, wsg: Profile, accepted?: string[
   return next;
 }
 
+/**
+ * What an update would break: the errors `next` has that `existing` did not. Taking some differences and
+ * not others can leave values that no longer fit together (a transition below the one before it), even
+ * when both profiles are fine alone. Errors the profile already had are not counted, so a profile that was
+ * already invalid can still be updated.
+ */
+export function wsgUpdateProblems(existing: Profile, next: Profile): string[] {
+  const key = (e: { code: string; path?: string }) => e.code + '|' + (e.path ?? '');
+  const before = validateProfile(existing).errors.map(key);
+  return validateProfile(next).errors.filter(e => before.indexOf(key(e)) < 0).map(e => e.message);
+}
+
 function applyAccepted(existing: Profile, wsg: Profile, accepted: string[]): Profile {
   const take = (key: string) => accepted.indexOf(key) >= 0;
   const next: Profile = { ...existing, flaps: existing.flaps.map(f => ({ ...f })), transitions: existing.transitions.map(t => ({ ...t })) };

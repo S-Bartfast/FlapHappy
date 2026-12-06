@@ -14,7 +14,7 @@ import { PanelRuntime } from './panel-runtime';
 import { SimulatedSource, type SimControls } from '../adapters/simulated/simulated-source';
 import { startPanelServer } from './panel-server';
 import { installCockpitPanel, removeCockpitPanel, panelInstallStatus } from './panel-install';
-import { applyWsgData, type ConvertedWsgProfile } from '../core/wsg';
+import { applyWsgData, wsgUpdateProblems, type ConvertedWsgProfile } from '../core/wsg';
 import { findWsgChanges, type WsgChange, type WsgCatalogResult } from '../adapters/electron/wsg-catalog';
 import { normalizePanelDestination } from '../core/panel-install';
 
@@ -332,12 +332,17 @@ function registerIpc(): void {
     const chosen = Array.isArray(ids) ? wsgOffer.changed.filter(c => ids.includes(c.converted.id)) : wsgOffer.changed;
     const picks = accepted && typeof accepted === 'object' ? accepted as Record<string, unknown> : {};
     const updated: string[] = [];
+    const rejected: { id: string; problems: string[] }[] = [];
     for (const c of chosen) {
       try {
         const pick = picks[c.converted.id];
         const keys = Array.isArray(pick) ? c.items.map(i => i.key).filter(k => pick.includes(k)) : undefined;
         if (keys && !keys.length) { updated.push(c.converted.id); continue; } // nothing ticked: leave the file alone
-        const next = applyWsgData(await store.load(c.converted.id), c.converted.profile, keys);
+        const current = await store.load(c.converted.id);
+        const next = applyWsgData(current, c.converted.profile, keys);
+        // Some differences without others can leave values that do not fit together; keep the file as it is and say why.
+        const problems = wsgUpdateProblems(current, next);
+        if (problems.length) { rejected.push({ id: c.converted.id, problems }); continue; }
         store.backupWithDate(c.converted.id);
         await store.save(next);
         updated.push(c.converted.id);
@@ -345,7 +350,7 @@ function registerIpc(): void {
     }
     wsgOffer = { ...wsgOffer, changed: wsgOffer.changed.filter(c => !updated.includes(c.converted.id)) };
     if (updated.length) await panelRuntime?.refresh();
-    return updated;
+    return { updated, rejected };
   });
   ipcMain.handle('wsg:decline', (e) => { assertMain(e); wsgOffer = { missing: [], changed: [] }; });
   ipcMain.handle('host:openProfilesFolder', () => shell.openPath(store.profilesDir));

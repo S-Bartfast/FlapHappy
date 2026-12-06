@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import fixture from '../fixtures/wsg-catalog-rev27.json';
-import { applyWsgData, convertWsgProfile, wsgChanges, wsgDifferences } from '../../core/wsg';
+import { applyWsgData, convertWsgProfile, wsgChanges, wsgDifferences, wsgUpdateProblems } from '../../core/wsg';
+import { validateProfile } from '../../core/validate';
 import { cloneProfile, exportProfileJson, parseProfileJson } from '../../core/profile';
 
 // Catalogue keys whose reference is requested under a different name.
@@ -181,6 +182,35 @@ describe('each difference on its own', () => {
     expect(wsgChanges(all, wsg())).toEqual([]);
     expect(all.id).toBe(mine.id);
     expect(applyWsgData(mine, wsg(), [])).toEqual(mine);
+  });
+
+  it('flags a selection that breaks the profile, even though both profiles are valid alone', () => {
+    // Mine has transitions of 59.4 and 69.6 kt; We Sim Glide's are 75 and 80 kt.
+    const theirs = wsg();
+    theirs.transitions[3].no_ballast_kt = 75; theirs.transitions[4].no_ballast_kt = 80; theirs.transitions[5].no_ballast_kt = 90;
+    const mine = wsg();
+    expect(validateProfile(mine).ok).toBe(true);
+    expect(validateProfile(theirs).ok).toBe(true);
+    // Only the first: 75 then 69.6 is not ascending.
+    const onlyFirst = applyWsgData(mine, theirs, ['speed:3:no']);
+    const problems = wsgUpdateProblems(mine, onlyFirst);
+    expect(problems.length).toBeGreaterThan(0);
+    expect(problems.join(' ')).toContain('must be above');
+    // The other selections are fine.
+    expect(wsgUpdateProblems(mine, applyWsgData(mine, theirs, ['speed:3:no', 'speed:4:no', 'speed:5:no']))).toEqual([]);
+    expect(wsgUpdateProblems(mine, applyWsgData(mine, theirs, ['speed:5:no']))).toEqual([]);
+    expect(wsgUpdateProblems(mine, applyWsgData(mine, theirs, wsgChanges(mine, theirs).map(i => i.key)))).toEqual([]);
+  });
+
+  it('does not count errors the profile already had', () => {
+    const theirs = wsg();
+    const mine = wsg();
+    mine.transitions[3].no_ballast_kt = 75; // already out of order against the next transition
+    expect(validateProfile(mine).ok).toBe(false);
+    theirs.vne = theirs.vne! + 5;
+    expect(wsgUpdateProblems(mine, applyWsgData(mine, theirs, ['vne']))).toEqual([]);
+    // Taking WSG's own value for that transition repairs it.
+    expect(wsgUpdateProblems(mine, applyWsgData(mine, wsg(), ['speed:3:no']))).toEqual([]);
   });
 
   it('takes a changed layout together with its transitions, or not at all', () => {

@@ -490,6 +490,39 @@ describe('profile library: presets, import and export', () => {
     await page.close();
   });
 
+  it('keeps the update on offer and says what to change when the chosen differences do not fit together', async () => {
+    const page = await env.newPage('?seed=demo', { width: 1100, height: 1000 });
+    await page.evaluate(() => {
+      let n = 0;
+      (window as any).flapHappyBridge = { on() {}, invoke: async (c: string, ids?: string[]) => {
+        if (c !== 'wsg:update') return undefined;
+        n++;
+        return n === 1
+          ? { updated: [], rejected: [{ id: 'as33-18-gf', problems: ['T4 69.6 kt must be above T3 (No ballast) 75 kt'] }] }
+          : { updated: ids ?? [], rejected: [] };
+      } };
+    });
+    await page.click('.fh-cog');
+    await page.waitForSelector('.fh-wsgoffer', { state: 'attached' });
+    await page.evaluate(() => (window as any).__flapHappy.app.setWsgOfferFrom({ missing: [], changed: [
+      { id: 'as33-18-gf', differences: ['transition speeds'], items: [
+        { key: 'speed:3:no', group: 'transition speeds', title: 'Transition 3', rows: [{ name: 'No ballast', yours: { t: 'kt', v: 59.4 }, wsg: { t: 'kt', v: 75 } }] }] },
+      { id: 'js3-18-md', differences: ['Vne'] }] }));
+    expect(await page.locator('.fh-wsg-problem').count()).toBe(0);
+    await page.click('.fh-wsg-update-one >> nth=0');
+    await page.waitForSelector('.fh-wsg-problem');
+    // Still on offer, with the reason, and nothing was applied.
+    expect(await page.locator('.fh-wsg-update-one').count()).toBe(2);
+    const msg = await page.locator('.fh-wsg-problem').textContent();
+    expect(msg).toContain('Not updated');
+    expect(msg).toContain('must be above');
+    // A later update that works clears the message.
+    await page.click('.fh-wsg-update-one >> nth=0');
+    await page.waitForFunction(() => !document.querySelector('.fh-wsg-problem'));
+    expect(await page.locator('.fh-wsg-update-one').count()).toBe(1);
+    await page.close();
+  });
+
   it('import lands as a draft the user must accept; an existing id is reused; bad files are rejected', async () => {
     const page = await env.newPage('?seed=demo', { width: 1100, height: 1000 });
     const good = exportProfileJson(makeProfile(3, { id: 'as33-18-gf' }));
