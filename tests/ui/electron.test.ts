@@ -41,8 +41,12 @@ const panelPage = (app: ElectronApplication) => waitUntil(() => app.windows().fi
 const countWindows = (app: ElectronApplication) => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length);
 const pct = (page: Page, text: string) => page.waitForFunction(t => document.querySelector('.fh-sl-pct')?.textContent === t, text);
 // The Settings and Profile sections start collapsed. Open Settings when a test needs its switches or units.
-const openOptions = (page: Page) => page.click('.fh-options-details > summary');
-const openProfile = (page: Page) => page.click('.fh-profile-details > summary');
+const expand = async (page: Page, selector: string) => {
+  const details = page.locator(selector);
+  if (await details.getAttribute('open') === null) await details.locator('summary').click();
+};
+const openOptions = (page: Page) => expand(page, '.fh-options-details');
+const openProfile = (page: Page) => expand(page, '.fh-profile-details');
 // The main window always shows Settings; these close and rebuild the page, as the old toggle did.
 const closeSettings = (page: Page) => page.evaluate(() => (window as any).__flapHappy.app.closeSettings());
 const openSettings = (page: Page) => page.evaluate(() => (window as any).__flapHappy.app.openSettings());
@@ -1253,6 +1257,66 @@ it.skipIf(!canRun)('seeds all eleven exact WSG profiles and restores only missin
     const restored = await session.page.evaluate(async () =>
       (await (window as any).__flapHappy.app.store.list()).map((p:{id:string})=>p.id).sort());
     expect(restored).toEqual(ids);
+  } finally {
+    await session.app.close().catch(()=>{});
+    fs.rmSync(ud,{recursive:true,force:true});
+  }
+});
+
+it.skipIf(!canRun)('remembers independent Settings and Profile disclosure states across editor close and app restart', async () => {
+  const ud = fs.mkdtempSync(path.join(os.tmpdir(),'fh-section-disclosures-'));
+  const fixture = makeProfile(3,{id:'disclosures-custom'});
+  fs.mkdirSync(path.join(ud,'profiles'));
+  const file = path.join(ud,'profiles',fixture.id+'.json');
+  const original = exportProfileJson(fixture);
+  fs.writeFileSync(file, original);
+  // Old preferences have neither new field.
+  fs.writeFileSync(path.join(ud,'settings.json'),JSON.stringify({schema:'flaphappy.settings/1',last_profile_id:fixture.id,active_by_title:{'Simulated glider':fixture.id}}));
+  let session = await launch(ud);
+  try {
+    let page = session.page;
+    const find = (name:string) => page.locator('.fh-'+name+'-details');
+
+    const field = () => page.locator('[data-path="flaps[0].label"]');
+    expect(await find('options').getAttribute('open')).toBeNull();
+    expect(await find('profile').getAttribute('open')).toBeNull();
+    await openOptions(page); await openProfile(page); await field().waitFor();
+    await field().fill('My draft');
+    await find('profile').locator('summary').focus(); await page.keyboard.press('Space');
+    await field().waitFor({state:'hidden'});
+    expect(await page.locator('.fh-settings .fh-save').isVisible()).toBe(true);
+    expect(await find('options').getAttribute('open')).not.toBeNull();
+    await closeSettings(page); await openSettings(page);
+    expect(await find('profile').getAttribute('open')).toBeNull();
+    await find('profile').locator('summary').focus(); await page.keyboard.press('Enter'); await field().waitFor();
+    expect(await field().inputValue()).toBe('My draft');
+    expect(fs.readFileSync(file,'utf8')).toBe(original);
+    await page.click('.fh-settings .fh-save');
+    await page.waitForFunction(()=>document.querySelector('.fh-settings .fh-savestate')?.textContent==='Saved and applied');
+    await session.app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setSize(480,360));
+    await find('options').locator('summary').click();
+    expect(await find('options').getAttribute('open')).toBeNull();
+    expect(await find('profile').getAttribute('open')).not.toBeNull();
+    await session.app.close();
+    const settingsPath = path.join(ud,'settings.json');
+    const read = ()=>JSON.parse(fs.readFileSync(settingsPath,'utf8')).ui;
+    expect(read()).toMatchObject({settings_section_open:false,profile_section_open:true});
+    session = await launch(ud); page=session.page;
+
+    await field().waitFor();
+    expect(await find('options').getAttribute('open')).toBeNull();
+    expect(await find('profile').getAttribute('open')).not.toBeNull();
+    expect(await field().inputValue()).toBe('My draft');
+    await find('options').locator('summary').click();
+    await find('profile').locator('summary').click();
+    await session.app.close();
+    expect(read()).toMatchObject({settings_section_open:true,profile_section_open:false});
+    session = await launch(ud); page=session.page;
+
+    expect(await find('options').getAttribute('open')).not.toBeNull();
+    expect(await find('profile').getAttribute('open')).toBeNull();
+    expect(await field().isVisible()).toBe(false);
+    expect(await find('profile').locator('summary').isVisible()).toBe(true);
   } finally {
     await session.app.close().catch(()=>{});
     fs.rmSync(ud,{recursive:true,force:true});

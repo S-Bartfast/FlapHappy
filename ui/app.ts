@@ -8,6 +8,7 @@ import { STALE_MS, buildDisplayModel, deriveLink, PauseDisplay, type DisplayMode
 import { canSaveWeightMode, interpolationFraction, liveWeight, profileForWeightMode, usesManualBallast, validWeightAnchors, weightModeForProfile, type WeightMode } from '../core/weight';
 import { initialBallast, type BallastState } from '../core/ballast';
 import { selectProfileId } from '../core/select';
+import type { WsgDifference, WsgValue } from '../core/wsg';
 import { AGL_AVERAGE_MS, RollingAverage, effectiveBoundaries, smoothStep } from '../core/scale';
 import { clamp01, cloneProfile, exportProfileJson, parseProfileJson, profileLabel, rebaseNativeSpeeds } from '../core/profile';
 import { defaultSettings } from '../core/settings';
@@ -33,8 +34,35 @@ export interface AppDeps {
 
 const SAVE_DEBOUNCE_MS = 500;
 
-/** Profiles We Sim Glide offers: ones the folder lacks, and ones whose WSG-supplied data differs. */
-export interface WsgOffer { missing: string[]; changed: { id: string; differences: string[] }[] }
+/** Profiles WeSimGlide offers: ones the folder lacks, and ones whose WSG-supplied data differs. */
+export interface WsgOffer { missing: string[]; changed: { id: string; differences: string[]; items?: WsgDifference[] }[] }
+
+const WSG_VALUE_KINDS = ['kt', 'kg', 'text'];
+
+function cleanWsgValue(v: unknown): WsgValue | null {
+  const r = v as { t?: unknown; v?: unknown } | null;
+  if (!r || typeof r.t !== 'string' || WSG_VALUE_KINDS.indexOf(r.t) < 0) return null;
+  if (r.v !== null && typeof r.v !== 'string' && typeof r.v !== 'number') return null;
+  return { t: r.t as WsgValue['t'], v: r.v };
+}
+
+/** The differences the main process lists for one profile, keeping only well-formed entries. */
+function cleanWsgItems(value: unknown): WsgDifference[] {
+  const out: WsgDifference[] = [];
+  for (const raw of Array.isArray(value) ? value : []) {
+    const r = raw as { key?: unknown; group?: unknown; title?: unknown; rows?: unknown };
+    if (typeof r?.key !== 'string' || typeof r.title !== 'string' || !Array.isArray(r.rows)) continue;
+    const rows: WsgDifference['rows'] = [];
+    for (const row of r.rows) {
+      const q = row as { name?: unknown; yours?: unknown; wsg?: unknown };
+      const yours = cleanWsgValue(q?.yours);
+      const wsg = cleanWsgValue(q?.wsg);
+      if (typeof q?.name === 'string' && yours && wsg) rows.push({ name: q.name, yours, wsg });
+    }
+    out.push({ key: r.key, group: typeof r.group === 'string' ? r.group : '', title: r.title, rows });
+  }
+  return out;
+}
 
 export class App {
   settings: Settings = defaultSettings();
@@ -160,8 +188,11 @@ export class App {
     if (this.deps.info.mainWindow || !this.profile) this.openSettings();
   }
 
-  /** What We Sim Glide has offered and the pilot has not yet accepted or declined. */
+  /** What WeSimGlide has offered and the pilot has not yet accepted or declined. */
   wsgOffer: WsgOffer = { missing: [], changed: [] };
+
+  /** Per profile id: why the last update was refused (the chosen differences do not fit together). */
+  wsgProblems: Record<string, string[]> = {};
 
   setWsgOffer(missing: string[], changed: WsgOffer['changed'] = []): void {
     this.wsgOffer = { missing, changed };
@@ -177,11 +208,24 @@ export class App {
     if (added?.length) this.settingsView?.profilesChanged();
   }
 
-  /** Replaces the WSG-supplied data in the named profiles, or all differing ones, with We Sim Glide's. */
-  async updateFromWsg(ids?: string[]): Promise<void> {
+  /**
+   * Replaces the WSG-supplied data in the named profiles, or all differing ones, with WeSimGlide's.
+   * `accepted` lists, per profile, the differences to take; a profile without an entry takes them all.
+   */
+  async updateFromWsg(ids?: string[], accepted?: Record<string, string[]>): Promise<void> {
     const bridge = window.flapHappyBridge;
-    const updated = await bridge?.invoke('wsg:update', ids) as string[] | undefined;
-    this.wsgOffer = { ...this.wsgOffer, changed: this.wsgOffer.changed.filter(c => !(updated ?? []).includes(c.id)) };
+    const reply = await bridge?.invoke('wsg:update', ids, accepted) as unknown;
+    // The main process answers { updated, rejected }; a bare list of ids is also accepted.
+    const body = (reply && typeof reply === 'object' && !Array.isArray(reply) ? reply : {}) as { updated?: unknown; rejected?: unknown };
+    const strings = (x: unknown): string[] => Array.isArray(x) ? x.filter((s): s is string => typeof s === 'string') : [];
+    const updated = Array.isArray(reply) ? strings(reply) : strings(body.updated);
+    // Profiles left untouched because the chosen differences do not fit together, with what to fix.
+    for (const id of updated) delete this.wsgProblems[id];
+    for (const r of Array.isArray(body.rejected) ? body.rejected : []) {
+      const o = r as { id?: unknown; problems?: unknown };
+      if (typeof o?.id === 'string') this.wsgProblems[o.id] = strings(o.problems);
+    }
+    this.wsgOffer = { ...this.wsgOffer, changed: this.wsgOffer.changed.filter(c => updated.indexOf(c.id) < 0) };
     if (updated?.length && this.deps.info.mainWindow && bridge) this.receiveSession(await bridge.invoke('panel:getSession') as ActiveSession);
     await this.refreshMetas();
     this.settingsView?.renderWsgOffer();
@@ -198,7 +242,7 @@ export class App {
       this.setWsgOfferFrom(offer);
       return { missing: this.wsgOffer.missing.length, changed: this.wsgOffer.changed.length, error: null };
     } catch {
-      return { missing: 0, changed: 0, error: 'Could not reach We Sim Glide' };
+      return { missing: 0, changed: 0, error: 'Could not reach WeSimGlide' };
     }
   }
 
@@ -208,9 +252,9 @@ export class App {
     const missing = Array.isArray(v.missing) ? v.missing.filter((x): x is string => typeof x === 'string') : [];
     const changed: WsgOffer['changed'] = [];
     for (const c of Array.isArray(v.changed) ? v.changed : []) {
-      const r = c as { id?: unknown; differences?: unknown };
+      const r = c as { id?: unknown; differences?: unknown; items?: unknown };
       if (typeof r?.id === 'string' && Array.isArray(r.differences))
-        changed.push({ id: r.id, differences: r.differences.filter((x): x is string => typeof x === 'string') });
+        changed.push({ id: r.id, differences: r.differences.filter((x): x is string => typeof x === 'string'), items: cleanWsgItems(r.items) });
     }
     this.setWsgOffer(missing, changed);
   }

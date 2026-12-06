@@ -9,8 +9,11 @@ import {
   profileLabel,
   rebaseNativeSpeeds,
   rowForHandle,
+  sanitizeId,
   transitionName,
+  uniqueId,
 } from '../core/profile';
+import type { WsgDifference, WsgValue } from '../core/wsg';
 import { knotsToUnit, msToKnots, formatSpeedField, heightToMetres, heightUnitLabel, metresToHeight, unitLabel, unitToKnots, type SpeedUnit, type WeightUnit, type WindUnit, formatWeightField, weightToKilograms, kilogramsToWeight } from '../core/units';
 import { MAX_LABEL_CHARS, validateProfile } from '../core/validate';
 import { deriveLink } from '../core/display-model';
@@ -29,7 +32,7 @@ export interface ImportDraft {
 type Field = HTMLInputElement | HTMLSelectElement;
 
 const WSG_UPDATE_TOOLTIP =
-  'Updating replaces the flap names, transition speeds, hidden transitions, weights and Vne and stall speeds with the We Sim Glide values. The current version will be kept as a separate profile with .bak and the date and time in its name, which you can open from the profile list.';
+  'Updating replaces the flap names, transition speeds, hidden transitions, weights and Vne and stall speeds with the WeSimGlide values. The current version will be kept in the profiles folder as a copy named like as33-18-gf.json.20261205-090807.bak (the date and time are added); it is not shown in the profile list.';
 
 export class SettingsView {
   readonly el: HTMLElement;
@@ -57,9 +60,13 @@ export class SettingsView {
   private profileRow: HTMLElement;
   private saveBar: HTMLElement;
   private profileStatus: HTMLElement;
+  private profileTitleName: HTMLElement;
   private profileHint: HTMLElement;
   private banner: HTMLElement;
   private wsgBox: HTMLElement;
+  /** Which offered profiles have their list of differences open, and which differences the pilot has unticked. */
+  private wsgOpen: Record<string, boolean> = {};
+  private wsgSkipped: Record<string, string[]> = {};
   private table: HTMLElement;
   private tools: HTMLElement;
   private panel: HTMLElement;
@@ -79,6 +86,8 @@ export class SettingsView {
     this.profileRow = h('div', { class: 'fh-profilerow' });
     // Shown in the title only while the section is collapsed (see styles.css).
     this.profileStatus = h('span', { class: 'fh-profile-status' });
+    // The open profile's name, between "Profile" and its status, so it can be read with the section collapsed.
+    this.profileTitleName = h('span', { class: 'fh-profile-title-name' });
     this.table = h('div', { class: 'fh-table' });
     this.tools = h('div', { class: 'fh-tools' });
     this.panel = h('div', { class: 'fh-subpanel' });
@@ -89,12 +98,29 @@ export class SettingsView {
     this.saveBar = h('span', { class: 'fh-savebar' }, this.saveState, this.saveBtn);
     this.profileBody = h('div', { class: 'fh-section-body' }, this.profileRow, this.table, this.tools, this.panel, this.validBox);
     this.profileHint = h('div', { class: 'fh-pbar-hint' });
-    const profileTitle = h('summary', null, 'Profile', this.profileStatus, app.info.mainWindow ? this.saveBar : null);
-    const profileDetails = h('details', { class: 'fh-details fh-profile-details' }, profileTitle, this.profileBody);
+    const profileTitle = h('summary', null, 'Profile', this.profileTitleName, this.profileStatus, app.info.mainWindow ? this.saveBar : null);
+    const profileDetails = h('details', { class: 'fh-details fh-profile-details', open: app.settings.ui.profile_section_open }, profileTitle, this.profileBody) as HTMLDetailsElement;
+    const optionsDetails = h('details', { class: 'fh-details fh-options-details', open: app.settings.ui.settings_section_open }, h('summary', null, 'Settings'), this.optionsBody) as HTMLDetailsElement;
+    for (const [details, key] of [[optionsDetails, 'settings_section_open'], [profileDetails, 'profile_section_open']] as const) {
+      const remember = () => {
+        if (this.disposed || app.settings.ui[key] === details.open) return;
+        app.settings.ui[key] = details.open;
+        app.persistSoon();
+      };
+      // Publish the preference in the activation itself: the native toggle
+      // event is queued and an immediate window close could otherwise lose it.
+      details.querySelector('summary')!.addEventListener('click', event => {
+        if (event.defaultPrevented || (event.target as Element).closest('button, a, input, select, textarea')) return;
+        event.preventDefault();
+        details.open = !details.open;
+        remember();
+      });
+      details.addEventListener('toggle', remember);
+    }
     this.profileBar = h(
       'div',
       { class: 'fh-pbar' },
-      h('details', { class: 'fh-details fh-options-details' }, h('summary', null, 'Settings'), this.optionsBody),
+      optionsDetails,
       profileDetails,
       this.profileHint,
     );
@@ -291,7 +317,8 @@ export class SettingsView {
     const weight = app.displayUnits.weight_unit;
     const weightBtn = (id: WeightUnit) => h('button', { class: 'fh-btn fh-unitbtn' + (weight === id ? ' on' : ''), type: 'button', 'data-weight-unit': id, disabled: app.launchUnits.weight_unit !== undefined, onclick: () => { app.setWeightUnit(id); this.renderProfileBar(); this.renderTable(); this.updateFieldStates(); this.updateLive(); } }, id);
     const windBtn = (id: WindUnit, label: string) => h('button', { class: 'fh-btn fh-unitbtn' + (app.displayUnits.wind_unit === id ? ' on' : ''), type: 'button', disabled: app.launchUnits.wind_unit !== undefined, onclick: () => { app.setWindUnit(id); this.renderProfileBar(); } }, label);
-    const shown = this.draft ? h('span', { class: 'fh-profilename' }, profileLabel(this.draft.id)) : null;
+    const shown = this.profileChooser();
+    setText(this.profileTitleName, this.draft ? profileLabel(this.draft.id) : '');
     const u = app.settings.ui;
     const sw = (cls: string, on: boolean, label: string, set: (v: boolean) => void, enabled = true) =>
       h('label', { class: 'fh-slide' + (enabled ? '' : ' off') }, h('input', { type: 'checkbox', class: cls, 'aria-label': label, checked: on, disabled: !enabled, onchange: (e: Event) => set((e.target as HTMLInputElement).checked) }), h('span', { class: 'fh-slidetrack' }, h('span', { class: 'fh-slideknob' })));
@@ -308,6 +335,47 @@ export class SettingsView {
     if (!this.draft) {
       this.profileHint.appendChild(h('div', { class: 'fh-hint' }, 'No profile yet. Open a profile file to start.'));
     }
+  }
+
+  /** Dropdown of the stored profiles, like the Demo's. Null when there is nothing to choose and nothing open. */
+  private profileChooser(): HTMLElement | null {
+    const ids: string[] = [];
+    for (const m of this.app.metas) ids.push(m.id);
+    const current = this.draft ? this.draft.id : '';
+    // An open profile that is not saved in the folder yet still has to be shown.
+    if (current && ids.indexOf(current) < 0) ids.push(current);
+    if (!ids.length) return null;
+    const sel = h('select', { class: 'fh-select fh-profilename', 'aria-label': 'Profile', onchange: () => this.chooseProfile(sel.value) },
+      ...(current ? [] : [h('option', { value: '' }, 'No Profile')]),
+      ...ids.map((id) => h('option', { value: id }, profileLabel(id)))) as HTMLSelectElement;
+    sel.value = current;
+    return sel;
+  }
+
+  /** Switch to a stored profile. Unsaved edits are only dropped after the pilot agrees. */
+  private chooseProfile(id: string): void {
+    if (!id || (this.draft && id === this.draft.id)) return;
+    const open = async (): Promise<void> => {
+      this.closeImport();
+      await this.app.activate(id, true);
+      if (this.app.profile && this.app.profile.id === id) this.setDraft(cloneProfile(this.app.profile));
+      else this.renderProfileBar();
+    };
+    this.openUnlessUnsaved(id, open);
+  }
+
+  /** Runs `open` at once, or after the pilot agrees to lose edits that have not been saved. */
+  private openUnlessUnsaved(id: string, open: () => Promise<void>): void {
+    if (!this.dirty && !this.app.unsaved) { void open(); return; }
+    this.closeImport();
+    toggleClass(this.banner, 'on', true);
+    this.banner.appendChild(
+      h('div', { class: 'fh-importbox' },
+        h('div', { class: 'fh-importtitle' }, 'Discard unsaved changes?'),
+        h('div', { class: 'fh-importmsg' }, 'Opening "' + profileLabel(id) + '" will lose the changes you have not saved.'),
+        h('div', { class: 'fh-importbtns' },
+          h('button', { class: 'fh-btn fh-discard', type: 'button', onclick: () => { this.closeImport(); this.renderProfileBar(); } }, 'Keep editing'),
+          h('button', { class: 'fh-btn fh-accept', type: 'button', onclick: () => void open() }, 'Discard changes'))));
   }
 
   private fieldInput(path: string, value: string, opts: { cls?: string; placeholder?: string; type?: string; step?: string; onInput: (text: string) => boolean | void; label?: string }): HTMLInputElement {
@@ -708,7 +776,7 @@ export class SettingsView {
     } }) as HTMLButtonElement;
     check.textContent = 'Check now';
     const tools = h('span', { class: 'fh-wsg-tools' }, check, result);
-    const label = 'Download new profiles from We Sim Glide at startup';
+    const label = 'Download new profiles from WeSimGlide at startup';
     return row(label, h('span', { class: 'fh-wsg-control' },
       sw('fh-wsg-startup', app.settings.ui.wsg_download_on_startup, label, (v) => app.setWsgDownloadOnStartup(v)), tools));
   }
@@ -826,7 +894,7 @@ export class SettingsView {
     setText(this.saveState, ok ? 'Exported' : 'Export cancelled');
   }
 
-  /** Asks before adding profiles We Sim Glide publishes that the folder lacks, or updating ones that differ. */
+  /** Asks before adding profiles WeSimGlide publishes that the folder lacks, or updating ones that differ. */
   renderWsgOffer(): void {
     clear(this.wsgBox);
     const { missing, changed } = this.app.wsgOffer;
@@ -843,40 +911,116 @@ export class SettingsView {
         'aria-label': WSG_UPDATE_TOOLTIP,
         onclick: (e: Event) => e.stopPropagation(),
       }, 'i');
-    const wsgUpdateBtn = (label: string, cls: string, ids?: string[]) =>
+    const wsgUpdateBtn = (label: string, cls: string, ids?: string[], accepted?: Record<string, string[]>, disabled = false) =>
       h('button', {
         class: 'fh-btn ' + cls,
         type: 'button',
-        onclick: () => void app.updateFromWsg(ids),
+        disabled,
+        onclick: () => void app.updateFromWsg(ids, accepted),
       }, label);
-    const wsgChangedMsg = (id: string, differences: string[]) =>
+    // For "Update all": every profile with a list of differences passes the ones that are ticked.
+    const allPicks = (): Record<string, string[]> | undefined => {
+      const picks: Record<string, string[]> = {};
+      let any = false;
+      for (const c of changed) if (c.items && c.items.length) { picks[c.id] = ticked(c); any = true; }
+      return any ? picks : undefined;
+    };
+    // Forget choices for profiles that are no longer offered.
+    for (const id of Object.keys(this.wsgSkipped)) if (!changed.some(c => c.id === id)) delete this.wsgSkipped[id];
+    for (const id of Object.keys(this.wsgOpen)) if (!changed.some(c => c.id === id)) delete this.wsgOpen[id];
+    const ticked = (c: { id: string; items?: WsgDifference[] }): string[] => {
+      const skipped = this.wsgSkipped[c.id] ?? [];
+      const keys: string[] = [];
+      for (const i of c.items ?? []) if (skipped.indexOf(i.key) < 0) keys.push(i.key);
+      return keys;
+    };
+    const nothingTicked = changed.every(c => !!(c.items && c.items.length) && !ticked(c).length);
+    const wsgChangedMsg = (c: { id: string; differences: string[]; items?: WsgDifference[] }) =>
       h('div', { class: 'fh-importmsg' },
-        h('strong', null, profileLabel(id)),
-        ' differs from the We Sim Glide version (' + differences.join(', ') + '). ',
+        h('strong', null, profileLabel(c.id)),
+        ' differs from the WeSimGlide version (' + c.differences.join(', ') + '). ',
         wsgUpdateTipIcon());
+    // One profile: the row, then (when opened) each difference with a tick to take it or leave it.
+    const wsgChangedBlock = (c: { id: string; differences: string[]; items?: WsgDifference[] }) => {
+      const items = c.items ?? [];
+      const keys = ticked(c);
+      const update = wsgUpdateBtn(
+        items.length && keys.length < items.length ? 'Update selected' : 'Update', 'fh-wsg-update-one', [c.id],
+        items.length ? { [c.id]: keys } : undefined, items.length > 0 && !keys.length);
+      // "Show details" is a button beside Update, only for a profile that has a list of differences.
+      const toggle = items.length
+        ? h('button', {
+          type: 'button', class: 'fh-btn fh-wsg-toggle', 'aria-expanded': this.wsgOpen[c.id] ? 'true' : 'false',
+          onclick: () => { this.wsgOpen[c.id] = !this.wsgOpen[c.id]; this.renderWsgOffer(); },
+        }, this.wsgOpen[c.id] ? 'Hide details' : 'Show details')
+        : null;
+      const row = h('div', { class: 'fh-wsgrow' }, wsgChangedMsg(c), toggle, update);
+      // An update that would break the profile is not applied; say which selections to change.
+      const problems = app.wsgProblems[c.id] ?? [];
+      const problem = problems.length
+        ? h('div', { class: 'fh-wsg-problem', role: 'alert' },
+          'Not updated: these selections do not work together. Change them and try again. ' + problems.join('; ') + '.')
+        : null;
+      if (!items.length || !this.wsgOpen[c.id]) return h('div', { class: 'fh-wsgitem' }, row, problem);
+      // Open: the line down the left covers the profile row as well as its differences.
+      return h('div', { class: 'fh-wsgitem open' }, row, problem,
+        h('div', { class: 'fh-wsg-details' }, ...items.map(item => this.wsgDifferenceBlock(c.id, item))));
+    };
     if (total === 1 && missing.length === 1) {
       this.wsgBox.appendChild(h('div', { class: 'fh-importbox' },
-        h('div', { class: 'fh-importtitle' }, 'New profile available from We Sim Glide'),
+        h('div', { class: 'fh-importtitle' }, 'New profile available from WeSimGlide'),
         h('div', { class: 'fh-importmsg' }, h('strong', null, profileLabel(missing[0])), ' is not in your profile folder.'),
         h('div', { class: 'fh-importbtns' }, decline,
           h('button', { class: 'fh-btn fh-wsg-add', type: 'button', onclick: () => void app.acceptWsgOffer() }, 'Add'))));
       return;
     }
-    const title = !changed.length ? total + ' new profiles available from We Sim Glide'
-      : !missing.length ? (total === 1 ? 'A profile differs from We Sim Glide' : total + ' profiles differ from We Sim Glide')
-        : 'We Sim Glide has new and different profiles';
+    const title = !changed.length ? total + ' new profiles available from WeSimGlide'
+      : !missing.length ? (total === 1 ? 'A profile differs from WeSimGlide' : total + ' profiles differ from WeSimGlide')
+        : 'WeSimGlide has new and different profiles';
     // One row each, with a button for just that one, and "all" buttons at the bottom when there are several.
     this.wsgBox.appendChild(h('div', { class: 'fh-importbox' },
       h('div', { class: 'fh-importtitle' }, title),
       ...missing.map(id => h('div', { class: 'fh-wsgrow' },
         h('div', { class: 'fh-importmsg' }, h('strong', null, profileLabel(id)), ' is not in your profile folder.'),
         h('button', { class: 'fh-btn fh-wsg-add-one', type: 'button', onclick: () => void app.acceptWsgOffer([id]) }, 'Add'))),
-      ...changed.map(c => h('div', { class: 'fh-wsgrow' },
-        wsgChangedMsg(c.id, c.differences),
-        wsgUpdateBtn('Update', 'fh-wsg-update-one', [c.id]))),
+      ...changed.map(c => wsgChangedBlock(c)),
       h('div', { class: 'fh-importbtns' }, decline,
         missing.length > 1 ? h('button', { class: 'fh-btn fh-wsg-add', type: 'button', onclick: () => void app.acceptWsgOffer() }, 'Add all') : null,
-        changed.length > 1 ? wsgUpdateBtn('Update all', 'fh-wsg-update') : null)));
+        changed.length > 1 ? wsgUpdateBtn('Update all', 'fh-wsg-update', undefined, allPicks(), nothingTicked) : null)));
+  }
+
+  /** One difference: a tick to take it, what it is, and your value beside the WeSimGlide one. */
+  private wsgDifferenceBlock(id: string, item: WsgDifference): HTMLElement {
+    const on = (this.wsgSkipped[id] ?? []).indexOf(item.key) < 0;
+    const box = h('input', {
+      type: 'checkbox', class: 'fh-wsg-pick', 'data-wsg': id + '|' + item.key, checked: on, 'aria-label': item.title,
+      onchange: (e: Event) => {
+        const skipped = (this.wsgSkipped[id] ?? []).filter(k => k !== item.key);
+        if (!(e.target as HTMLInputElement).checked) skipped.push(item.key);
+        this.wsgSkipped[id] = skipped;
+        this.renderWsgOffer();
+        this.wsgBox.querySelector<HTMLInputElement>('input[data-wsg="' + id + '|' + item.key + '"]')?.focus();
+      },
+    });
+    // Everything on one line: the switch, what it is, then each value as yours -> WeSimGlide's.
+    return h('div', { class: 'fh-wsg-diff' },
+      h('label', { class: 'fh-slide' }, box, h('span', { class: 'fh-slidetrack' }, h('span', { class: 'fh-slideknob' }))),
+      h('span', { class: 'fh-wsg-difftitle' }, item.title),
+      ...item.rows.map(r => h('span', { class: 'fh-wsg-diffrow' },
+        h('span', { class: 'fh-wsg-rowname' }, r.name),
+        h('span', { class: 'fh-wsg-yours' }, this.wsgValue(r.yours)),
+        h('span', { class: 'fh-wsg-arrow', 'aria-hidden': 'true' }, '\u2192'),
+        h('span', { class: 'fh-wsg-theirs' }, this.wsgValue(r.wsg)))));
+  }
+
+  /** A difference value in the pilot's own speed and weight units. */
+  private wsgValue(v: WsgValue): string {
+    if (v.v === null) return 'none';
+    if (typeof v.v !== 'number') return String(v.v);
+    const two = (n: number) => String(Math.round(n * 100) / 100);
+    if (v.t === 'kt') { const u = this.app.displayUnits.units; return two(knotsToUnit(v.v, u)) + ' ' + unitLabel(u); }
+    if (v.t === 'kg') { const u = this.app.displayUnits.weight_unit; return two(kilogramsToWeight(v.v, u)) + ' ' + u; }
+    return String(v.v);
   }
 
   /** The profile folder changed outside the editor: refresh the profile picker. */
@@ -897,26 +1041,49 @@ export class SettingsView {
         h('div', { class: 'fh-importbtns' }, h('button', { class: 'fh-btn', type: 'button', onclick: () => this.closeImport() }, 'Dismiss'))));
       return;
     }
+    // A readable file opens straight away, with no "Open X?" question. Only unsaved edits ask first.
     const p = imp.profile;
-    const v = imp.validation;
-    const summary = v && v.ok ? 'valid' + (v.warnings.length ? ` (${v.warnings.length} warnings)` : '') : `incomplete (${v ? v.errors.length : '?'} errors, can still be accepted as a draft)`;
+    const taken: string[] = [];
+    for (const m of this.app.metas) taken.push(m.id);
+    // A file must never silently stand in for a profile that is already in the folder.
+    if (taken.indexOf(p.id) >= 0) { this.askNewName(p, imp.name, taken); return; }
+    this.closeImport();
+    this.openUnlessUnsaved(p.id, () => this.openImported(p));
+  }
+
+  /** Saves a profile that is not in the folder yet and makes it the one being edited. */
+  private async openImported(p: Profile): Promise<void> {
+    await this.app.store.save(p);
+    await this.app.refreshMetas();
+    await this.app.activate(p.id, true);
+    this.closeImport();
+    if (this.app.profile) this.setDraft(cloneProfile(this.app.profile));
+  }
+
+  /** The file's profile name is already in the folder: say so and suggest another. */
+  private askNewName(p: Profile, fileName: string, taken: string[]): void {
+    this.closeImport();
+    toggleClass(this.banner, 'on', true);
+    const input = h('input', { class: 'fh-in fh-rename', type: 'text', value: uniqueId(p.id, taken), 'aria-label': 'New profile name' }) as HTMLInputElement;
+    const problem = h('div', { class: 'fh-importmsg fh-rename-problem' });
+    const go = (): void => {
+      const id = sanitizeId(input.value);
+      if (!id) { setText(problem, 'Enter a name for the profile.'); return; }
+      if (taken.indexOf(id) >= 0) { setText(problem, 'A profile named "' + id + '" already exists too. Try another name.'); return; }
+      this.openUnlessUnsaved(id, () => this.openImported({ ...p, id }));
+    };
+    input.onkeydown = (e: KeyboardEvent) => { if (e.key === 'Enter') go(); };
     this.banner.appendChild(
       h('div', { class: 'fh-importbox' },
-        h('div', { class: 'fh-importtitle' }, 'Open "' + profileLabel(p.id) + '"?'),
-        h('div', { class: 'fh-importmsg' }, 'From ' + imp.name + ': ' + summary + '.'),
+        h('div', { class: 'fh-importtitle' }, 'A profile for "' + profileLabel(p.id) + '" already exists'),
+        h('div', { class: 'fh-importmsg' }, 'Your profiles folder already has "' + profileLabel(p.id) + '". To open ' + fileName + ' as well, give it a different name:'),
+        input,
+        problem,
         h('div', { class: 'fh-importbtns' },
-          h('button', { class: 'fh-btn fh-discard', type: 'button', onclick: () => this.closeImport() }, 'Discard'),
-          h('button', { class: 'fh-btn fh-accept', type: 'button', onclick: async () => {
-            const known = this.app.metas.some((m) => m.id === p.id);
-            if (!known) {
-              await this.app.store.save(p);
-              await this.app.refreshMetas();
-            }
-            await this.app.activate(p.id, true);
-            this.closeImport();
-            if (this.app.profile) this.setDraft(cloneProfile(this.app.profile));
-          } }, 'Accept'))),
-    );
+          h('button', { class: 'fh-btn fh-discard', type: 'button', onclick: () => this.closeImport() }, 'Cancel'),
+          h('button', { class: 'fh-btn fh-accept fh-rename-go', type: 'button', onclick: go }, 'Open with this name'))));
+    input.focus();
+    input.select();
   }
 
   private closeImport(): void {
