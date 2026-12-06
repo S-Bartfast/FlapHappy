@@ -27,6 +27,9 @@ export interface ImportDraft {
 
 type Field = HTMLInputElement | HTMLSelectElement;
 
+const WSG_UPDATE_TOOLTIP =
+  'Updating replaces the flap names, transition speeds, hidden transitions, weights and Vne and stall speeds with the We Sim Glide values. The current version will be kept as a separate profile with .bak and the date and time in its name, which you can open from the profile list.';
+
 export class SettingsView {
   readonly el: HTMLElement;
   private draft: Profile | null = null;
@@ -53,6 +56,7 @@ export class SettingsView {
   private profileStatus: HTMLElement;
   private profileHint: HTMLElement;
   private banner: HTMLElement;
+  private wsgBox: HTMLElement;
   private table: HTMLElement;
   private tools: HTMLElement;
   private panel: HTMLElement;
@@ -109,6 +113,7 @@ export class SettingsView {
       this.profileHint,
     );
     this.banner = h('div', { class: 'fh-banner' });
+    this.wsgBox = h('div', { class: 'fh-wsgoffer' });
     this.liveLine = h('div', { class: 'fh-liveline' });
     this.advanced = h('div', { class: 'fh-advanced' });
     this.appBox = h('div', { class: 'fh-appbox' });
@@ -120,6 +125,7 @@ export class SettingsView {
       { class: 'fh-settings' },
       app.info.mainWindow ? null : h('div', { class: 'fh-sethead' }, back, h('div', { class: 'fh-settitle' }, 'Settings'), this.saveBar),
       this.liveLine,
+      this.wsgBox,
       this.profileBar,
       this.banner,
       this.advanced,
@@ -138,6 +144,7 @@ export class SettingsView {
     this.dirty = !!this.app.unsaved;
     this.revalidate();
     this.renderAll();
+    this.renderWsgOffer();
     if (imp) this.setImport(imp);
     if (this.dirty) {
       toggleClass(this.saveState, 'dirty', true);
@@ -288,7 +295,9 @@ export class SettingsView {
     const sw = (cls: string, on: boolean, label: string, set: (v: boolean) => void, enabled = true) =>
       h('label', { class: 'fh-slide' + (enabled ? '' : ' off') }, h('input', { type: 'checkbox', class: cls, 'aria-label': label, checked: on, disabled: !enabled, onchange: (e: Event) => set((e.target as HTMLInputElement).checked) }), h('span', { class: 'fh-slidetrack' }, h('span', { class: 'fh-slideknob' })));
     const row = (label: string, control: HTMLElement, enabled = true) => h('div', { class: 'fh-optrow' }, h('span', { class: 'fh-unitlab' + (enabled ? '' : ' off') }, label), control);
-    const toggles = h('div', { class: 'fh-toggles' }, h('div', { class: 'fh-optrow' }, h('span', { class: 'fh-unitlab' }, 'Speed'), h('span', { class: 'fh-units' }, unitBtn('kt', 'kt'), unitBtn('kmh', 'km/h'), unitBtn('mph', 'mph'))), h('div', { class: 'fh-optrow' }, h('span', { class: 'fh-unitlab' }, 'Altitude'), h('span', { class: 'fh-units fh-height' }, heightBtn('ft', 'ft'), heightBtn('m', 'm'))), row('Weight', h('span', { class: 'fh-units' }, weightBtn('kg'), weightBtn('lb'))), row('Wind units', h('span', { class: 'fh-units' }, windBtn('auto', 'Follow airspeed'), windBtn('kt', 'kt'), windBtn('mps', 'm/s'))), row('VNE ribbon scale', h('select', { class: 'fh-in fh-vne-scale', 'aria-label': 'VNE ribbon scale', onchange: (e: Event) => app.setVneRibbonScale((e.target as HTMLSelectElement).value === 'fixed' ? 'fixed' : 'dynamic') }, h('option', { value: 'dynamic', selected: u.vne_ribbon_scale !== 'fixed' }, 'Dynamic IAS limit'), h('option', { value: 'fixed', selected: u.vne_ribbon_scale === 'fixed' }, 'Fixed scale'))), row('Group hidden flap labels', sw('fh-group-hidden-labels', u.group_hidden_flap_labels, 'Group hidden flap labels', (v) => app.setGroupHiddenFlapLabels(v))), row('Simple flap indicator', sw('fh-simple-flap', u.simple_flap, 'Simple flap indicator', (v) => { const focused = document.activeElement?.classList.contains('fh-simple-flap'); app.setSimpleFlap(v); this.renderProfileBar(); if (focused) this.profileBar.querySelector<HTMLInputElement>('.fh-simple-flap')?.focus(); })), row('Flap transitions', sw('fh-show-transitions', u.show_transitions, 'Flap transitions', (v) => app.setShowTransitions(v), !u.simple_flap), !u.simple_flap), row('Highlight suggested flap', sw('fh-highlight-recommended', u.highlight_recommended, 'Highlight suggested flap', (v)=>app.setHighlightRecommended(v))), row('Weight / ballast bar', sw('fh-show-ballast', u.show_ballast, 'Weight / ballast bar', (v) => app.setShowBallast(v))), h('div', { class: 'fh-optrow' }, h('span', { class: 'fh-unitlab' }, 'AGL bar'), sw('fh-show-agl', u.show_agl, 'AGL bar', (v) => { app.setShowAgl(v); this.renderProfileBar(); }), h('span', { class: 'fh-unitlab fh-beside' + (u.show_agl ? '' : ' off') }, 'Wind speed'), sw('fh-show-wind', u.show_wind, 'Wind speed', (v) => app.setShowWind(v), u.show_agl)));
+    const toggles = h('div', { class: 'fh-toggles' }, h('div', { class: 'fh-optrow' }, h('span', { class: 'fh-unitlab' }, 'Speed'), h('span', { class: 'fh-units' }, unitBtn('kt', 'kt'), unitBtn('kmh', 'km/h'), unitBtn('mph', 'mph'))), h('div', { class: 'fh-optrow' }, h('span', { class: 'fh-unitlab' }, 'Altitude'), h('span', { class: 'fh-units fh-height' }, heightBtn('ft', 'ft'), heightBtn('m', 'm'))), row('Weight', h('span', { class: 'fh-units' }, weightBtn('kg'), weightBtn('lb'))), row('Wind units', h('span', { class: 'fh-units' }, windBtn('auto', 'Follow airspeed'), windBtn('kt', 'kt'), windBtn('mps', 'm/s'))), row('VNE ribbon scale', h('select', { class: 'fh-in fh-vne-scale', 'aria-label': 'VNE ribbon scale', onchange: (e: Event) => app.setVneRibbonScale((e.target as HTMLSelectElement).value === 'fixed' ? 'fixed' : 'dynamic') }, h('option', { value: 'dynamic', selected: u.vne_ribbon_scale !== 'fixed' }, 'Dynamic IAS limit'), h('option', { value: 'fixed', selected: u.vne_ribbon_scale === 'fixed' }, 'Fixed scale'))), row('Group hidden flap labels', sw('fh-group-hidden-labels', u.group_hidden_flap_labels, 'Group hidden flap labels', (v) => app.setGroupHiddenFlapLabels(v))), row('Simple flap indicator', sw('fh-simple-flap', u.simple_flap, 'Simple flap indicator', (v) => { const focused = document.activeElement?.classList.contains('fh-simple-flap'); app.setSimpleFlap(v); this.renderProfileBar(); if (focused) this.profileBar.querySelector<HTMLInputElement>('.fh-simple-flap')?.focus(); })), row('Flap transitions', sw('fh-show-transitions', u.show_transitions, 'Flap transitions', (v) => app.setShowTransitions(v), !u.simple_flap), !u.simple_flap), row('Highlight suggested flap', sw('fh-highlight-recommended', u.highlight_recommended, 'Highlight suggested flap', (v)=>app.setHighlightRecommended(v))), row('Weight / ballast bar', sw('fh-show-ballast', u.show_ballast, 'Weight / ballast bar', (v) => app.setShowBallast(v))), h('div', { class: 'fh-optrow' }, h('span', { class: 'fh-unitlab' }, 'AGL bar'), sw('fh-show-agl', u.show_agl, 'AGL bar', (v) => { app.setShowAgl(v); this.renderProfileBar(); }), h('span', { class: 'fh-unitlab fh-beside' + (u.show_agl ? '' : ' off') }, 'Wind speed'), sw('fh-show-wind', u.show_wind, 'Wind speed', (v) => app.setShowWind(v), u.show_agl)),
+      // Only the desktop app fetches profiles, and only at startup.
+      app.info.mainWindow ? this.wsgStartupRow(row, sw) : null);
     this.saveAsBtn = files ? h('button', { class: 'fh-btn fh-saveas', type: 'button', disabled: !canSaveWeightMode(this.draft, this.weightMode), onclick: () => void this.saveAs() }, 'Save As...') as HTMLButtonElement : null;
     const profile = h('div', { class: 'fh-prow' }, h('label', null, 'Profile'), shown, files ? h('button', { class: 'fh-btn fh-open', type: 'button', onclick: () => void this.openFile() }, 'Open...') : null, this.saveAsBtn, app.host.capabilities.openFolder ? h('button', { class: 'fh-btn', type: 'button', onclick: () => app.host.openProfilesFolder() }, 'Open profiles folder') : null);
     this.optionsBody.appendChild(toggles);
@@ -656,6 +665,27 @@ export class SettingsView {
     this.advanced.appendChild(details);
   }
 
+  /** The startup switch, with a Check now button (and its result) that works whatever the switch says. */
+  private wsgStartupRow(
+    row: (label: string, control: HTMLElement) => HTMLElement,
+    sw: (cls: string, on: boolean, label: string, set: (v: boolean) => void) => HTMLElement,
+  ): HTMLElement {
+    const app = this.app;
+    const result = h('span', { class: 'fh-wsg-result', role: 'status' });
+    const check = h('button', { class: 'fh-btn fh-wsg-check', type: 'button', onclick: async () => {
+      check.disabled = true;
+      setText(result, 'Checking…');
+      const r = await app.checkWsgNow();
+      check.disabled = false;
+      setText(result, r.error ?? (r.missing + r.changed ? '' : 'Everything is up to date'));
+    } }) as HTMLButtonElement;
+    check.textContent = 'Check now';
+    const tools = h('span', { class: 'fh-wsg-tools' }, check, result);
+    const label = 'Download new profiles from We Sim Glide at startup';
+    return row(label, h('span', { class: 'fh-wsg-control' },
+      sw('fh-wsg-startup', app.settings.ui.wsg_download_on_startup, label, (v) => app.setWsgDownloadOnStartup(v)), tools));
+  }
+
   private renderAppBox(): void {
     clear(this.appBox);
     const app = this.app;
@@ -767,6 +797,66 @@ export class SettingsView {
     const p = profileForWeightMode(this.draft, this.weightMode);
     const ok = await this.app.host.saveJson(p.id + '.flaphappy.json', exportProfileJson(p));
     setText(this.saveState, ok ? 'Exported' : 'Export cancelled');
+  }
+
+  /** Asks before adding profiles We Sim Glide publishes that the folder lacks, or updating ones that differ. */
+  renderWsgOffer(): void {
+    clear(this.wsgBox);
+    const { missing, changed } = this.app.wsgOffer;
+    const total = missing.length + changed.length;
+    toggleClass(this.wsgBox, 'on', total > 0);
+    if (!total) return;
+    const app = this.app;
+    const decline = h('button', { class: 'fh-btn fh-wsg-decline', type: 'button', onclick: () => void app.declineWsgOffer() }, 'Not now');
+    const wsgUpdateTipIcon = () =>
+      h('button', {
+        type: 'button',
+        class: 'fh-tip-icon',
+        title: WSG_UPDATE_TOOLTIP,
+        'aria-label': WSG_UPDATE_TOOLTIP,
+        onclick: (e: Event) => e.stopPropagation(),
+      }, 'i');
+    const wsgUpdateBtn = (label: string, cls: string, ids?: string[]) =>
+      h('button', {
+        class: 'fh-btn ' + cls,
+        type: 'button',
+        onclick: () => void app.updateFromWsg(ids),
+      }, label);
+    const wsgChangedMsg = (id: string, differences: string[]) =>
+      h('div', { class: 'fh-importmsg' },
+        h('strong', null, profileLabel(id)),
+        ' differs from the We Sim Glide version (' + differences.join(', ') + '). ',
+        wsgUpdateTipIcon());
+    if (total === 1 && missing.length === 1) {
+      this.wsgBox.appendChild(h('div', { class: 'fh-importbox' },
+        h('div', { class: 'fh-importtitle' }, 'New profile available from We Sim Glide'),
+        h('div', { class: 'fh-importmsg' }, h('strong', null, profileLabel(missing[0])), ' is not in your profile folder.'),
+        h('div', { class: 'fh-importbtns' }, decline,
+          h('button', { class: 'fh-btn fh-wsg-add', type: 'button', onclick: () => void app.acceptWsgOffer() }, 'Add'))));
+      return;
+    }
+    const title = !changed.length ? total + ' new profiles available from We Sim Glide'
+      : !missing.length ? (total === 1 ? 'A profile differs from We Sim Glide' : total + ' profiles differ from We Sim Glide')
+        : 'We Sim Glide has new and different profiles';
+    // One row each, with a button for just that one, and "all" buttons at the bottom when there are several.
+    this.wsgBox.appendChild(h('div', { class: 'fh-importbox' },
+      h('div', { class: 'fh-importtitle' }, title),
+      ...missing.map(id => h('div', { class: 'fh-wsgrow' },
+        h('div', { class: 'fh-importmsg' }, h('strong', null, profileLabel(id)), ' is not in your profile folder.'),
+        h('button', { class: 'fh-btn fh-wsg-add-one', type: 'button', onclick: () => void app.acceptWsgOffer([id]) }, 'Add'))),
+      ...changed.map(c => h('div', { class: 'fh-wsgrow' },
+        wsgChangedMsg(c.id, c.differences),
+        wsgUpdateBtn('Update', 'fh-wsg-update-one', [c.id]))),
+      h('div', { class: 'fh-importbtns' }, decline,
+        missing.length > 1 ? h('button', { class: 'fh-btn fh-wsg-add', type: 'button', onclick: () => void app.acceptWsgOffer() }, 'Add all') : null,
+        changed.length > 1 ? wsgUpdateBtn('Update all', 'fh-wsg-update') : null)));
+  }
+
+  /** The profile folder changed outside the editor: refresh the profile picker. */
+  profilesChanged(): void {
+    // An update may have rewritten the profile being shown; unless it has unsaved edits, show the new data.
+    if (!this.dirty && !this.app.unsaved && this.app.profile) this.setDraft(cloneProfile(this.app.profile));
+    else this.renderProfileBar();
   }
 
   setImport(imp: ImportDraft | null): void {

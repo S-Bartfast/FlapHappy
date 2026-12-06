@@ -20,7 +20,7 @@ const electronBin = (() => {
 const canRun = !!electronBin && fs.existsSync(path.join(root, 'dist/main.js')) && (process.platform === 'win32' || !!process.env.DISPLAY);
 
 async function launch(userData: string, extra: string[] = ['--source=simulated'], env?: Record<string,string>): Promise<{ app: ElectronApplication; page: Page }> {
-  const app = await electron.launch({ executablePath: electronBin, args: [root, '--no-sandbox', `--user-data=${userData}`, ...extra], cwd: root, env });
+  const app = await electron.launch({ executablePath: electronBin, args: [root, '--no-sandbox', '--no-wsg-fetch', `--user-data=${userData}`, ...extra], cwd: root, env });
   const page = await app.firstWindow();
   await page.waitForFunction(() => !!(window as any).__flapHappy && !!(window as any).__flapHappy.app.lastSample);
   return { app, page };
@@ -464,7 +464,7 @@ describe.skipIf(!canRun)('visible control window and optional external panel', (
       const minAt = (await getFeed()).receivedAt;
       await waitUntil(async () => (await getFeed()).receivedAt > minAt + 1200, 'feed while main minimized');
       const { spawn } = await import('node:child_process');
-      const child = spawn(electronBin, [root, '--no-sandbox','--show','--user-data='+ud], {cwd:root, stdio:'ignore', windowsHide:true});
+      const child = spawn(electronBin, [root, '--no-sandbox','--no-wsg-fetch','--show','--user-data='+ud], {cwd:root, stdio:'ignore', windowsHide:true});
       await new Promise<void>((resolve,reject) => { child.once('error',reject); child.once('exit', code => code === 0 ? resolve() : reject(new Error('show exit '+code))); });
       await waitUntil(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible() && !BrowserWindow.getAllWindows()[0].isMinimized()), 'main restored');
       expect(await countWindows(app)).toBe(1);
@@ -475,6 +475,33 @@ describe.skipIf(!canRun)('visible control window and optional external panel', (
       expect(settingsOnDisk(ud).ui.external_panel_on_launch).toBe(false);
     } finally {
       if (process.exitCode === null) await app.close();
+      fs.rmSync(ud, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps the WSG download-at-startup switch on by default and remembers turning it off', async () => {
+    const ud = fs.mkdtempSync(path.join(os.tmpdir(), 'flaphappy-wsg-switch-'));
+    let instance: { app: ElectronApplication; page: Page } | null = null;
+    try {
+      instance = await launch(ud);
+      await openOptions(instance.page);
+      expect(await instance.page.isChecked('.fh-wsg-startup')).toBe(true);
+      // Check now is always offered, and reaches the main process (which refuses under --no-wsg-fetch).
+      expect(await instance.page.isVisible('.fh-wsg-check')).toBe(true);
+      await instance.page.click('.fh-wsg-check');
+      await instance.page.waitForFunction(() => document.querySelector('.fh-wsg-result')?.textContent === 'Downloading is turned off for this session');
+      await instance.page.locator('.fh-wsg-startup').locator('..').click();
+      await waitUntil(() => settingsOnDisk(ud).ui.wsg_download_on_startup === false, 'switch saved off');
+      expect(await instance.page.isVisible('.fh-wsg-check')).toBe(true); // still there with the switch off
+      await instance.app.close();
+      instance = await launch(ud);
+      await openOptions(instance.page);
+      expect(await instance.page.isChecked('.fh-wsg-startup')).toBe(false);
+      expect(await instance.page.isVisible('.fh-wsg-check')).toBe(true);
+      await instance.page.click('.fh-wsg-check'); // a manual check works with the switch off
+      await instance.page.waitForFunction(() => document.querySelector('.fh-wsg-result')?.textContent === 'Downloading is turned off for this session');
+    } finally {
+      await instance?.app.close();
       fs.rmSync(ud, { recursive: true, force: true });
     }
   });
