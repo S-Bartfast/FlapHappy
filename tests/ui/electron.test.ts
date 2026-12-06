@@ -1188,14 +1188,26 @@ it.skipIf(!canRun)('restores Slarti numeric example before saving even when disp
       await openOptions(page); await openProfile(page);
       const field=page.locator('[data-path="transitions[0].no_ballast_kt"]');
       const save=page.locator('.fh-settings .fh-save');
-      await field.waitFor(); expect(await field.inputValue()).toBe('63.2');
-      await field.fill('62.8'); expect(await save.isEnabled()).toBe(true);
+      await field.waitFor(); expect(await field.inputValue()).toBe('63');
+      await field.focus(); expect(await field.inputValue()).toBe('63.2');
+      await field.press('Tab'); expect(await field.inputValue()).toBe('63');
+      expect(await save.isDisabled()).toBe(true);
+      await field.focus(); expect(await field.inputValue()).toBe('63.2');
+      await field.fill('63.3'); expect(await save.isEnabled()).toBe(true);
+      await field.press('Tab'); expect(await field.inputValue()).toBe('63'); expect(await save.isEnabled()).toBe(true);
+      await field.focus(); expect(await field.inputValue()).toBe('63.3');
       await field.fill('63.2'); expect(await save.isDisabled()).toBe(true);
+      await field.press('Tab'); expect(await field.inputValue()).toBe('63');
       expect(fs.readFileSync(file,'utf8')).toBe(bytes);
       await page.locator('[data-path="flaps[0].label"]').fill('My flap');
       await save.click();
       await page.waitForFunction(()=>document.querySelector('.fh-settings .fh-savestate')?.textContent==='Saved and applied');
       expect(JSON.parse(fs.readFileSync(file,'utf8')).transitions[0].no_ballast_ms).toBe(original);
+      await field.focus(); await field.fill('63.3');
+      await field.press('Tab'); expect(await field.inputValue()).toBe('63');
+      await save.click();
+      await page.waitForFunction(()=>document.querySelector('.fh-settings .fh-savestate')?.textContent==='Saved and applied');
+      expect(JSON.parse(fs.readFileSync(file,'utf8')).transitions[0].no_ballast_ms).toBe(32.56);
     } finally { await session.app.close().catch(()=>{}); fs.rmSync(ud,{recursive:true,force:true}); }
   }
 });
@@ -1227,7 +1239,7 @@ it.skipIf(!canRun)('preserves exact native profile speeds on no-op, unrelated ed
     await page.getByRole('button',{name:'lb',exact:true}).click();
     for(const path of ['vs_min.no_ballast_kt','transitions[0].no_ballast_kt','vne','weight_kg.light','weight_kg.heavy']) {
       const control=page.locator('[data-path="'+path+'"]');
-      const original=await control.inputValue(); await control.fill(''); await control.fill(original);
+      await control.focus(); const original=await control.inputValue(); await control.fill(''); await control.fill(original);
     }
     await save().click();
     await page.waitForFunction(()=>document.querySelector('.fh-settings .fh-savestate')?.textContent==='Saved and applied');

@@ -437,21 +437,32 @@ export class SettingsView {
       const original = saved ? saved[end] : native !== undefined ? msToKnots(native) : undefined;
       return this.numericEdit(text, s[end], original, fieldSpeed, value=>unitToKnots(value,unit), value=>{s[end]=value;}, roundSpeed);
     };
+    // Focus changes presentation only. Never route the rounded idle value
+    // through the input/change handler, and read the current draft on blur.
+    const speedInput = (path: string, get: () => Profile['vs_min'], end: 'no_ballast_kt'|'max_ballast_kt', label: string, placeholder = '') => {
+      const idle = () => formatSpeedField(get()[end], unit);
+      const inp = this.fieldInput(path + '.' + end, idle(), {
+        cls: 'fh-speed', step: '0.1', placeholder, label,
+        onInput: t => editSpeed(get(), path, end, t),
+      });
+      inp.addEventListener('focus', () => { inp.value = fieldSpeed(get()[end]); });
+      inp.addEventListener('blur', () => { inp.value = idle(); });
+      return inp;
+    };
     const weightUnit = this.app.displayUnits.weight_unit;
     const editWeight = (end: 'light'|'heavy', text: string) => this.numericEdit(text, d.weight_kg[end], this.baseline?.weight_kg[end],
       value=>formatWeightField(value,weightUnit), value=>weightToKilograms(value,weightUnit), value=>{d.weight_kg[end]=value;});
     const withUnit = (inp: HTMLInputElement, text = unitLabel(unit), cls = '') => h('span', { class: 'fh-speedbox' + cls }, inp, h('span', { class: 'fh-insuffix', 'aria-hidden': 'true' }, h('span', {}, text)));
     const [lightName, heavyName] = this.weightMode === 'live' ? ['Min weight', 'Max weight'] : ['No ballast', 'Max ballast'];
     const speedRow = (title: string, cls: string, nameEl: HTMLElement | null, get: () => { no_ballast_kt: number | null; max_ballast_kt: number | null }, path: string, isEnd: boolean) => {
-      const s = get();
       return h(
         'div',
         { class: 'fh-erow fh-speedrow ' + cls },
         nameEl ?? h('div', { class: 'fh-rowname' }, title),
         h('label', { class: 'fh-sub' }, lightName),
-        withUnit(this.fieldInput(path + '.no_ballast_kt', fieldSpeed(s.no_ballast_kt), { cls: 'fh-speed', step: '0.1', onInput: (t) => editSpeed(get(), path, 'no_ballast_kt', t), label: title + ' ' + lightName })),
+        withUnit(speedInput(path, get, 'no_ballast_kt', title + ' ' + lightName)),
         h('label', { class: 'fh-sub' }, heavyName),
-        withUnit(this.fieldInput(path + '.max_ballast_kt', fieldSpeed(s.max_ballast_kt), { cls: 'fh-speed', step: '0.1', placeholder: isEnd ? 'same' : '', onInput: (t) => editSpeed(get(), path, 'max_ballast_kt', t), label: title + ' ' + heavyName })),
+        withUnit(speedInput(path, get, 'max_ballast_kt', title + ' ' + heavyName, isEnd ? 'same' : '')),
       );
     };
 

@@ -620,7 +620,7 @@ it('fits focused one-decimal IAS fields and suffixes without horizontal overflow
   await page.click('.fh-cog'); await page.click('.fh-options-details > summary'); await page.click('.fh-profile-details > summary');
   const input=page.locator('[data-path="transitions[2].no_ballast_kt"]');
   const check=async(value:string,unit:string)=>{
-    await input.fill(value);await input.focus();
+    await input.focus();await input.fill(value);
     const measured=await input.evaluate((el:HTMLInputElement)=>{
       const style=getComputedStyle(el),canvas=document.createElement('canvas'),ctx=canvas.getContext('2d')!;
       ctx.font=style.font;
@@ -653,7 +653,7 @@ it('does not create a dirty profile from numerically unchanged or reverted displ
   for (const unit of ['kt','km/h','mph']) {
     await selectUnit(unit);
     for (const control of [field,stall,vne,weight]) {
-      const original=await control.inputValue();
+      await control.focus(); const original=await control.inputValue();
       await control.fill(Number(original).toFixed(1)); await isClean();
       await control.fill(''); expect(await page.evaluate(()=>(window as any).__flapHappy.app.unsaved)).not.toBeNull();
       await control.fill(original); await isClean();
@@ -662,10 +662,10 @@ it('does not create a dirty profile from numerically unchanged or reverted displ
     }
   }
   await selectUnit('kt');
-  const originalKt=await field.inputValue();
+  await field.focus(); const originalKt=await field.inputValue();
   await field.fill(String(Number(originalKt)+2));
   await selectUnit('km/h');
-  await field.fill(String(Math.round(initial.transitions[2].no_ballast_kt*1.852*10)/10));
+  await field.focus(); await field.fill(String(Math.round(initial.transitions[2].no_ballast_kt*1.852*10)/10));
   await isClean();
   await selectUnit('kt'); await field.fill(String(Number(originalKt)+2));
   await page.click('.fh-back'); await page.click('.fh-cog');
@@ -674,7 +674,7 @@ it('does not create a dirty profile from numerically unchanged or reverted displ
     const closed = page.locator(section + ':not([open]) > summary');
     if (await closed.count()) await closed.click();
   }
-  await field.fill(originalKt); await isClean();
+  await field.focus(); await field.fill(originalKt); await isClean();
   await page.getByRole('button',{name:'lb',exact:true}).click();
   const pounds=await weight.inputValue(); await weight.fill(''); await weight.fill(pounds); await isClean();
   expect(await page.evaluate(()=>(window as any).__flapHappy.app.profile)).toEqual(initial);
