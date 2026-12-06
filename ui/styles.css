@@ -273,7 +273,11 @@ button, input, select { font-family: inherit; font-size: 14px; }
 .fh-validhead.warn { color: #ffb84d; }
 .fh-validhead.ok { color: #62d28b; }
 .fh-profile-status { margin-left: 10px; font-weight: 600; }
+/* "Profile:" then the name in normal weight. The colon is drawn only when there is a name to follow it. */
+.fh-profile-title-name { font-weight: 400; font-style: italic; color: #cfd9e6; }
+.fh-profile-title-name::before { content: ":"; font-weight: 600; font-style: normal; margin-right: 8px; }
 .fh-profile-status:empty, .fh-profile-details[open] .fh-profile-status { display: none; }
+.fh-profile-title-name:empty, .fh-profile-details[open] .fh-profile-title-name { display: none; }
 .fh-profile-status.err { color: #ff7a7a; }
 .fh-profile-status.warn { color: #ffb84d; }
 .fh-profile-status.ok { color: #62d28b; }

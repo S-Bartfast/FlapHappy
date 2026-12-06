@@ -44,7 +44,7 @@ describe('settings editor: build the AS 33 Me table from scratch', () => {
     await page.click('.fh-profile-details > summary');
     await page.waitForSelector('.fh-settings .fh-addrow');
     expect(await rowCount(page)).toBe(0);
-    expect(await page.$eval('.fh-settings .fh-profilename', (e) => e.textContent)).toBe('new-profile');
+    expect(await page.$eval('.fh-settings .fh-profilename', (e) => (e as HTMLSelectElement).value)).toBe('new-profile');
     expect(await page.$('.fh-settings .fh-name')).toBeNull();
 
     for (let n = 1; n <= 6; n++) {
@@ -240,12 +240,69 @@ describe('profile library: presets, import and export', () => {
     await page.click('.fh-profile-details > summary');
     await page.waitForSelector('.fh-settings .fh-profilename');
     // The Demo opens the first profile in the list (alphabetical by glider name).
-    expect(await page.$eval('.fh-settings .fh-profilename', (e) => e.textContent)).toBe('as33-15-gf');
+    expect(await page.$eval('.fh-settings .fh-profilename', (e) => (e as HTMLSelectElement).value)).toBe('as33-15-gf');
     expect(await page.$eval('.fh-dev-count', (e) => (e as HTMLInputElement).value)).toBe('8');
     expect(await page.$eval('.fh-settings .fh-liveline', (e) => e.textContent)).toContain('of 8');
     expect(await page.$('.fh-settings .fh-new')).toBeNull();
     expect(await page.$('.fh-settings .fh-profile-select')).toBeNull();
     expect(await page.$('.fh-settings .fh-name')).toBeNull();
+    await page.close();
+  });
+
+  it('chooses the profile from a dropdown and asks before dropping unsaved edits', async () => {
+    const page = await env.newPage('?seed=demo', { width: 1100, height: 900 });
+    await page.click('.fh-cog');
+    await page.click('.fh-profile-details > summary');
+    await page.waitForSelector('.fh-settings select.fh-profilename');
+    const options = await page.$$eval('.fh-settings select.fh-profilename option', (os) => os.map((o) => (o as HTMLOptionElement).value));
+    expect(options.length).toBe(11);
+    expect(options).toContain('l13-tc');
+    // A clean draft switches straight away.
+    await page.selectOption('.fh-settings select.fh-profilename', 'l13-tc');
+    await page.waitForFunction(() => (window as any).__flapHappy.app.profile?.id === 'l13-tc');
+    expect(await page.$eval('.fh-settings .fh-profilename', (e) => (e as HTMLSelectElement).value)).toBe('l13-tc');
+    // After an edit, the switch waits for confirmation.
+    await page.locator('[data-path="flaps[1].label"]').fill('Edited');
+    await page.selectOption('.fh-settings select.fh-profilename', 'as33-15-gf');
+    await page.waitForSelector('.fh-settings .fh-importbox');
+    expect(await page.locator('.fh-settings .fh-importbox').textContent()).toContain('Discard unsaved changes?');
+    expect(await page.evaluate(() => (window as any).__flapHappy.app.profile?.id)).toBe('l13-tc');
+    // Keep editing leaves the edit and the dropdown where they were.
+    await page.click('.fh-settings .fh-discard');
+    expect(await page.locator('[data-path="flaps[1].label"]').inputValue()).toBe('Edited');
+    expect(await page.$eval('.fh-settings .fh-profilename', (e) => (e as HTMLSelectElement).value)).toBe('l13-tc');
+    // Discard changes switches.
+    await page.selectOption('.fh-settings select.fh-profilename', 'as33-15-gf');
+    await page.click('.fh-settings .fh-accept');
+    await page.waitForFunction(() => (window as any).__flapHappy.app.profile?.id === 'as33-15-gf');
+    expect(await page.$eval('.fh-settings .fh-profilename', (e) => (e as HTMLSelectElement).value)).toBe('as33-15-gf');
+    await page.close();
+  });
+
+  it('Delete asks first, keeps the profile on Cancel and removes it on Delete', async () => {
+    const page = await env.newPage('?seed=demo', { width: 1100, height: 900 });
+    await page.click('.fh-cog');
+    await page.click('.fh-profile-details > summary');
+    await page.waitForSelector('.fh-settings select.fh-profilename');
+    await page.selectOption('.fh-settings select.fh-profilename', 'l13-tc');
+    await page.waitForFunction(() => (window as any).__flapHappy.app.profile?.id === 'l13-tc');
+    const count = () => page.evaluate(async () => (await (window as any).__flapHappy.app.store.list()).length);
+    await page.click('.fh-settings .fh-delete');
+    expect(await page.textContent('.fh-settings .fh-importbox')).toContain('Delete "l13-tc"?');
+    expect(await page.textContent('.fh-settings .fh-importbox')).toContain('built-in profile');
+    // Cancel changes nothing.
+    await page.click('.fh-settings .fh-discard');
+    expect(await page.locator('.fh-settings .fh-importbox').count()).toBe(0);
+    expect(await count()).toBe(11);
+    // Delete removes it and opens another profile in its place.
+    await page.click('.fh-settings .fh-delete');
+    await page.click('.fh-settings .fh-delete-confirm');
+    await page.waitForFunction(() => (window as any).__flapHappy.app.profile?.id !== 'l13-tc');
+    expect(await count()).toBe(10);
+    const options = await page.$$eval('.fh-settings select.fh-profilename option', (os) => os.map((o) => (o as HTMLOptionElement).value));
+    expect(options).not.toContain('l13-tc');
+    expect(options.length).toBe(10);
+    expect(options).toContain(await page.$eval('.fh-settings select.fh-profilename', (e) => (e as HTMLSelectElement).value));
     await page.close();
   });
 
@@ -261,6 +318,9 @@ describe('profile library: presets, import and export', () => {
     // The validation status shows in the Profile title only while it is collapsed.
     expect(await page.locator('.fh-profile-status').textContent()).toMatch(/^Valid/);
     expect(await page.locator('.fh-profile-status').isVisible()).toBe(true);
+    // The open profile's name sits in the collapsed title, ahead of the status.
+    expect(await page.locator('.fh-profile-details > summary .fh-profile-title-name').textContent()).toBe('as33-15-gf');
+    expect(await page.locator('.fh-profile-title-name').isVisible()).toBe(true);
     // Keyboard: Enter on the summary opens only that section.
     await page.locator('.fh-options-details > summary').focus();
     await page.keyboard.press('Enter');
@@ -272,6 +332,7 @@ describe('profile library: presets, import and export', () => {
     expect(await page.locator('.fh-unitbtn.on').first().textContent()).toBe('km/h');
     await page.click('.fh-profile-details > summary');
     expect(await page.locator('.fh-profile-status').isVisible()).toBe(false);
+    expect(await page.locator('.fh-profile-title-name').isVisible()).toBe(false);
     expect(await page.locator('.fh-profilename').isVisible()).toBe(true);
     await page.click('.fh-options-details > summary');
     expect(await isOpen('.fh-options-details')).toBe(false);
@@ -401,19 +462,33 @@ describe('profile library: presets, import and export', () => {
     await page.close();
   });
 
-  it('import lands as a draft the user must accept; an existing id is reused; bad files are rejected', async () => {
+  it('an opened file whose name is already in the folder asks for another name; bad files are rejected', async () => {
     const page = await env.newPage('?seed=demo', { width: 1100, height: 1000 });
     const good = exportProfileJson(makeProfile(3, { id: 'as33-18-gf' }));
     await page.evaluate((t) => (window as any).__flapHappy.app.importText(t, 'friend.flaphappy.json'), good);
-    await page.waitForSelector('.fh-settings .fh-importbox');
-    expect(await page.$eval('.fh-settings .fh-importbox', (e) => e.textContent)).toContain('valid');
+    await page.waitForSelector('.fh-settings .fh-rename');
+    expect(await page.$eval('.fh-settings .fh-importbox', (e) => e.textContent)).toContain('A profile for "as33-18-gf" already exists');
+    expect(await page.inputValue('.fh-settings .fh-rename')).toBe('as33-18-gf-2');
     expect((await page.evaluate(async () => (await (window as any).__flapHappy.app.store.list()).length))).toBe(11);
-    await page.click('.fh-settings .fh-accept');
-    await page.waitForFunction(() => document.querySelector('.fh-settings .fh-profilename')?.textContent === 'as33-18-gf');
+    // Another taken name is refused, and nothing is stored.
+    await page.fill('.fh-settings .fh-rename', 'l13-tc');
+    await page.click('.fh-settings .fh-rename-go');
+    expect(await page.textContent('.fh-settings .fh-rename-problem')).toContain('already exists too');
+    expect((await page.evaluate(async () => (await (window as any).__flapHappy.app.store.list()).length))).toBe(11);
+    // Cancel leaves everything as it was.
+    await page.click('.fh-settings .fh-discard');
+    expect(await page.locator('.fh-settings .fh-importbox').count()).toBe(0);
+    expect((await page.evaluate(async () => (await (window as any).__flapHappy.app.store.list()).length))).toBe(11);
+    // A free name saves the file as a new profile and opens it.
+    await page.evaluate((t) => (window as any).__flapHappy.app.importText(t, 'friend.flaphappy.json'), good);
+    await page.waitForSelector('.fh-settings .fh-rename');
+    await page.fill('.fh-settings .fh-rename', 'Friend AS33');
+    await page.click('.fh-settings .fh-rename-go');
+    await page.waitForFunction(() => (document.querySelector('.fh-settings .fh-profilename') as HTMLSelectElement | null)?.value === 'friend-as33');
     const ids = await page.evaluate(async () => (await (window as any).__flapHappy.app.store.list()).map((m: { id: string }) => m.id));
-    expect(ids).toContain('as33-18-gf');
-    expect(ids).not.toContain('as33-18-gf-2');
-    expect(ids).toHaveLength(11);
+    expect(ids).toContain('friend-as33');
+    expect(ids).toHaveLength(12);
+    expect(await page.locator('.fh-settings .fh-importbox').count()).toBe(0);
 
     const bad = JSON.parse(good);
     bad.transitions.pop();
