@@ -14,6 +14,8 @@ import { PanelRuntime } from './panel-runtime';
 import { SimulatedSource, type SimControls } from '../adapters/simulated/simulated-source';
 import { startPanelServer } from './panel-server';
 import { installCockpitPanel, removeCockpitPanel, panelInstallStatus } from './panel-install';
+import type { ConvertedWsgProfile } from '../core/wsg';
+import { findMissingWsgProfiles, type WsgCatalogResult } from '../adapters/electron/wsg-catalog';
 import { normalizePanelDestination } from '../core/panel-install';
 
 /** The only addresses the About section can open. */
@@ -60,6 +62,32 @@ let panelRuntime: PanelRuntime | null = null;
 let initialized = false;
 let openingWindow: Promise<void> | null = null;
 let externalRequest: Promise<boolean> = Promise.resolve(false);
+/** Profiles converted from the WSG catalogue this session; kept so later steps can compare them. */
+let wsgCatalog: WsgCatalogResult | null = null;
+/** Converted WSG profiles with no file in the profile folder, waiting for the pilot to accept or decline. */
+let wsgOffer: ConvertedWsgProfile[] = [];
+
+/**
+ * Fetches the WSG catalogue and works out which profiles the folder lacks. Used at startup
+ * and by "Check now". Nothing is written: missing profiles are offered to the pilot, who decides.
+ */
+async function checkWsg(): Promise<{ offered: string[]; error: string | null }> {
+  if (cli.noWsgFetch) return { offered: [], error: 'Downloading is turned off for this session' };
+  try {
+    const { missing, ...result } = await findMissingWsgProfiles(async () => (await store.list()).map(m => m.id));
+    wsgCatalog = result;
+    wsgOffer = missing;
+    const offered = missing.map(p => p.id);
+    send('wsg:offer', offered);
+    console.log('WSG catalog revision ' + result.revision + ': converted ' + result.profiles.length + ' profile(s), offered ' +
+      (offered.length ? offered.join(', ') : 'none') +
+      (result.skipped.length ? ', skipped ' + result.skipped.map(s => s.key + ' (' + s.reason + ')').join(', ') : ''));
+    return { offered, error: null };
+  } catch (e) {
+    console.warn('WSG catalog not loaded:', e instanceof Error ? e.message : e);
+    return { offered: [], error: 'Could not reach We Sim Glide' };
+  }
+}
 
 function info(): HostInfo {
   return { source: cli.source, dev: cli.dev, mainWindow: true, panelAvailable, version: app.getVersion(), platform: process.platform };
@@ -282,6 +310,18 @@ function registerIpc(): void {
   ipcMain.handle('host:setCompact', () => { /* retained legacy bridge command; main stays framed */ });
   ipcMain.handle('host:getExternalPanel', () => !!external && !external.isDestroyed());
   ipcMain.handle('host:setExternalPanel', (event, on: boolean) => event.sender === win?.webContents && typeof on === 'boolean' ? setExternalPanel(on) : false);
+  ipcMain.handle('wsg:check', (e) => { assertMain(e); return checkWsg(); });
+  ipcMain.handle('wsg:pending', (e) => { assertMain(e); return wsgOffer.map(p => p.id); });
+  ipcMain.handle('wsg:add', async (e, ids?: unknown) => {
+    assertMain(e);
+    // One named profile, or every offered profile when no list is given.
+    const chosen = Array.isArray(ids) ? wsgOffer.filter(p => ids.includes(p.id)) : wsgOffer;
+    const added = store.addMissing(chosen);
+    wsgOffer = wsgOffer.filter(p => !chosen.includes(p));
+    if (added.length) await panelRuntime?.refresh();
+    return added;
+  });
+  ipcMain.handle('wsg:decline', (e) => { assertMain(e); wsgOffer = []; });
   ipcMain.handle('host:openProfilesFolder', () => shell.openPath(store.profilesDir));
   ipcMain.handle('host:openLink', (event, target: unknown) => {
     if (!win || event.sender !== win.webContents) return;
@@ -419,6 +459,10 @@ if (configurationError !== null) {
       if (!launcher.report('ready', 'Flap Happy started successfully.')) throw new Error('Could not acknowledge the launcher. Check permissions on the Windows temporary folder.');
     }
     if (cli.smoke || cli.screenshot) void smokeAndCapture();
+    // Once the window is up, so a slow or offline WSG never delays startup.
+    if (!cli.noWsgFetch && !cli.smoke && !cli.screenshot && settings.ui.wsg_download_on_startup) {
+      void checkWsg();
+    }
   }).catch(e => {
     console.error('Flap Happy startup failed', e);
     if (launcher.enabled) {

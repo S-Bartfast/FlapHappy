@@ -91,6 +91,23 @@ export class FileProfileStore implements ProfileStore {
     atomicWrite(file, exportProfileJson(p));
   }
 
+  /**
+   * Adds profiles whose id is not already in the folder and returns the ids added.
+   * Exclusive create: an existing file, even a malformed one, is never touched.
+   */
+  addMissing(profiles: { id: string; fileJson: string }[]): string[] {
+    const added: string[] = [];
+    for (const p of profiles) {
+      try {
+        fs.writeFileSync(this.fileFor(p.id), p.fileJson, { encoding: 'utf8', flag: 'wx' });
+        added.push(p.id);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+      }
+    }
+    return added;
+  }
+
   async remove(id: string): Promise<void> {
     const f = this.fileFor(id);
     if (fs.existsSync(f)) fs.renameSync(f, f + '.deleted.bak');

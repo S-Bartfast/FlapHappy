@@ -183,6 +183,16 @@ button, input, select { font-family: inherit; font-size: 14px; }
 .fh-importbtns { display: flex; justify-content: flex-end; margin-top: 16px; }
 .fh-importbtns .fh-btn { margin-left: 8px; }
 .fh-importbox.bad { border-color: #ff5a5a; background: #2a1517; }
+.fh-wsgoffer { display: none; }
+.fh-wsgoffer.on { display: block; margin: 8px 0; }
+.fh-wsgoffer .fh-importbox { width: auto; max-width: none; }
+.fh-wsgoffer strong { font-weight: 700; }
+.fh-wsg-control { display: inline-flex; align-items: center; flex-wrap: wrap; }
+.fh-wsg-control > * { margin-right: 10px; }
+.fh-wsg-tools { display: inline-flex; align-items: center; }
+.fh-wsg-result { color: #d5e0ec; margin-left: 8px; }
+.fh-wsgrow { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; }
+.fh-wsgrow .fh-btn { margin-left: 12px; }
 .fh-table { margin: 6px 0; }
 .fh-erow { display: flex; align-items: center; flex-wrap: wrap; padding: 4px 6px; border-radius: 6px; }
 .fh-erow > * { margin-right: 6px; margin-top: 2px; margin-bottom: 2px; }
