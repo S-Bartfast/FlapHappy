@@ -29,7 +29,7 @@ export interface ImportDraft {
 type Field = HTMLInputElement | HTMLSelectElement;
 
 const WSG_UPDATE_TOOLTIP =
-  'Updating replaces the flap names, transition speeds, hidden transitions, weights and Vne and stall speeds with the We Sim Glide values. The current version will be kept as a separate profile with .bak and the date and time in its name, which you can open from the profile list.';
+  'Updating replaces the flap names, transition speeds, hidden transitions, weights and Vne and stall speeds with the We Sim Glide values. The current version will be kept in the profiles folder as a copy named like as33-18-gf.json.20261205-090807.bak (the date and time are added); it is not shown in the profile list.';
 
 export class SettingsView {
   readonly el: HTMLElement;

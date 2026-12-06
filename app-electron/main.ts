@@ -327,7 +327,7 @@ function registerIpc(): void {
   });
   ipcMain.handle('wsg:update', async (e, ids?: unknown, accepted?: unknown) => {
     assertMain(e);
-    // Replace only the WSG-supplied data in the pilot's own file; the previous version is kept as a dated backup profile.
+    // Replace only the WSG-supplied data in the pilot's own file; the previous version is kept as a dated `.bak` copy that the profile list does not show.
     // `accepted` maps a profile id to the difference keys the pilot ticked; a profile without an entry takes everything.
     const chosen = Array.isArray(ids) ? wsgOffer.changed.filter(c => ids.includes(c.converted.id)) : wsgOffer.changed;
     const picks = accepted && typeof accepted === 'object' ? accepted as Record<string, unknown> : {};

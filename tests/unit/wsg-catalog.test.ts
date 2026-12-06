@@ -150,21 +150,14 @@ describe('startup pick-up of a glider missing from the profile folder', () => {
     const before = fs.readFileSync(join(store.profilesDir, 'as33-18-gf.json'), 'utf8');
     const next = applyWsgData(await store.load('as33-18-gf'), change.converted.profile);
     const copy = store.backupWithDate('as33-18-gf', new Date(2026, 11, 5, 9, 8, 7));
-    expect(copy).toBe('as33-18-gf.bak.20261205-090807');
+    expect(copy).toBe('as33-18-gf.json.20261205-090807.bak');
     // A second copy in the same second gets its own name, and neither is overwritten.
-    expect(store.backupWithDate('as33-18-gf', new Date(2026, 11, 5, 9, 8, 7))).toBe('as33-18-gf.bak.20261205-090807-2');
+    expect(store.backupWithDate('as33-18-gf', new Date(2026, 11, 5, 9, 8, 7))).toBe('as33-18-gf.json.20261205-090807-2.bak');
     await store.save(next);
-    // The backup is an ordinary profile file: listed, loadable, holding the previous data...
-    expect(fs.existsSync(join(store.profilesDir, copy + '.json'))).toBe(true);
-    expect((await store.list()).map(m => m.id)).toContain(copy);
-    const backup = await store.load(copy!);
-    const original = JSON.parse(before);
-    expect(backup.id).toBe(copy);
-    expect(backup.notes).toContain('Backup of "as33-18-gf"');
-    expect(backup.notes).toContain('mine');
-    expect(JSON.parse(fs.readFileSync(join(store.profilesDir, copy + '.json'), 'utf8')).transitions).toEqual(original.transitions);
-    // ...with its own id and no aircraft titles, so it never competes with the original.
-    expect(backup.match.title_contains).toEqual([]);
+    // The backup is an exact copy of the previous file, and is not a profile, so it is not listed.
+    expect(fs.readFileSync(join(store.profilesDir, copy!), 'utf8')).toBe(before);
+    expect(fs.existsSync(join(store.profilesDir, 'as33-18-gf.json.20261205-090807-2.bak'))).toBe(true);
+    expect((await store.list()).map(m => m.filename).filter(f => f.indexOf('.bak') >= 0)).toEqual([]);
     expect((await store.load('as33-18-gf')).match.title_contains).toEqual(['AS 33']);
     expect(store.backupWithDate('no-such-profile')).toBeNull();
     const after = await store.load('as33-18-gf');
