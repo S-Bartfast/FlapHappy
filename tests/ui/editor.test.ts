@@ -424,7 +424,7 @@ describe('profile library: presets, import and export', () => {
     await page.close();
   });
 
-  it('offers an update for a profile that differs from We Sim Glide, one row each with Update and Update all', async () => {
+  it('offers an update for a profile that differs from WeSimGlide, one row each with Update and Update all', async () => {
     const page = await env.newPage('?seed=demo', { width: 1100, height: 1000 });
     const calls: string[] = [];
     await page.exposeFunction('recordWsg', (c: string) => { calls.push(c); });
@@ -436,8 +436,8 @@ describe('profile library: presets, import and export', () => {
     await page.evaluate(() => (window as any).__flapHappy.app.setWsgOffer([], [
       { id: 'as33-18-gf', differences: ['transition speeds', 'weights'] }, { id: 'js3-18-md', differences: ['Vne'] }]));
     const box = await page.locator('.fh-wsgoffer').textContent();
-    expect(box).toContain('2 profiles differ from We Sim Glide');
-    expect(box).toContain('as33-18-gf differs from the We Sim Glide version (transition speeds, weights).');
+    expect(box).toContain('2 profiles differ from WeSimGlide');
+    expect(box).toContain('as33-18-gf differs from the WeSimGlide version (transition speeds, weights).');
     // What Update does, including the dated backup profile, is explained in the "i" tooltip.
     expect(await page.locator('.fh-wsgoffer .fh-tip-icon').count()).toBe(2);
     expect(await page.locator('.fh-wsgoffer .fh-tip-icon').first().getAttribute('title')).toContain('.bak');
@@ -449,7 +449,7 @@ describe('profile library: presets, import and export', () => {
     expect(calls).toEqual(['wsg:update:["as33-18-gf"]']);
     // New and different together: both kinds of row, and an "all" button only when there are several.
     await page.evaluate(() => (window as any).__flapHappy.app.setWsgOffer(['dg808s-18-tc'], [{ id: 'js3-18-md', differences: ['Vne'] }]));
-    expect(await page.locator('.fh-wsgoffer').textContent()).toContain('We Sim Glide has new and different profiles');
+    expect(await page.locator('.fh-wsgoffer').textContent()).toContain('WeSimGlide has new and different profiles');
     expect(await page.locator('.fh-wsg-add-one').count()).toBe(1);
     expect(await page.locator('.fh-wsg-update-one').count()).toBe(1);
     expect(await page.locator('.fh-wsg-add, .fh-wsg-update').count()).toBe(0);

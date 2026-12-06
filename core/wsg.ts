@@ -116,7 +116,7 @@ const sameKg = (a: number | null, b: number | null): boolean =>
   (a === null ? null : Math.round(a * 100)) === (b === null ? null : Math.round(b * 100));
 
 /**
- * What differs between a profile in the folder and the We Sim Glide version, as short phrases.
+ * What differs between a profile in the folder and the WeSimGlide version, as short phrases.
  * Only data that WSG supplies is compared, at the precision files are saved with, so a pilot's
  * own settings (aircraft titles, ballast, notes) and harmless rounding never count as a difference.
  */

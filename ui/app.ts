@@ -34,7 +34,7 @@ export interface AppDeps {
 
 const SAVE_DEBOUNCE_MS = 500;
 
-/** Profiles We Sim Glide offers: ones the folder lacks, and ones whose WSG-supplied data differs. */
+/** Profiles WeSimGlide offers: ones the folder lacks, and ones whose WSG-supplied data differs. */
 export interface WsgOffer { missing: string[]; changed: { id: string; differences: string[]; items?: WsgDifference[] }[] }
 
 const WSG_VALUE_KINDS = ['kt', 'kg', 'text'];
@@ -186,7 +186,7 @@ export class App {
     if (this.deps.info.mainWindow || !this.profile) this.openSettings();
   }
 
-  /** What We Sim Glide has offered and the pilot has not yet accepted or declined. */
+  /** What WeSimGlide has offered and the pilot has not yet accepted or declined. */
   wsgOffer: WsgOffer = { missing: [], changed: [] };
 
   /** Per profile id: why the last update was refused (the chosen differences do not fit together). */
@@ -207,7 +207,7 @@ export class App {
   }
 
   /**
-   * Replaces the WSG-supplied data in the named profiles, or all differing ones, with We Sim Glide's.
+   * Replaces the WSG-supplied data in the named profiles, or all differing ones, with WeSimGlide's.
    * `accepted` lists, per profile, the differences to take; a profile without an entry takes them all.
    */
   async updateFromWsg(ids?: string[], accepted?: Record<string, string[]>): Promise<void> {
@@ -240,7 +240,7 @@ export class App {
       this.setWsgOfferFrom(offer);
       return { missing: this.wsgOffer.missing.length, changed: this.wsgOffer.changed.length, error: null };
     } catch {
-      return { missing: 0, changed: 0, error: 'Could not reach We Sim Glide' };
+      return { missing: 0, changed: 0, error: 'Could not reach WeSimGlide' };
     }
   }
 

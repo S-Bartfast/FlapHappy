@@ -185,7 +185,7 @@ describe('each difference on its own', () => {
   });
 
   it('flags a selection that breaks the profile, even though both profiles are valid alone', () => {
-    // Mine has transitions of 59.4 and 69.6 kt; We Sim Glide's are 75 and 80 kt.
+    // Mine has transitions of 59.4 and 69.6 kt; WeSimGlide's are 75 and 80 kt.
     const theirs = wsg();
     theirs.transitions[3].no_ballast_kt = 75; theirs.transitions[4].no_ballast_kt = 80; theirs.transitions[5].no_ballast_kt = 90;
     const mine = wsg();
