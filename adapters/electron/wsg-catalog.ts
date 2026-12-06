@@ -1,4 +1,4 @@
-import { convertWsgProfile, wsgDifferences, type ConvertedWsgProfile } from '../../core/wsg';
+import { convertWsgProfile, wsgChanges, wsgDifferences, type ConvertedWsgProfile, type WsgDifference } from '../../core/wsg';
 import type { Profile } from '../../core/types';
 
 export const WSG_CATALOG_URL = 'https://wesimglide.org/api/flap-happy/catalog-v2.json';
@@ -83,6 +83,8 @@ export interface WsgChange {
   converted: ConvertedWsgProfile;
   /** Short phrases, such as "transition speeds", for what differs from the WSG version. */
   differences: string[];
+  /** Each difference on its own, so the pilot can take some and leave others. */
+  items: WsgDifference[];
 }
 
 /**
@@ -103,7 +105,7 @@ export async function findWsgChanges(
     let existing: Profile;
     try { existing = await folder.load(converted.id); } catch { continue; }
     const differences = wsgDifferences(existing, converted.profile);
-    if (differences.length) changed.push({ converted, differences });
+    if (differences.length) changed.push({ converted, differences, items: wsgChanges(existing, converted.profile) });
   }
   return { ...result, missing, changed };
 }

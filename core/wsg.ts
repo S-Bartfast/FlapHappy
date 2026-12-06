@@ -1,4 +1,4 @@
-import { defaultBallast, defaultCurrentFlap, handleIndexOf, normalizeProfile, sanitizeId } from './profile';
+import { defaultBallast, defaultCurrentFlap, handleIndexOf, normalizeProfile, sanitizeId, transitionName } from './profile';
 import { PROFILE_SCHEMA, type Profile } from './types';
 import { knotsToMs } from './units';
 import { MAX_LABEL_CHARS, validateProfile } from './validate';
@@ -135,11 +135,79 @@ export function wsgDifferences(existing: Profile, wsg: Profile): string[] {
   return out;
 }
 
+/** A value shown in a difference: knots, kilograms, or text. The screen formats numbers in the pilot's units. */
+export interface WsgValue { t: 'kt' | 'kg' | 'text'; v: number | string | null }
+export interface WsgDifferenceRow { name: string; yours: WsgValue; wsg: WsgValue }
+
+/**
+ * One difference between a profile and its WSG version that the pilot can accept or decline alone.
+ * `key` names what is replaced: 'layout' (the flaps and everything tied to them), 'flap:N' (one flap's
+ * name), 'speed:N:no' and 'speed:N:max' (one transition's speed in one column), 'hidden:N' (whether a transition is
+ * hidden), 'stall:no', 'stall:max', 'vne', 'weights:light' and 'weights:heavy'. Each entry is one value on one line.
+ */
+export interface WsgDifference {
+  key: string;
+  /** The short phrase this belongs to, as in wsgDifferences(). */
+  group: string;
+  title: string;
+  rows: WsgDifferenceRow[];
+}
+
+const kt = (v: number | null): WsgValue => ({ t: 'kt', v });
+const kg = (v: number | null): WsgValue => ({ t: 'kg', v });
+const text = (v: string): WsgValue => ({ t: 'text', v });
+
+/**
+ * Every difference from the WSG version, one entry each, in the order a pilot reads the profile.
+ * Empty exactly when wsgDifferences() is empty. If the number of flaps differs, the rows and the
+ * transitions between them cannot be taken one at a time, so they are a single 'layout' entry.
+ */
+export function wsgChanges(existing: Profile, wsg: Profile): WsgDifference[] {
+  const out: WsgDifference[] = [];
+  const names = (p: Profile) => p.flaps.map(f => f.label).join(', ');
+  if (existing.flaps.length !== wsg.flaps.length || existing.handle_count !== wsg.handle_count) {
+    out.push({
+      key: 'layout', group: 'flap names', title: 'Flap layout, with the transitions between the flaps',
+      rows: [
+        { name: 'Flaps', yours: text(names(existing)), wsg: text(names(wsg)) },
+        { name: 'Number of flaps', yours: text(String(existing.flaps.length)), wsg: text(String(wsg.flaps.length)) },
+      ],
+    });
+  } else {
+    existing.flaps.forEach((f, i) => {
+      if (f.label !== wsg.flaps[i].label) {
+        out.push({ key: 'flap:' + i, group: 'flap names', title: 'Flap ' + (i + 1) + ' name', rows: [{ name: 'Name', yours: text(f.label), wsg: text(wsg.flaps[i].label) }] });
+      }
+    });
+    existing.transitions.forEach((t, i) => {
+      const w = wsg.transitions[i];
+      const name = transitionName(existing, i);
+      const title = 'Transition ' + name;
+      if (!sameMs(t.no_ballast_kt, w.no_ballast_kt)) out.push({ key: 'speed:' + i + ':no', group: 'transition speeds', title, rows: [{ name: 'No ballast', yours: kt(t.no_ballast_kt), wsg: kt(w.no_ballast_kt) }] });
+      if (!sameMs(t.max_ballast_kt, w.max_ballast_kt)) out.push({ key: 'speed:' + i + ':max', group: 'transition speeds', title, rows: [{ name: 'Max ballast', yours: kt(t.max_ballast_kt), wsg: kt(w.max_ballast_kt) }] });
+      if (!!t.exclude_from_display !== !!w.exclude_from_display) {
+        out.push({
+          key: 'hidden:' + i, group: 'hidden transitions', title,
+          rows: [{ name: 'Display', yours: text(t.exclude_from_display ? 'hidden' : 'shown'), wsg: text(w.exclude_from_display ? 'hidden' : 'shown') }],
+        });
+      }
+    });
+  }
+  if (!sameMs(existing.vs_min.no_ballast_kt, wsg.vs_min.no_ballast_kt)) out.push({ key: 'stall:no', group: 'stall speeds', title: 'Stall speed', rows: [{ name: 'No ballast', yours: kt(existing.vs_min.no_ballast_kt), wsg: kt(wsg.vs_min.no_ballast_kt) }] });
+  if (!sameMs(existing.vs_min.max_ballast_kt, wsg.vs_min.max_ballast_kt)) out.push({ key: 'stall:max', group: 'stall speeds', title: 'Stall speed', rows: [{ name: 'Max ballast', yours: kt(existing.vs_min.max_ballast_kt), wsg: kt(wsg.vs_min.max_ballast_kt) }] });
+  if (!sameMs(existing.vne, wsg.vne)) out.push({ key: 'vne', group: 'Vne', title: 'VNE', rows: [{ name: 'VNE (TAS)', yours: kt(existing.vne), wsg: kt(wsg.vne) }] });
+  if (!sameKg(existing.weight_kg.light, wsg.weight_kg.light)) out.push({ key: 'weights:light', group: 'weights', title: 'Flying weight', rows: [{ name: 'Light', yours: kg(existing.weight_kg.light), wsg: kg(wsg.weight_kg.light) }] });
+  if (!sameKg(existing.weight_kg.heavy, wsg.weight_kg.heavy)) out.push({ key: 'weights:heavy', group: 'weights', title: 'Flying weight', rows: [{ name: 'Heavy', yours: kg(existing.weight_kg.heavy), wsg: kg(wsg.weight_kg.heavy) }] });
+  return out;
+}
+
 /**
  * The profile with the WSG-supplied data (flaps, speeds, VNE, weights) taken from the WSG
  * version. Everything else is kept: id, aircraft titles, ballast, current-flap source, notes.
+ * With `accepted` (keys from wsgChanges), only those differences are taken and the rest stay as they are.
  */
-export function applyWsgData(existing: Profile, wsg: Profile): Profile {
+export function applyWsgData(existing: Profile, wsg: Profile, accepted?: string[]): Profile {
+  if (accepted) return applyAccepted(existing, wsg, accepted);
   const next: Profile = {
     ...existing,
     flaps: wsg.flaps.map(f => ({ ...f })),
@@ -150,5 +218,46 @@ export function applyWsgData(existing: Profile, wsg: Profile): Profile {
     weight_kg: { ...wsg.weight_kg },
   };
   if (wsg.vne_kind) next.vne_kind = wsg.vne_kind; else delete next.vne_kind;
+  return next;
+}
+
+/**
+ * What an update would break: the errors `next` has that `existing` did not. Taking some differences and
+ * not others can leave values that no longer fit together (a transition below the one before it), even
+ * when both profiles are fine alone. Errors the profile already had are not counted, so a profile that was
+ * already invalid can still be updated.
+ */
+export function wsgUpdateProblems(existing: Profile, next: Profile): string[] {
+  const key = (e: { code: string; path?: string }) => e.code + '|' + (e.path ?? '');
+  const before = validateProfile(existing).errors.map(key);
+  return validateProfile(next).errors.filter(e => before.indexOf(key(e)) < 0).map(e => e.message);
+}
+
+function applyAccepted(existing: Profile, wsg: Profile, accepted: string[]): Profile {
+  const take = (key: string) => accepted.indexOf(key) >= 0;
+  const next: Profile = { ...existing, flaps: existing.flaps.map(f => ({ ...f })), transitions: existing.transitions.map(t => ({ ...t })) };
+  if (take('layout')) {
+    next.flaps = wsg.flaps.map(f => ({ ...f }));
+    next.handle_count = wsg.handle_count;
+    next.transitions = wsg.transitions.map(t => ({ ...t }));
+  } else if (existing.flaps.length === wsg.flaps.length && existing.handle_count === wsg.handle_count) {
+    next.flaps.forEach((f, i) => { if (take('flap:' + i)) f.label = wsg.flaps[i].label; });
+    next.transitions.forEach((t, i) => {
+      const w = wsg.transitions[i];
+      if (take('speed:' + i + ':no')) t.no_ballast_kt = w.no_ballast_kt;
+      if (take('speed:' + i + ':max')) t.max_ballast_kt = w.max_ballast_kt;
+      if (take('hidden:' + i)) { if (w.exclude_from_display) t.exclude_from_display = true; else delete t.exclude_from_display; }
+    });
+  }
+  next.vs_min = { ...existing.vs_min };
+  if (take('stall:no')) next.vs_min.no_ballast_kt = wsg.vs_min.no_ballast_kt;
+  if (take('stall:max')) next.vs_min.max_ballast_kt = wsg.vs_min.max_ballast_kt;
+  if (take('vne')) {
+    next.vne = wsg.vne;
+    if (wsg.vne_kind) next.vne_kind = wsg.vne_kind; else delete next.vne_kind;
+  }
+  next.weight_kg = { ...existing.weight_kg };
+  if (take('weights:light')) next.weight_kg.light = wsg.weight_kg.light;
+  if (take('weights:heavy')) next.weight_kg.heavy = wsg.weight_kg.heavy;
   return next;
 }

@@ -148,7 +148,7 @@ describe('settings editor: row rules, validation, undo', () => {
     const good = await ticks();
     expect(good).toEqual(['40', '52', '64', '76', '114']);
     await page.click('.fh-cog');
-    await page.click('.fh-profile-details > summary');
+    expect(await page.locator('.fh-profile-details').getAttribute('open')).not.toBeNull();
     await fill(page, 'transitions[2].no_ballast_kt', '62'); // below T2 (64)
     expect(await validHead(page)).toContain('Not applied: fix 1 error');
     expect(await page.$eval(fieldSel('transitions[2].no_ballast_kt'), (e) => e.classList.contains('err'))).toBe(true);
@@ -158,7 +158,7 @@ describe('settings editor: row rules, validation, undo', () => {
     await page.click('.fh-settings .fh-back');
     expect(await ticks()).toEqual(good);
     await page.click('.fh-cog');
-    await page.click('.fh-profile-details > summary');
+    expect(await page.locator('.fh-profile-details').getAttribute('open')).not.toBeNull();
     await fill(page, 'transitions[2].no_ballast_kt', '77');
     await page.click('.fh-settings .fh-save');
     await page.waitForFunction(() => document.querySelector('.fh-settings .fh-savestate')!.textContent === 'Saved and applied');
@@ -340,6 +340,32 @@ describe('profile library: presets, import and export', () => {
     await page.close();
   });
 
+  it('retains collapsed profile validation, draft and import access on a narrow viewport', async () => {
+    const page = await env.newPage('?seed=demo', { width: 480, height: 360 });
+    await page.click('.fh-cog');
+    const profile = page.locator('.fh-profile-details');
+    const summary = profile.locator('summary');
+    const field = page.locator('[data-path="flaps[0].label"]');
+    await summary.focus();
+    await page.keyboard.press('Enter');
+    await field.fill('');
+    await page.waitForFunction(() => !!document.querySelector('.fh-issues li.error'));
+    const draft = await page.evaluate(() => (window as any).__flapHappy.app.unsaved);
+    await summary.focus();
+    await page.keyboard.press('Space');
+    expect(await field.isVisible()).toBe(false);
+    expect(await page.locator('.fh-profile-status').isVisible()).toBe(true);
+    expect(await page.locator('.fh-profile-status').textContent()).toMatch(/error/i);
+    expect(await page.locator('.fh-settings .fh-save').isVisible()).toBe(true);
+    await page.evaluate(() => (window as any).__flapHappy.app.importText('{}', 'invalid.json'));
+    await page.locator('.fh-importbox.bad').waitFor();
+    await page.locator('.fh-importbox.bad').getByRole('button', {name:'Dismiss'}).click();
+    expect(await profile.getAttribute('open')).toBeNull();
+    await summary.click();
+    expect(await field.inputValue()).toBe('');
+    expect(await page.evaluate(() => (window as any).__flapHappy.app.unsaved)).toEqual(draft);
+    await page.close();
+  });
   it('expands inline About using the keyboard, copies version info and preserves the draft', async () => {
     const page = await env.newPage('?seed=demo', { width: 480, height: 360 });
     await page.click('.fh-cog');
@@ -459,6 +485,102 @@ describe('profile library: presets, import and export', () => {
     await page.click('.fh-wsg-update');
     await page.waitForFunction(() => !document.querySelector('.fh-wsgoffer .fh-importbox'));
     expect(calls).toEqual(['wsg:update:["as33-18-gf"]', 'wsg:update:null']);
+    await page.close();
+  });
+
+  it('lists each difference of an update, lets the pilot untick some, and sends only the ticked ones', async () => {
+    const page = await env.newPage('?seed=demo', { width: 1100, height: 1000 });
+    const calls: string[] = [];
+    await page.exposeFunction('recordWsg', (c: string) => { calls.push(c); });
+    await page.evaluate(() => {
+      (window as any).flapHappyBridge = { on() {}, invoke: async (c: string, ids?: string[], accepted?: unknown) => { await (window as any).recordWsg(c + ':' + JSON.stringify([ids ?? null, accepted ?? null])); return c === 'wsg:update' ? ids ?? [] : undefined; } };
+    });
+    await page.click('.fh-cog');
+    await page.waitForSelector('.fh-wsgoffer', { state: 'attached' });
+    await page.evaluate(() => (window as any).__flapHappy.app.setWsgOfferFrom({ missing: [], changed: [
+      { id: 'as33-18-gf', differences: ['transition speeds', 'Vne'], items: [
+        { key: 'speed:2:no', group: 'transition speeds', title: 'Transition 20 -> 30', rows: [
+          { name: 'No ballast', yours: { t: 'kt', v: 80 }, wsg: { t: 'kt', v: 82.5 } }] },
+        { key: 'speed:2:max', group: 'transition speeds', title: 'Transition 20 -> 30', rows: [
+          { name: 'Max ballast', yours: { t: 'kt', v: null }, wsg: { t: 'kt', v: 90 } }] },
+        { key: 'vne', group: 'Vne', title: 'VNE', rows: [{ name: 'VNE (TAS)', yours: { t: 'kt', v: 150 }, wsg: { t: 'kt', v: 155 } }] },
+        { key: 'bad', title: 42 }] },
+      { id: 'js3-18-md', differences: ['Vne'] }] }));
+    // Closed by default: the short description and a way to open the list, and only for the profile that has one.
+    expect(await page.locator('.fh-wsg-toggle').count()).toBe(1);
+    expect(await page.locator('.fh-wsg-toggle').textContent()).toBe('Show details');
+    expect(await page.locator('.fh-wsg-diff').count()).toBe(0);
+    await page.click('.fh-wsg-toggle');
+    expect(await page.locator('.fh-wsg-toggle >> nth=0').textContent()).toBe('Hide details');
+    expect(await page.locator('.fh-wsg-diff').count()).toBe(3); // the malformed entry is dropped
+    expect(await page.locator('.fh-wsg-pick:checked').count()).toBe(3);
+    // Each difference is its own line, with one value and its own switch.
+    expect(await page.locator('.fh-wsg-diff .fh-wsg-diffrow').count()).toBe(3);
+    expect(await page.locator('.fh-wsg-diff:has(.fh-wsg-diffrow)').count()).toBe(3);
+    const text = await page.locator('.fh-wsg-details').textContent();
+    expect(text).toContain('Transition 20 -> 30');
+    expect(text).toContain('80 kt');
+    expect(text).toContain('82.5 kt');
+    expect(text).toContain('none');
+    expect(text).toContain('155 kt');
+    // Switching one off leaves the rest on and changes the button to say so.
+    await page.locator('.fh-wsg-pick[data-wsg="as33-18-gf|vne"]').locator('..').click();
+    // A mouse click does not leave a focus ring on the switch; moving with the keyboard does, and still toggles.
+    const ring = (key: string) => page.evaluate((k) => getComputedStyle(document.querySelector('.fh-wsg-pick[data-wsg="' + k + '"]')!.nextElementSibling!).outlineStyle, key);
+    expect(await ring('as33-18-gf|vne')).toBe('none');
+    await page.keyboard.press('Shift+Tab');
+    expect(await ring('as33-18-gf|speed:2:max')).toBe('solid');
+    await page.keyboard.press('Space');
+    expect(await page.locator('.fh-wsg-pick:checked').count()).toBe(1);
+    expect(await ring('as33-18-gf|speed:2:max')).toBe('solid');
+    await page.keyboard.press('Space');
+    expect(await page.locator('.fh-wsg-update-one >> nth=0').textContent()).toBe('Update selected');
+    expect(await page.locator('.fh-wsg-pick:checked').count()).toBe(2);
+    await page.click('.fh-wsg-update-one >> nth=0');
+    await page.waitForFunction(() => document.querySelectorAll('.fh-wsg-update-one').length === 1);
+    expect(calls).toEqual(['wsg:update:' + JSON.stringify([['as33-18-gf'], { 'as33-18-gf': ['speed:2:no', 'speed:2:max'] }])]);
+    // With nothing switched on there is nothing to update.
+    await page.evaluate(() => (window as any).__flapHappy.app.setWsgOfferFrom({ missing: [], changed: [
+      { id: 'as33-18-gf', differences: ['Vne'], items: [{ key: 'vne', group: 'Vne', title: 'VNE', rows: [{ name: 'VNE (TAS)', yours: { t: 'kt', v: 150 }, wsg: { t: 'kt', v: 155 } }] }] }] }));
+    await page.click('.fh-wsg-toggle');
+    await page.locator('.fh-wsg-pick').locator('..').click();
+    expect(await page.locator('.fh-wsg-update-one').isDisabled()).toBe(true);
+    await page.locator('.fh-wsg-pick').locator('..').click();
+    expect(await page.locator('.fh-wsg-update-one').isDisabled()).toBe(false);
+    expect(await page.locator('.fh-wsg-update-one').textContent()).toBe('Update');
+    await page.close();
+  });
+
+  it('keeps the update on offer and says what to change when the chosen differences do not fit together', async () => {
+    const page = await env.newPage('?seed=demo', { width: 1100, height: 1000 });
+    await page.evaluate(() => {
+      let n = 0;
+      (window as any).flapHappyBridge = { on() {}, invoke: async (c: string, ids?: string[]) => {
+        if (c !== 'wsg:update') return undefined;
+        n++;
+        return n === 1
+          ? { updated: [], rejected: [{ id: 'as33-18-gf', problems: ['T4 69.6 kt must be above T3 (No ballast) 75 kt'] }] }
+          : { updated: ids ?? [], rejected: [] };
+      } };
+    });
+    await page.click('.fh-cog');
+    await page.waitForSelector('.fh-wsgoffer', { state: 'attached' });
+    await page.evaluate(() => (window as any).__flapHappy.app.setWsgOfferFrom({ missing: [], changed: [
+      { id: 'as33-18-gf', differences: ['transition speeds'], items: [
+        { key: 'speed:3:no', group: 'transition speeds', title: 'Transition 3', rows: [{ name: 'No ballast', yours: { t: 'kt', v: 59.4 }, wsg: { t: 'kt', v: 75 } }] }] },
+      { id: 'js3-18-md', differences: ['Vne'] }] }));
+    expect(await page.locator('.fh-wsg-problem').count()).toBe(0);
+    await page.click('.fh-wsg-update-one >> nth=0');
+    await page.waitForSelector('.fh-wsg-problem');
+    // Still on offer, with the reason, and nothing was applied.
+    expect(await page.locator('.fh-wsg-update-one').count()).toBe(2);
+    const msg = await page.locator('.fh-wsg-problem').textContent();
+    expect(msg).toContain('Not updated');
+    expect(msg).toContain('must be above');
+    // A later update that works clears the message.
+    await page.click('.fh-wsg-update-one >> nth=0');
+    await page.waitForFunction(() => !document.querySelector('.fh-wsg-problem'));
+    expect(await page.locator('.fh-wsg-update-one').count()).toBe(1);
     await page.close();
   });
 
