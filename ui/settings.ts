@@ -10,7 +10,8 @@ import {
   rowForHandle,
   transitionName,
 } from '../core/profile';
-import { formatSpeedField, heightToMetres, heightUnitLabel, metresToHeight, unitLabel, unitToKnots, type SpeedUnit, type WeightUnit, type WindUnit, formatWeightField, weightToKilograms, kilogramsToWeight } from '../core/units';
+import type { WsgDifference, WsgValue } from '../core/wsg';
+import { knotsToUnit, formatSpeedField, heightToMetres, heightUnitLabel, metresToHeight, unitLabel, unitToKnots, type SpeedUnit, type WeightUnit, type WindUnit, formatWeightField, weightToKilograms, kilogramsToWeight } from '../core/units';
 import { MAX_LABEL_CHARS, validateProfile } from '../core/validate';
 import { deriveLink } from '../core/display-model';
 import { canSaveWeightMode, liveWeight, profileForWeightMode, weightModeForProfile, type WeightMode } from '../core/weight';
@@ -28,7 +29,7 @@ export interface ImportDraft {
 type Field = HTMLInputElement | HTMLSelectElement;
 
 const WSG_UPDATE_TOOLTIP =
-  'Updating replaces the flap names, transition speeds, hidden transitions, weights and Vne and stall speeds with the We Sim Glide values. The current version will be kept as a separate profile with .bak and the date and time in its name, which you can open from the profile list.';
+  'Updating replaces the flap names, transition speeds, hidden transitions, weights and Vne and stall speeds with the We Sim Glide values. The current version will be kept in the profiles folder as a copy named like as33-18-gf.json.20261205-090807.bak (the date and time are added); it is not shown in the profile list.';
 
 export class SettingsView {
   readonly el: HTMLElement;
@@ -57,6 +58,9 @@ export class SettingsView {
   private profileHint: HTMLElement;
   private banner: HTMLElement;
   private wsgBox: HTMLElement;
+  /** Which offered profiles have their list of differences open, and which differences the pilot has unticked. */
+  private wsgOpen: Record<string, boolean> = {};
+  private wsgSkipped: Record<string, string[]> = {};
   private table: HTMLElement;
   private tools: HTMLElement;
   private panel: HTMLElement;
@@ -816,17 +820,61 @@ export class SettingsView {
         'aria-label': WSG_UPDATE_TOOLTIP,
         onclick: (e: Event) => e.stopPropagation(),
       }, 'i');
-    const wsgUpdateBtn = (label: string, cls: string, ids?: string[]) =>
+    const wsgUpdateBtn = (label: string, cls: string, ids?: string[], accepted?: Record<string, string[]>, disabled = false) =>
       h('button', {
         class: 'fh-btn ' + cls,
         type: 'button',
-        onclick: () => void app.updateFromWsg(ids),
+        disabled,
+        onclick: () => void app.updateFromWsg(ids, accepted),
       }, label);
-    const wsgChangedMsg = (id: string, differences: string[]) =>
+    // For "Update all": every profile with a list of differences passes the ones that are ticked.
+    const allPicks = (): Record<string, string[]> | undefined => {
+      const picks: Record<string, string[]> = {};
+      let any = false;
+      for (const c of changed) if (c.items && c.items.length) { picks[c.id] = ticked(c); any = true; }
+      return any ? picks : undefined;
+    };
+    // Forget choices for profiles that are no longer offered.
+    for (const id of Object.keys(this.wsgSkipped)) if (!changed.some(c => c.id === id)) delete this.wsgSkipped[id];
+    for (const id of Object.keys(this.wsgOpen)) if (!changed.some(c => c.id === id)) delete this.wsgOpen[id];
+    const ticked = (c: { id: string; items?: WsgDifference[] }): string[] => {
+      const skipped = this.wsgSkipped[c.id] ?? [];
+      const keys: string[] = [];
+      for (const i of c.items ?? []) if (skipped.indexOf(i.key) < 0) keys.push(i.key);
+      return keys;
+    };
+    const nothingTicked = changed.every(c => !!(c.items && c.items.length) && !ticked(c).length);
+    const wsgChangedMsg = (c: { id: string; differences: string[]; items?: WsgDifference[] }) =>
       h('div', { class: 'fh-importmsg' },
-        h('strong', null, profileLabel(id)),
-        ' differs from the We Sim Glide version (' + differences.join(', ') + '). ',
+        h('strong', null, profileLabel(c.id)),
+        ' differs from the We Sim Glide version (' + c.differences.join(', ') + '). ',
         wsgUpdateTipIcon());
+    // One profile: the row, then (when opened) each difference with a tick to take it or leave it.
+    const wsgChangedBlock = (c: { id: string; differences: string[]; items?: WsgDifference[] }) => {
+      const items = c.items ?? [];
+      const keys = ticked(c);
+      const update = wsgUpdateBtn(
+        items.length && keys.length < items.length ? 'Update selected' : 'Update', 'fh-wsg-update-one', [c.id],
+        items.length ? { [c.id]: keys } : undefined, items.length > 0 && !keys.length);
+      // "Show details" is a button beside Update, only for a profile that has a list of differences.
+      const toggle = items.length
+        ? h('button', {
+          type: 'button', class: 'fh-btn fh-wsg-toggle', 'aria-expanded': this.wsgOpen[c.id] ? 'true' : 'false',
+          onclick: () => { this.wsgOpen[c.id] = !this.wsgOpen[c.id]; this.renderWsgOffer(); },
+        }, this.wsgOpen[c.id] ? 'Hide details' : 'Show details')
+        : null;
+      const row = h('div', { class: 'fh-wsgrow' }, wsgChangedMsg(c), toggle, update);
+      // An update that would break the profile is not applied; say which selections to change.
+      const problems = app.wsgProblems[c.id] ?? [];
+      const problem = problems.length
+        ? h('div', { class: 'fh-wsg-problem', role: 'alert' },
+          'Not updated: these selections do not work together. Change them and try again. ' + problems.join('; ') + '.')
+        : null;
+      if (!items.length || !this.wsgOpen[c.id]) return h('div', { class: 'fh-wsgitem' }, row, problem);
+      // Open: the line down the left covers the profile row as well as its differences.
+      return h('div', { class: 'fh-wsgitem open' }, row, problem,
+        h('div', { class: 'fh-wsg-details' }, ...items.map(item => this.wsgDifferenceBlock(c.id, item))));
+    };
     if (total === 1 && missing.length === 1) {
       this.wsgBox.appendChild(h('div', { class: 'fh-importbox' },
         h('div', { class: 'fh-importtitle' }, 'New profile available from We Sim Glide'),
@@ -844,12 +892,44 @@ export class SettingsView {
       ...missing.map(id => h('div', { class: 'fh-wsgrow' },
         h('div', { class: 'fh-importmsg' }, h('strong', null, profileLabel(id)), ' is not in your profile folder.'),
         h('button', { class: 'fh-btn fh-wsg-add-one', type: 'button', onclick: () => void app.acceptWsgOffer([id]) }, 'Add'))),
-      ...changed.map(c => h('div', { class: 'fh-wsgrow' },
-        wsgChangedMsg(c.id, c.differences),
-        wsgUpdateBtn('Update', 'fh-wsg-update-one', [c.id]))),
+      ...changed.map(c => wsgChangedBlock(c)),
       h('div', { class: 'fh-importbtns' }, decline,
         missing.length > 1 ? h('button', { class: 'fh-btn fh-wsg-add', type: 'button', onclick: () => void app.acceptWsgOffer() }, 'Add all') : null,
-        changed.length > 1 ? wsgUpdateBtn('Update all', 'fh-wsg-update') : null)));
+        changed.length > 1 ? wsgUpdateBtn('Update all', 'fh-wsg-update', undefined, allPicks(), nothingTicked) : null)));
+  }
+
+  /** One difference: a tick to take it, what it is, and your value beside the We Sim Glide one. */
+  private wsgDifferenceBlock(id: string, item: WsgDifference): HTMLElement {
+    const on = (this.wsgSkipped[id] ?? []).indexOf(item.key) < 0;
+    const box = h('input', {
+      type: 'checkbox', class: 'fh-wsg-pick', 'data-wsg': id + '|' + item.key, checked: on, 'aria-label': item.title,
+      onchange: (e: Event) => {
+        const skipped = (this.wsgSkipped[id] ?? []).filter(k => k !== item.key);
+        if (!(e.target as HTMLInputElement).checked) skipped.push(item.key);
+        this.wsgSkipped[id] = skipped;
+        this.renderWsgOffer();
+        this.wsgBox.querySelector<HTMLInputElement>('input[data-wsg="' + id + '|' + item.key + '"]')?.focus();
+      },
+    });
+    // Everything on one line: the switch, what it is, then each value as yours -> We Sim Glide's.
+    return h('div', { class: 'fh-wsg-diff' },
+      h('label', { class: 'fh-slide' }, box, h('span', { class: 'fh-slidetrack' }, h('span', { class: 'fh-slideknob' }))),
+      h('span', { class: 'fh-wsg-difftitle' }, item.title),
+      ...item.rows.map(r => h('span', { class: 'fh-wsg-diffrow' },
+        h('span', { class: 'fh-wsg-rowname' }, r.name),
+        h('span', { class: 'fh-wsg-yours' }, this.wsgValue(r.yours)),
+        h('span', { class: 'fh-wsg-arrow', 'aria-hidden': 'true' }, '\u2192'),
+        h('span', { class: 'fh-wsg-theirs' }, this.wsgValue(r.wsg)))));
+  }
+
+  /** A difference value in the pilot's own speed and weight units. */
+  private wsgValue(v: WsgValue): string {
+    if (v.v === null) return 'none';
+    if (typeof v.v !== 'number') return String(v.v);
+    const two = (n: number) => String(Math.round(n * 100) / 100);
+    if (v.t === 'kt') { const u = this.app.displayUnits.units; return two(knotsToUnit(v.v, u)) + ' ' + unitLabel(u); }
+    if (v.t === 'kg') { const u = this.app.displayUnits.weight_unit; return two(kilogramsToWeight(v.v, u)) + ' ' + u; }
+    return String(v.v);
   }
 
   /** The profile folder changed outside the editor: refresh the profile picker. */
