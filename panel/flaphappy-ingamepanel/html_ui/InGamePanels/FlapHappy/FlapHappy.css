@@ -14,20 +14,27 @@ ingame-ui#FlapHappyPanel {
   width: 100% !important;
   height: 100% !important;
 }
-/* The header is a transparent layer over the whole panel, so dragging anywhere moves the window.
-   It starts 6px down so the strip along the top edge keeps its resize cursor and click. */
+/* Default to a dedicated drag strip: an older app or a manual ballast slider needs iframe input.
+   Leave the top 6px available for the resize handle. */
 ingame-ui#FlapHappyPanel ingame-ui-header {
   position: absolute !important;
   left: 0;
   right: 0;
   top: 6px;
-  bottom: 0;
-  min-height: 0 !important;
-  max-height: none !important;
+  height: 10px !important;
+  min-height: 10px !important;
+  max-height: 10px !important;
   margin: 0;
   z-index: 10;
   background: transparent;
   overflow: hidden;
+}
+/* A verified display-only profile can use the full transparent drag surface. */
+ingame-ui#FlapHappyPanel.fh-drag-anywhere ingame-ui-header {
+  bottom: 0;
+  height: auto !important;
+  min-height: 0 !important;
+  max-height: none !important;
 }
 ingame-ui#FlapHappyPanel ingame-ui-header .title,
 ingame-ui#FlapHappyPanel ingame-ui-header .action-list {

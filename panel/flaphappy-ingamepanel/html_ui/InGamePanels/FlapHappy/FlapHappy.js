@@ -110,10 +110,13 @@ function fhReadPanelSettings(panel, generation) {
             if (!panel.panelActive || generation !== panel._fhCameraGeneration) return;
             // An unavailable app does not cancel an explicit preference. Camera
             // checks remain independent, so cockpit return still restores it.
+            var dragAnywhere = false;
             if (xhr.status === 200) try {
                 var payload = JSON.parse(xhr.responseText);
                 if (typeof payload.autoHideExternal === 'boolean') panel._fhAutoHide = payload.autoHideExternal;
+                dragAnywhere = payload.manualBallast === false;
             } catch (e) { }
+            if (panel.ingameUi) panel.ingameUi.classList.toggle('fh-drag-anywhere', dragAnywhere);
             fhCameraVisibility(panel);
         };
         xhr.open('GET', 'http://127.0.0.1:' + FH_PORT + '/panel-settings', true);
@@ -139,7 +142,7 @@ function fhStopCamera(panel) {
     var request = panel._fhSettingsRequest;
     panel._fhSettingsRequest = null;
     if (request) try { request.abort(); } catch (e) { }
-    if (panel.ingameUi) panel.ingameUi.classList.remove('fh-external-hidden');
+    if (panel.ingameUi) { panel.ingameUi.classList.remove('fh-external-hidden'); panel.ingameUi.classList.remove('fh-drag-anywhere'); }
 }
 
 class IngamePanelFlapHappy extends TemplateElement {

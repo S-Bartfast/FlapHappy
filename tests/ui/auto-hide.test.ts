@@ -4,6 +4,20 @@ import {startEnv,type Env} from './browser-env';
 let env:Env;beforeAll(async()=>{env=await startEnv();});afterAll(async()=>{expect(env.errors).toEqual([]);await env.close();});
 const base='panel/flaphappy-ingamepanel/html_ui/InGamePanels/FlapHappy/';
 describe('actual toolbar wrapper with mocked MSFS camera',()=>{
+ it('allows the ballast iframe to receive input unless a display-only profile enables full drag',async()=>{
+  const page=await env.newPage('?seed=none',{width:320,height:160});
+  await page.setContent('<style>ingame-ui{position:relative}</style><ingame-ui id="FlapHappyPanel"><ingame-ui-header></ingame-ui-header><div id="FlapHappyWrap"><iframe id="FlapHappyFrame" srcdoc="<button id=ballast style=\'position:absolute;top:65px;left:40px;width:100px;height:30px\'>Ballast</button>"></iframe></div></ingame-ui>');
+  await page.addStyleTag({content:readFileSync(base+'FlapHappy.css','utf8')});
+  const box=(await page.locator('#FlapHappyFrame').boundingBox())!;
+  const hit=()=>page.evaluate(({x,y})=>document.elementFromPoint(x,y)?.tagName,{x:box.x+75,y:box.y+80});
+  expect(await hit()).toBe('IFRAME');
+  await page.frameLocator('#FlapHappyFrame').locator('#ballast').click();
+  await page.locator('#FlapHappyPanel').evaluate(el=>el.classList.add('fh-drag-anywhere'));
+  expect(await hit()).toBe('INGAME-UI-HEADER');
+  await page.locator('#FlapHappyPanel').evaluate(el=>el.classList.remove('fh-drag-anywhere'));
+  expect(await hit()).toBe('IFRAME');
+  await page.close();
+ });
  it('hides and restores without unloading the iframe, keeps known preference on a failed request, ignores unknown state',async()=>{
   const page=await env.newPage('?seed=none');
   await page.route('http://127.0.0.1:47321/**',route=>route.fulfill({status:200,contentType:'text/html',body:'<html><body>Fixture panel</body></html>'}));
