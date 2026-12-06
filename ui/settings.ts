@@ -8,13 +8,16 @@ import {
   moveLabel,
   profileLabel,
   rowForHandle,
+  sanitizeId,
   transitionName,
+  uniqueId,
 } from '../core/profile';
 import type { WsgDifference, WsgValue } from '../core/wsg';
 import { knotsToUnit, formatSpeedField, heightToMetres, heightUnitLabel, metresToHeight, unitLabel, unitToKnots, type SpeedUnit, type WeightUnit, type WindUnit, formatWeightField, weightToKilograms, kilogramsToWeight } from '../core/units';
 import { MAX_LABEL_CHARS, validateProfile } from '../core/validate';
 import { deriveLink } from '../core/display-model';
 import { canSaveWeightMode, liveWeight, profileForWeightMode, weightModeForProfile, type WeightMode } from '../core/weight';
+import { presetById } from '../profiles';
 import { clear, fmtNum, h, numberOrNull, setText, toggleClass } from './dom';
 import type { App } from './app';
 import type { PanelInstallStatus,PanelInstallResult,PanelDestination } from '../core/panel-install';
@@ -55,6 +58,7 @@ export class SettingsView {
   private profileRow: HTMLElement;
   private saveBar: HTMLElement;
   private profileStatus: HTMLElement;
+  private profileTitleName: HTMLElement;
   private profileHint: HTMLElement;
   private banner: HTMLElement;
   private wsgBox: HTMLElement;
@@ -80,6 +84,8 @@ export class SettingsView {
     this.profileRow = h('div', { class: 'fh-profilerow' });
     // Shown in the title only while the section is collapsed (see styles.css).
     this.profileStatus = h('span', { class: 'fh-profile-status' });
+    // The open profile's name, between "Profile" and its status, so it can be read with the section collapsed.
+    this.profileTitleName = h('span', { class: 'fh-profile-title-name' });
     this.table = h('div', { class: 'fh-table' });
     this.tools = h('div', { class: 'fh-tools' });
     this.panel = h('div', { class: 'fh-subpanel' });
@@ -90,7 +96,7 @@ export class SettingsView {
     this.saveBar = h('span', { class: 'fh-savebar' }, this.saveState, this.saveBtn);
     this.profileBody = h('div', { class: 'fh-section-body' }, this.profileRow, this.table, this.tools, this.panel, this.validBox);
     this.profileHint = h('div', { class: 'fh-pbar-hint' });
-    const profileTitle = h('summary', null, 'Profile', this.profileStatus, app.info.mainWindow ? this.saveBar : null);
+    const profileTitle = h('summary', null, 'Profile', this.profileTitleName, this.profileStatus, app.info.mainWindow ? this.saveBar : null);
     const profileDetails = h('details', { class: 'fh-details fh-profile-details', open: app.settings.ui.profile_section_open }, profileTitle, this.profileBody) as HTMLDetailsElement;
     const optionsDetails = h('details', { class: 'fh-details fh-options-details', open: app.settings.ui.settings_section_open }, h('summary', null, 'Settings'), this.optionsBody) as HTMLDetailsElement;
     for (const [details, key] of [[optionsDetails, 'settings_section_open'], [profileDetails, 'profile_section_open']] as const) {
@@ -294,7 +300,8 @@ export class SettingsView {
     const weight = app.displayUnits.weight_unit;
     const weightBtn = (id: WeightUnit) => h('button', { class: 'fh-btn fh-unitbtn' + (weight === id ? ' on' : ''), type: 'button', 'data-weight-unit': id, disabled: app.launchUnits.weight_unit !== undefined, onclick: () => { app.setWeightUnit(id); this.renderProfileBar(); this.renderTable(); this.updateFieldStates(); this.updateLive(); } }, id);
     const windBtn = (id: WindUnit, label: string) => h('button', { class: 'fh-btn fh-unitbtn' + (app.displayUnits.wind_unit === id ? ' on' : ''), type: 'button', disabled: app.launchUnits.wind_unit !== undefined, onclick: () => { app.setWindUnit(id); this.renderProfileBar(); } }, label);
-    const shown = this.draft ? h('span', { class: 'fh-profilename' }, profileLabel(this.draft.id)) : null;
+    const shown = this.profileChooser();
+    setText(this.profileTitleName, this.draft ? profileLabel(this.draft.id) : '');
     const u = app.settings.ui;
     const sw = (cls: string, on: boolean, label: string, set: (v: boolean) => void, enabled = true) =>
       h('label', { class: 'fh-slide' + (enabled ? '' : ' off') }, h('input', { type: 'checkbox', class: cls, 'aria-label': label, checked: on, disabled: !enabled, onchange: (e: Event) => set((e.target as HTMLInputElement).checked) }), h('span', { class: 'fh-slidetrack' }, h('span', { class: 'fh-slideknob' })));
@@ -303,7 +310,9 @@ export class SettingsView {
       // Only the desktop app fetches profiles, and only at startup.
       app.info.mainWindow ? this.wsgStartupRow(row, sw) : null);
     this.saveAsBtn = files ? h('button', { class: 'fh-btn fh-saveas', type: 'button', disabled: !canSaveWeightMode(this.draft, this.weightMode), onclick: () => void this.saveAs() }, 'Save As...') as HTMLButtonElement : null;
-    const profile = h('div', { class: 'fh-prow' }, h('label', null, 'Profile'), shown, files ? h('button', { class: 'fh-btn fh-open', type: 'button', onclick: () => void this.openFile() }, 'Open...') : null, this.saveAsBtn, app.host.capabilities.openFolder ? h('button', { class: 'fh-btn', type: 'button', onclick: () => app.host.openProfilesFolder() }, 'Open profiles folder') : null);
+    const stored = this.draft ? this.draft.id : '';
+    const canDelete = !!stored && app.metas.some((m) => m.id === stored);
+    const profile = h('div', { class: 'fh-prow' }, h('label', null, 'Profile'), shown, files ? h('button', { class: 'fh-btn fh-open', type: 'button', onclick: () => void this.openFile() }, 'Open...') : null, this.saveAsBtn, canDelete ? h('button', { class: 'fh-btn fh-delete', type: 'button', onclick: () => this.askDelete(stored) }, 'Delete') : null, app.host.capabilities.openFolder ? h('button', { class: 'fh-btn', type: 'button', onclick: () => app.host.openProfilesFolder() }, 'Open profiles folder') : null);
     this.optionsBody.appendChild(toggles);
     if (Object.keys(app.launchUnits).length) this.optionsBody.appendChild(h('div', { class: 'fh-hint' }, 'Launch-supplied units are locked for this session. Your standalone preferences are retained.'));
     this.profileRow.appendChild(profile);
@@ -311,6 +320,68 @@ export class SettingsView {
     if (!this.draft) {
       this.profileHint.appendChild(h('div', { class: 'fh-hint' }, 'No profile yet. Open a profile file to start.'));
     }
+  }
+
+  /** Dropdown of the stored profiles, like the Demo's. Null when there is nothing to choose and nothing open. */
+  private profileChooser(): HTMLElement | null {
+    const ids: string[] = [];
+    for (const m of this.app.metas) ids.push(m.id);
+    const current = this.draft ? this.draft.id : '';
+    // An open profile that is not saved in the folder yet still has to be shown.
+    if (current && ids.indexOf(current) < 0) ids.push(current);
+    if (!ids.length) return null;
+    const sel = h('select', { class: 'fh-select fh-profilename', 'aria-label': 'Profile', onchange: () => this.chooseProfile(sel.value) },
+      ...(current ? [] : [h('option', { value: '' }, 'No Profile')]),
+      ...ids.map((id) => h('option', { value: id }, profileLabel(id)))) as HTMLSelectElement;
+    sel.value = current;
+    return sel;
+  }
+
+  /** Switch to a stored profile. Unsaved edits are only dropped after the pilot agrees. */
+  private chooseProfile(id: string): void {
+    if (!id || (this.draft && id === this.draft.id)) return;
+    const open = async (): Promise<void> => {
+      this.closeImport();
+      await this.app.activate(id, true);
+      if (this.app.profile && this.app.profile.id === id) this.setDraft(cloneProfile(this.app.profile));
+      else this.renderProfileBar();
+    };
+    this.openUnlessUnsaved(id, open);
+  }
+
+  /** Asks before removing a stored profile. */
+  private askDelete(id: string): void {
+    this.closeImport();
+    toggleClass(this.banner, 'on', true);
+    const name = profileLabel(id);
+    const notes: string[] = ['This removes "' + name + '" from your profiles folder.'];
+    if (this.app.info.platform !== 'browser') notes.push('A copy is kept in the folder as ' + name + '.json.deleted.bak, so it can be restored by renaming it.');
+    if (presetById(id)) notes.push('It is a built-in profile, so it will be added again the next time Flap Happy starts.');
+    this.banner.appendChild(
+      h('div', { class: 'fh-importbox' },
+        h('div', { class: 'fh-importtitle' }, 'Delete "' + name + '"?'),
+        h('div', { class: 'fh-importmsg' }, notes.join(' ')),
+        h('div', { class: 'fh-importbtns' },
+          h('button', { class: 'fh-btn fh-discard', type: 'button', onclick: () => this.closeImport() }, 'Cancel'),
+          h('button', { class: 'fh-btn fh-delete-confirm', type: 'button', onclick: async () => {
+            await this.app.deleteProfile(id);
+            this.closeImport();
+            this.setDraft(this.app.profile ? cloneProfile(this.app.profile) : null);
+          } }, 'Delete'))));
+  }
+
+  /** Runs `open` at once, or after the pilot agrees to lose edits that have not been saved. */
+  private openUnlessUnsaved(id: string, open: () => Promise<void>): void {
+    if (!this.dirty && !this.app.unsaved) { void open(); return; }
+    this.closeImport();
+    toggleClass(this.banner, 'on', true);
+    this.banner.appendChild(
+      h('div', { class: 'fh-importbox' },
+        h('div', { class: 'fh-importtitle' }, 'Discard unsaved changes?'),
+        h('div', { class: 'fh-importmsg' }, 'Opening "' + profileLabel(id) + '" will lose the changes you have not saved.'),
+        h('div', { class: 'fh-importbtns' },
+          h('button', { class: 'fh-btn fh-discard', type: 'button', onclick: () => { this.closeImport(); this.renderProfileBar(); } }, 'Keep editing'),
+          h('button', { class: 'fh-btn fh-accept', type: 'button', onclick: () => void open() }, 'Discard changes'))));
   }
 
   private fieldInput(path: string, value: string, opts: { cls?: string; placeholder?: string; type?: string; step?: string; onInput: (text: string) => void; label?: string }): HTMLInputElement {
@@ -950,26 +1021,49 @@ export class SettingsView {
         h('div', { class: 'fh-importbtns' }, h('button', { class: 'fh-btn', type: 'button', onclick: () => this.closeImport() }, 'Dismiss'))));
       return;
     }
+    // A readable file opens straight away, with no "Open X?" question. Only unsaved edits ask first.
     const p = imp.profile;
-    const v = imp.validation;
-    const summary = v && v.ok ? 'valid' + (v.warnings.length ? ` (${v.warnings.length} warnings)` : '') : `incomplete (${v ? v.errors.length : '?'} errors, can still be accepted as a draft)`;
+    const taken: string[] = [];
+    for (const m of this.app.metas) taken.push(m.id);
+    // A file must never silently stand in for a profile that is already in the folder.
+    if (taken.indexOf(p.id) >= 0) { this.askNewName(p, imp.name, taken); return; }
+    this.closeImport();
+    this.openUnlessUnsaved(p.id, () => this.openImported(p));
+  }
+
+  /** Saves a profile that is not in the folder yet and makes it the one being edited. */
+  private async openImported(p: Profile): Promise<void> {
+    await this.app.store.save(p);
+    await this.app.refreshMetas();
+    await this.app.activate(p.id, true);
+    this.closeImport();
+    if (this.app.profile) this.setDraft(cloneProfile(this.app.profile));
+  }
+
+  /** The file's profile name is already in the folder: say so and suggest another. */
+  private askNewName(p: Profile, fileName: string, taken: string[]): void {
+    this.closeImport();
+    toggleClass(this.banner, 'on', true);
+    const input = h('input', { class: 'fh-in fh-rename', type: 'text', value: uniqueId(p.id, taken), 'aria-label': 'New profile name' }) as HTMLInputElement;
+    const problem = h('div', { class: 'fh-importmsg fh-rename-problem' });
+    const go = (): void => {
+      const id = sanitizeId(input.value);
+      if (!id) { setText(problem, 'Enter a name for the profile.'); return; }
+      if (taken.indexOf(id) >= 0) { setText(problem, 'A profile named "' + id + '" already exists too. Try another name.'); return; }
+      this.openUnlessUnsaved(id, () => this.openImported({ ...p, id }));
+    };
+    input.onkeydown = (e: KeyboardEvent) => { if (e.key === 'Enter') go(); };
     this.banner.appendChild(
       h('div', { class: 'fh-importbox' },
-        h('div', { class: 'fh-importtitle' }, 'Open "' + profileLabel(p.id) + '"?'),
-        h('div', { class: 'fh-importmsg' }, 'From ' + imp.name + ': ' + summary + '.'),
+        h('div', { class: 'fh-importtitle' }, 'A profile for "' + profileLabel(p.id) + '" already exists'),
+        h('div', { class: 'fh-importmsg' }, 'Your profiles folder already has "' + profileLabel(p.id) + '". To open ' + fileName + ' as well, give it a different name:'),
+        input,
+        problem,
         h('div', { class: 'fh-importbtns' },
-          h('button', { class: 'fh-btn fh-discard', type: 'button', onclick: () => this.closeImport() }, 'Discard'),
-          h('button', { class: 'fh-btn fh-accept', type: 'button', onclick: async () => {
-            const known = this.app.metas.some((m) => m.id === p.id);
-            if (!known) {
-              await this.app.store.save(p);
-              await this.app.refreshMetas();
-            }
-            await this.app.activate(p.id, true);
-            this.closeImport();
-            if (this.app.profile) this.setDraft(cloneProfile(this.app.profile));
-          } }, 'Accept'))),
-    );
+          h('button', { class: 'fh-btn fh-discard', type: 'button', onclick: () => this.closeImport() }, 'Cancel'),
+          h('button', { class: 'fh-btn fh-accept fh-rename-go', type: 'button', onclick: go }, 'Open with this name'))));
+    input.focus();
+    input.select();
   }
 
   private closeImport(): void {

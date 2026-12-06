@@ -11,10 +11,10 @@ it('imports the actual fetched Blanik JSON and renders Partial without shortenin
   const page = await env.newPage('?seed=demo', { width: 820, height: 900 });
   try {
     await page.evaluate(t => (window as any).__flapHappy.app.importText(t, 'l13-tc.json'), text);
-    await page.waitForSelector('.fh-settings .fh-importbox');
-    expect(await page.locator('.fh-settings .fh-importbox').textContent()).toContain('valid');
-    await page.click('.fh-settings .fh-accept');
-    await page.waitForFunction(() => document.querySelector('.fh-settings .fh-profilename')?.textContent === 'l13-tc');
+    // The Demo folder already has l13-tc, so the file is offered under a different name.
+    await page.waitForSelector('.fh-settings .fh-rename');
+    await page.click('.fh-settings .fh-rename-go');
+    await page.waitForFunction(() => (document.querySelector('.fh-settings .fh-profilename') as HTMLSelectElement | null)?.value === 'l13-tc-2');
     expect(await page.locator('[data-path="flaps[1].label"]').inputValue()).toBe('Partial');
     await page.click('.fh-back');
     await page.evaluate(() => {
