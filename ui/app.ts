@@ -33,6 +33,9 @@ export interface AppDeps {
 
 const SAVE_DEBOUNCE_MS = 500;
 
+/** Profiles We Sim Glide offers: ones the folder lacks, and ones whose WSG-supplied data differs. */
+export interface WsgOffer { missing: string[]; changed: { id: string; differences: string[] }[] }
+
 export class App {
   settings: Settings = defaultSettings();
   launchUnits: DisplayUnitOverrides = {};
@@ -133,8 +136,8 @@ export class App {
     const mainBridge = this.deps.info.mainWindow ? window.flapHappyBridge : undefined;
     if (mainBridge) {
       mainBridge.on('panel:session', value => this.receiveSession(value as ActiveSession));
-      mainBridge.on('wsg:offer', value => this.setWsgOffer(Array.isArray(value) ? value.filter(v => typeof v === 'string') : []));
-      void mainBridge.invoke('wsg:pending').then(v => { if (Array.isArray(v) && v.length) this.setWsgOffer(v as string[]); }).catch(() => undefined);
+      mainBridge.on('wsg:offer', value => this.setWsgOfferFrom(value));
+      void mainBridge.invoke('wsg:pending').then(v => this.setWsgOfferFrom(v)).catch(() => undefined);
       this.receiveSession(await mainBridge.invoke('panel:getSession') as ActiveSession);
     } else {
       const id = selectProfileId(this.metas, this.settings, null);
@@ -155,43 +158,68 @@ export class App {
     if (this.deps.info.mainWindow || !this.profile) this.openSettings();
   }
 
-  /** Whether the installed in-sim panel is older than the bundled one. */
-  /** Ids of WSG profiles offered to the pilot but not yet added. */
-  wsgOffer: string[] = [];
+  /** What We Sim Glide has offered and the pilot has not yet accepted or declined. */
+  wsgOffer: WsgOffer = { missing: [], changed: [] };
 
-  setWsgOffer(ids: string[]): void {
-    this.wsgOffer = ids;
+  setWsgOffer(missing: string[], changed: WsgOffer['changed'] = []): void {
+    this.wsgOffer = { missing, changed };
     this.settingsView?.renderWsgOffer();
   }
 
   /** Adds the named offered profiles, or all of them, to the profile folder; they are fetched already but written only now. */
   async acceptWsgOffer(ids?: string[]): Promise<void> {
     const added = await window.flapHappyBridge?.invoke('wsg:add', ids) as string[] | undefined;
-    this.wsgOffer = ids ? this.wsgOffer.filter(id => !ids.includes(id)) : [];
+    this.wsgOffer = { ...this.wsgOffer, missing: ids ? this.wsgOffer.missing.filter(id => !ids.includes(id)) : [] };
     await this.refreshMetas();
     this.settingsView?.renderWsgOffer();
     if (added?.length) this.settingsView?.profilesChanged();
   }
 
-  /** The same check as at startup. Resolves with the ids now on offer, or an error message. */
-  async checkWsgNow(): Promise<{ offered: string[]; error: string | null }> {
+  /** Replaces the WSG-supplied data in the named profiles, or all differing ones, with We Sim Glide's. */
+  async updateFromWsg(ids?: string[]): Promise<void> {
+    const bridge = window.flapHappyBridge;
+    const updated = await bridge?.invoke('wsg:update', ids) as string[] | undefined;
+    this.wsgOffer = { ...this.wsgOffer, changed: this.wsgOffer.changed.filter(c => !(updated ?? []).includes(c.id)) };
+    if (updated?.length && this.deps.info.mainWindow && bridge) this.receiveSession(await bridge.invoke('panel:getSession') as ActiveSession);
+    await this.refreshMetas();
+    this.settingsView?.renderWsgOffer();
+    if (updated?.length) this.settingsView?.profilesChanged();
+  }
+
+  /** The same check as at startup. Resolves with how many profiles are new or differ, or an error message. */
+  async checkWsgNow(): Promise<{ missing: number; changed: number; error: string | null }> {
     try {
-      const r = await window.flapHappyBridge?.invoke('wsg:check') as { offered?: unknown; error?: unknown } | undefined;
-      const offered = Array.isArray(r?.offered) ? r.offered.filter((v): v is string => typeof v === 'string') : [];
+      const r = await window.flapHappyBridge?.invoke('wsg:check') as { missing?: unknown; changed?: unknown; error?: unknown } | undefined;
       const error = typeof r?.error === 'string' ? r.error : null;
-      if (!error) this.setWsgOffer(offered);
-      return { offered, error };
+      if (error) return { missing: 0, changed: 0, error };
+      const offer = await window.flapHappyBridge?.invoke('wsg:pending');
+      this.setWsgOfferFrom(offer);
+      return { missing: this.wsgOffer.missing.length, changed: this.wsgOffer.changed.length, error: null };
     } catch {
-      return { offered: [], error: 'Could not reach We Sim Glide' };
+      return { missing: 0, changed: 0, error: 'Could not reach We Sim Glide' };
     }
   }
 
+  /** Accepts the main process's offer payload, ignoring anything malformed. */
+  setWsgOfferFrom(value: unknown): void {
+    const v = (value && typeof value === 'object' ? value : {}) as { missing?: unknown; changed?: unknown };
+    const missing = Array.isArray(v.missing) ? v.missing.filter((x): x is string => typeof x === 'string') : [];
+    const changed: WsgOffer['changed'] = [];
+    for (const c of Array.isArray(v.changed) ? v.changed : []) {
+      const r = c as { id?: unknown; differences?: unknown };
+      if (typeof r?.id === 'string' && Array.isArray(r.differences))
+        changed.push({ id: r.id, differences: r.differences.filter((x): x is string => typeof x === 'string') });
+    }
+    this.setWsgOffer(missing, changed);
+  }
+
   async declineWsgOffer(): Promise<void> {
-    this.wsgOffer = [];
+    this.wsgOffer = { missing: [], changed: [] };
     this.settingsView?.renderWsgOffer();
     await window.flapHappyBridge?.invoke('wsg:decline');
   }
 
+  /** Whether the installed in-sim panel is older than the bundled one. */
   panelUpdatePending = false;
 
   setPanelUpdateIndicator(status: import('../core/panel-install').PanelInstallStatus): void {

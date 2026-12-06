@@ -14,8 +14,8 @@ import { PanelRuntime } from './panel-runtime';
 import { SimulatedSource, type SimControls } from '../adapters/simulated/simulated-source';
 import { startPanelServer } from './panel-server';
 import { installCockpitPanel, removeCockpitPanel, panelInstallStatus } from './panel-install';
-import type { ConvertedWsgProfile } from '../core/wsg';
-import { findMissingWsgProfiles, type WsgCatalogResult } from '../adapters/electron/wsg-catalog';
+import { applyWsgData, type ConvertedWsgProfile } from '../core/wsg';
+import { findWsgChanges, type WsgChange, type WsgCatalogResult } from '../adapters/electron/wsg-catalog';
 import { normalizePanelDestination } from '../core/panel-install';
 
 /** The only addresses the About section can open. */
@@ -64,28 +64,32 @@ let openingWindow: Promise<void> | null = null;
 let externalRequest: Promise<boolean> = Promise.resolve(false);
 /** Profiles converted from the WSG catalogue this session; kept so later steps can compare them. */
 let wsgCatalog: WsgCatalogResult | null = null;
-/** Converted WSG profiles with no file in the profile folder, waiting for the pilot to accept or decline. */
-let wsgOffer: ConvertedWsgProfile[] = [];
+/** What the pilot has been offered and not yet accepted or declined. */
+let wsgOffer: { missing: ConvertedWsgProfile[]; changed: WsgChange[] } = { missing: [], changed: [] };
+const wsgOfferSummary = () => ({ missing: wsgOffer.missing.map(p => p.id), changed: wsgOffer.changed.map(c => ({ id: c.converted.id, differences: c.differences })) });
 
 /**
  * Fetches the WSG catalogue and works out which profiles the folder lacks. Used at startup
  * and by "Check now". Nothing is written: missing profiles are offered to the pilot, who decides.
  */
-async function checkWsg(): Promise<{ offered: string[]; error: string | null }> {
-  if (cli.noWsgFetch) return { offered: [], error: 'Downloading is turned off for this session' };
+async function checkWsg(): Promise<{ missing: number; changed: number; error: string | null }> {
+  if (cli.noWsgFetch) return { missing: 0, changed: 0, error: 'Downloading is turned off for this session' };
   try {
-    const { missing, ...result } = await findMissingWsgProfiles(async () => (await store.list()).map(m => m.id));
+    const { missing, changed, ...result } = await findWsgChanges({
+      ids: async () => (await store.list()).map(m => m.id),
+      load: (id) => store.load(id),
+    });
     wsgCatalog = result;
-    wsgOffer = missing;
-    const offered = missing.map(p => p.id);
-    send('wsg:offer', offered);
-    console.log('WSG catalog revision ' + result.revision + ': converted ' + result.profiles.length + ' profile(s), offered ' +
-      (offered.length ? offered.join(', ') : 'none') +
+    wsgOffer = { missing, changed };
+    send('wsg:offer', wsgOfferSummary());
+    console.log('WSG catalog revision ' + result.revision + ': converted ' + result.profiles.length + ' profile(s), new: ' +
+      (missing.length ? missing.map(p => p.id).join(', ') : 'none') + ', differing: ' +
+      (changed.length ? changed.map(c => c.converted.id + ' (' + c.differences.join(', ') + ')').join('; ') : 'none') +
       (result.skipped.length ? ', skipped ' + result.skipped.map(s => s.key + ' (' + s.reason + ')').join(', ') : ''));
-    return { offered, error: null };
+    return { missing: missing.length, changed: changed.length, error: null };
   } catch (e) {
     console.warn('WSG catalog not loaded:', e instanceof Error ? e.message : e);
-    return { offered: [], error: 'Could not reach We Sim Glide' };
+    return { missing: 0, changed: 0, error: 'Could not reach We Sim Glide' };
   }
 }
 
@@ -311,17 +315,34 @@ function registerIpc(): void {
   ipcMain.handle('host:getExternalPanel', () => !!external && !external.isDestroyed());
   ipcMain.handle('host:setExternalPanel', (event, on: boolean) => event.sender === win?.webContents && typeof on === 'boolean' ? setExternalPanel(on) : false);
   ipcMain.handle('wsg:check', (e) => { assertMain(e); return checkWsg(); });
-  ipcMain.handle('wsg:pending', (e) => { assertMain(e); return wsgOffer.map(p => p.id); });
+  ipcMain.handle('wsg:pending', (e) => { assertMain(e); return wsgOfferSummary(); });
   ipcMain.handle('wsg:add', async (e, ids?: unknown) => {
     assertMain(e);
     // One named profile, or every offered profile when no list is given.
-    const chosen = Array.isArray(ids) ? wsgOffer.filter(p => ids.includes(p.id)) : wsgOffer;
+    const chosen = Array.isArray(ids) ? wsgOffer.missing.filter(p => ids.includes(p.id)) : wsgOffer.missing;
     const added = store.addMissing(chosen);
-    wsgOffer = wsgOffer.filter(p => !chosen.includes(p));
+    wsgOffer = { ...wsgOffer, missing: wsgOffer.missing.filter(p => !chosen.includes(p)) };
     if (added.length) await panelRuntime?.refresh();
     return added;
   });
-  ipcMain.handle('wsg:decline', (e) => { assertMain(e); wsgOffer = []; });
+  ipcMain.handle('wsg:update', async (e, ids?: unknown) => {
+    assertMain(e);
+    // Replace only the WSG-supplied data in the pilot's own file; the previous version is kept as a dated backup profile.
+    const chosen = Array.isArray(ids) ? wsgOffer.changed.filter(c => ids.includes(c.converted.id)) : wsgOffer.changed;
+    const updated: string[] = [];
+    for (const c of chosen) {
+      try {
+        const next = applyWsgData(await store.load(c.converted.id), c.converted.profile);
+        store.backupWithDate(c.converted.id);
+        await store.save(next);
+        updated.push(c.converted.id);
+      } catch (error) { console.warn('Could not update', c.converted.id, error instanceof Error ? error.message : error); }
+    }
+    wsgOffer = { ...wsgOffer, changed: wsgOffer.changed.filter(c => !updated.includes(c.converted.id)) };
+    if (updated.length) await panelRuntime?.refresh();
+    return updated;
+  });
+  ipcMain.handle('wsg:decline', (e) => { assertMain(e); wsgOffer = { missing: [], changed: [] }; });
   ipcMain.handle('host:openProfilesFolder', () => shell.openPath(store.profilesDir));
   ipcMain.handle('host:openLink', (event, target: unknown) => {
     if (!win || event.sender !== win.webContents) return;
