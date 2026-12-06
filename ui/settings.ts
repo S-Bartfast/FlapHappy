@@ -17,7 +17,6 @@ import { knotsToUnit, formatSpeedField, heightToMetres, heightUnitLabel, metresT
 import { MAX_LABEL_CHARS, validateProfile } from '../core/validate';
 import { deriveLink } from '../core/display-model';
 import { canSaveWeightMode, liveWeight, profileForWeightMode, weightModeForProfile, type WeightMode } from '../core/weight';
-import { presetById } from '../profiles';
 import { clear, fmtNum, h, numberOrNull, setText, toggleClass } from './dom';
 import type { App } from './app';
 import type { PanelInstallStatus,PanelInstallResult,PanelDestination } from '../core/panel-install';
@@ -310,9 +309,7 @@ export class SettingsView {
       // Only the desktop app fetches profiles, and only at startup.
       app.info.mainWindow ? this.wsgStartupRow(row, sw) : null);
     this.saveAsBtn = files ? h('button', { class: 'fh-btn fh-saveas', type: 'button', disabled: !canSaveWeightMode(this.draft, this.weightMode), onclick: () => void this.saveAs() }, 'Save As...') as HTMLButtonElement : null;
-    const stored = this.draft ? this.draft.id : '';
-    const canDelete = !!stored && app.metas.some((m) => m.id === stored);
-    const profile = h('div', { class: 'fh-prow' }, h('label', null, 'Profile'), shown, files ? h('button', { class: 'fh-btn fh-open', type: 'button', onclick: () => void this.openFile() }, 'Open...') : null, this.saveAsBtn, canDelete ? h('button', { class: 'fh-btn fh-delete', type: 'button', onclick: () => this.askDelete(stored) }, 'Delete') : null, app.host.capabilities.openFolder ? h('button', { class: 'fh-btn', type: 'button', onclick: () => app.host.openProfilesFolder() }, 'Open profiles folder') : null);
+    const profile = h('div', { class: 'fh-prow' }, h('label', null, 'Profile'), shown, files ? h('button', { class: 'fh-btn fh-open', type: 'button', onclick: () => void this.openFile() }, 'Open...') : null, this.saveAsBtn, app.host.capabilities.openFolder ? h('button', { class: 'fh-btn', type: 'button', onclick: () => app.host.openProfilesFolder() }, 'Open profiles folder') : null);
     this.optionsBody.appendChild(toggles);
     if (Object.keys(app.launchUnits).length) this.optionsBody.appendChild(h('div', { class: 'fh-hint' }, 'Launch-supplied units are locked for this session. Your standalone preferences are retained.'));
     this.profileRow.appendChild(profile);
@@ -347,27 +344,6 @@ export class SettingsView {
       else this.renderProfileBar();
     };
     this.openUnlessUnsaved(id, open);
-  }
-
-  /** Asks before removing a stored profile. */
-  private askDelete(id: string): void {
-    this.closeImport();
-    toggleClass(this.banner, 'on', true);
-    const name = profileLabel(id);
-    const notes: string[] = ['This removes "' + name + '" from your profiles folder.'];
-    if (this.app.info.platform !== 'browser') notes.push('A copy is kept in the folder as ' + name + '.json.deleted.bak, so it can be restored by renaming it.');
-    if (presetById(id)) notes.push('It is a built-in profile, so it will be added again the next time Flap Happy starts.');
-    this.banner.appendChild(
-      h('div', { class: 'fh-importbox' },
-        h('div', { class: 'fh-importtitle' }, 'Delete "' + name + '"?'),
-        h('div', { class: 'fh-importmsg' }, notes.join(' ')),
-        h('div', { class: 'fh-importbtns' },
-          h('button', { class: 'fh-btn fh-discard', type: 'button', onclick: () => this.closeImport() }, 'Cancel'),
-          h('button', { class: 'fh-btn fh-delete-confirm', type: 'button', onclick: async () => {
-            await this.app.deleteProfile(id);
-            this.closeImport();
-            this.setDraft(this.app.profile ? cloneProfile(this.app.profile) : null);
-          } }, 'Delete'))));
   }
 
   /** Runs `open` at once, or after the pilot agrees to lose edits that have not been saved. */

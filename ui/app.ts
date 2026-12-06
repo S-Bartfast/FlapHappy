@@ -506,27 +506,6 @@ export class App {
     this.metas = await this.deps.store.list();
   }
 
-  /** Remove a stored profile, then show whichever profile is selected in its place (or none). */
-  async deleteProfile(id: string): Promise<void> {
-    await this.deps.store.remove(id);
-    await this.refreshMetas();
-    this.setUnsaved(null);
-    if (this.deps.info.mainWindow && window.flapHappyBridge) {
-      // The main process re-selects when the file goes; take its answer.
-      this.receiveSession(await window.flapHappyBridge.invoke('panel:getSession') as ActiveSession);
-      return;
-    }
-    if (this.profile && this.profile.id === id) {
-      const next = selectProfileId(this.metas, this.settings, null);
-      if (next) await this.activate(next, false);
-      else {
-        this.profile = null;
-        this.validation = null;
-        this.renderAll();
-      }
-    }
-  }
-
   /** Make a stored profile the active one. `manual` remembers the choice for the current aircraft title. */
   async activate(id: string, manual: boolean): Promise<void> {
     if (this.deps.info.mainWindow && window.flapHappyBridge) {

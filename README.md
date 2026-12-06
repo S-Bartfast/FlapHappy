@@ -56,7 +56,7 @@ Your data lives in `%APPDATA%\FlapHappy\`:
 - `profiles\<name>.json`: one file per profile (readable, shareable; drag a `.json` onto the window to import).
 - `settings.json`: separate main/external window bounds, external-on-launch preference, zoom, selected profile, and display units. Manual ballast preferences are retained per profile and used only when either weight anchor is absent.
 
-Saving writes a `.bak` next to the file first; deleted profiles are kept as `.deleted.bak`.
+Saving writes a `.bak` next to the file first.
 
 ## Developer setup
 

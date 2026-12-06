@@ -279,33 +279,6 @@ describe('profile library: presets, import and export', () => {
     await page.close();
   });
 
-  it('Delete asks first, keeps the profile on Cancel and removes it on Delete', async () => {
-    const page = await env.newPage('?seed=demo', { width: 1100, height: 900 });
-    await page.click('.fh-cog');
-    await page.click('.fh-profile-details > summary');
-    await page.waitForSelector('.fh-settings select.fh-profilename');
-    await page.selectOption('.fh-settings select.fh-profilename', 'l13-tc');
-    await page.waitForFunction(() => (window as any).__flapHappy.app.profile?.id === 'l13-tc');
-    const count = () => page.evaluate(async () => (await (window as any).__flapHappy.app.store.list()).length);
-    await page.click('.fh-settings .fh-delete');
-    expect(await page.textContent('.fh-settings .fh-importbox')).toContain('Delete "l13-tc"?');
-    expect(await page.textContent('.fh-settings .fh-importbox')).toContain('built-in profile');
-    // Cancel changes nothing.
-    await page.click('.fh-settings .fh-discard');
-    expect(await page.locator('.fh-settings .fh-importbox').count()).toBe(0);
-    expect(await count()).toBe(11);
-    // Delete removes it and opens another profile in its place.
-    await page.click('.fh-settings .fh-delete');
-    await page.click('.fh-settings .fh-delete-confirm');
-    await page.waitForFunction(() => (window as any).__flapHappy.app.profile?.id !== 'l13-tc');
-    expect(await count()).toBe(10);
-    const options = await page.$$eval('.fh-settings select.fh-profilename option', (os) => os.map((o) => (o as HTMLOptionElement).value));
-    expect(options).not.toContain('l13-tc');
-    expect(options.length).toBe(10);
-    expect(options).toContain(await page.$eval('.fh-settings select.fh-profilename', (e) => (e as HTMLSelectElement).value));
-    await page.close();
-  });
-
   it('starts with Settings and Profile collapsed, opens each independently and keeps them open when a control re-renders', async () => {
     const page = await env.newPage('?seed=demo', { width: 900, height: 900 });
     await page.click('.fh-cog');
