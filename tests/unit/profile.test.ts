@@ -4,18 +4,23 @@ import {
   normalizeProfile, parseProfileJson, prefillMaxBallast, rebaseNativeSpeeds, rowForHandle, sanitizeId,
   uniqueId, transitionName, profileMatchesTitle,
 } from '../../core/profile';
-import { PRESETS } from '../../profiles';
+import { PRESETS, presetById } from '../../profiles';
 import { knotsToMs, kilogramsToWeight, weightToKilograms, formatWeightField } from '../../core/units';
 import { makeProfile } from './helpers';
 import { PROFILE_SCHEMA } from '../../core/types';
 
 const tcount = (n: number) => Math.max(n - 1, 0);
 
+// The AS 33 18 m profile, found by id so the tests do not depend on where it sits in the list.
+const AS33 = presetById('as33-18-gf')!;
+
 describe('profile import / export', () => {
   it('ships all eleven built-in profiles and they normalise cleanly', () => {
-    expect(PRESETS.map(p => p.id)).toEqual(['as33-18-gf','as33-15-gf','js3-18-bc','as33-18-md','dg808s-18-tc','js3-15-bc','js3-15-md','js3-18-md','l13-tc','s12g-gf','szd562-15-61t']);
-    expect(PRESETS.slice(0,3).map(p => p.profile.weight_kg)).toEqual([{light:485,heavy:600},{light:475,heavy:550},{light:378,heavy:600}]);
-    const as33 = PRESETS[0].profile;
+    // Listed in the order the library seeds them: by glider name.
+    expect(PRESETS.map(p => p.id)).toEqual(['as33-15-gf','as33-18-gf','as33-18-md','dg808s-18-tc','szd562-15-61t','js3-15-bc','js3-15-md','js3-18-bc','js3-18-md','l13-tc','s12g-gf']);
+    expect(PRESETS.slice(0,3).map(p => p.profile.weight_kg)).toEqual([{light:475,heavy:550},{light:485,heavy:600},{light:485,heavy:600}]);
+    expect(presetById('js3-18-bc')!.profile.weight_kg).toEqual({light:378,heavy:600});
+    const as33 = AS33.profile;
     expect(as33.flaps.map((f) => f.label)).toEqual(['L', '6', '5', 'N', '4', '3', '2', '1']);
     expect(JSON.parse(exportProfileJson(as33)).flaps.map((f: { handle_index: number }) => f.handle_index)).toEqual([7, 6, 5, 4, 3, 2, 1, 0]);
     expect(as33.transitions).toHaveLength(7);
@@ -26,7 +31,7 @@ describe('profile import / export', () => {
   });
 
   it('uses one loaded-weight pair, drops deprecated unused ballast mass keys, and saves kg to two decimals', () => {
-    const raw = JSON.parse(exportProfileJson(PRESETS[0].profile));
+    const raw = JSON.parse(exportProfileJson(AS33.profile));
     raw.ballast.auto.mass_no_ballast_kg = null;
     raw.ballast.auto.mass_max_ballast_kg = null;
     raw.weight_kg.light = 485.126;
@@ -42,17 +47,17 @@ describe('profile import / export', () => {
   });
 
   it('strips _help style keys and round-trips exactly', () => {
-    const text = exportProfileJson(PRESETS[0].profile);
+    const text = exportProfileJson(AS33.profile);
     expect(text).not.toContain('_help');
     expect(text).not.toContain('no_ballast_kt');
     expect(text).not.toContain('display_name');
     const raw = JSON.parse(text);
     expect(raw.units).toBe('ms');
     expect(raw.vne).toBeUndefined();
-    expect(raw.vne_ms).toBe(JSON.parse(PRESETS[0].fileJson).vne_ms);
+    expect(raw.vne_ms).toBe(JSON.parse(AS33.fileJson).vne_ms);
     const again = parseProfileJson(text);
     expect(again.errors).toEqual([]);
-    expect(again.profile).toEqual(PRESETS[0].profile);
+    expect(again.profile).toEqual(AS33.profile);
   });
 
   it('preserves native stored speeds for all bundled profiles, without changing rounded working knots', () => {

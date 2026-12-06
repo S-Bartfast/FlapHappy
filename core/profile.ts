@@ -223,7 +223,7 @@ export function parseProfileJson(text: string): ParseResult {
   return normalizeProfile(raw);
 }
 
-function nativeSpeed(value: number | null, original?: number): number | null {
+export function nativeSpeed(value: number | null, original?: number): number | null {
   if (value === null) return null;
   return typeof original === 'number' && isFinite(original) && msToKnots(original) === value
     ? original : knotsToMs(value);
