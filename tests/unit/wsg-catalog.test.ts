@@ -140,6 +140,9 @@ describe('startup pick-up of a glider missing from the profile folder', () => {
     expect(found.missing).toEqual([]);
     expect(found.changed.map(c => c.converted.id)).toEqual(['as33-18-gf']);
     expect(found.changed[0].differences).toEqual(['transition speeds']);
+    // The same difference, listed on its own so the pilot can take or leave it.
+    expect(found.changed[0].items.map(i => i.key)).toEqual(['speed:3:no']);
+    expect(found.changed[0].items[0].rows[0].name).toBe('No ballast');
     // Finding it changed nothing on disk.
     expect(fs.existsSync(join(store.profilesDir, 'as33-18-gf.json.bak'))).toBe(false);
 

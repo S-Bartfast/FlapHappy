@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import fixture from '../fixtures/wsg-catalog-rev27.json';
-import { applyWsgData, convertWsgProfile, wsgDifferences } from '../../core/wsg';
+import { applyWsgData, convertWsgProfile, wsgChanges, wsgDifferences } from '../../core/wsg';
 import { cloneProfile, exportProfileJson, parseProfileJson } from '../../core/profile';
 
 // Catalogue keys whose reference is requested under a different name.
@@ -116,5 +116,82 @@ describe('comparing a profile with its WSG version', () => {
     expect(updated.notes).toBe('my own notes');
     expect(updated.ballast.dump_minutes).toBe(9);
     expect(mine.vne).toBe(1); // the original is untouched
+  });
+});
+
+describe('each difference on its own', () => {
+  const row = rows.find(r => r.variantKey === 'AS33-18-GF')!;
+  const wsg = () => convertWsgProfile(row, refFor('AS33-18-GF'), 27).profile;
+  const edited = () => {
+    const mine = cloneProfile(wsg());
+    mine.flaps[1].label = 'X';
+    mine.transitions[3].no_ballast_kt = mine.transitions[3].no_ballast_kt! + 2;
+    mine.transitions[2].max_ballast_kt = mine.transitions[2].max_ballast_kt! + 2;
+    mine.transitions[0].exclude_from_display = !mine.transitions[0].exclude_from_display;
+    mine.vne = mine.vne! + 5;
+    mine.weight_kg.heavy = 650;
+    mine.vs_min.no_ballast_kt = null;
+    return mine;
+  };
+
+  it('lists nothing for an identical profile, and agrees with the short list for a changed one', () => {
+    expect(wsgChanges(cloneProfile(wsg()), wsg())).toEqual([]);
+    const mine = edited();
+    const items = wsgChanges(mine, wsg());
+    expect(items.map(i => i.key)).toEqual(['flap:1', 'hidden:0', 'speed:2:max', 'speed:3:no', 'stall:no', 'vne', 'weights:heavy']);
+    const groups: string[] = [];
+    for (const i of items) if (groups.indexOf(i.group) < 0) groups.push(i.group);
+    expect(groups.sort()).toEqual(wsgDifferences(mine, wsg()).sort());
+    const fewer = cloneProfile(wsg());
+    fewer.flaps.pop(); fewer.transitions.pop(); fewer.handle_count = fewer.flaps.length;
+    expect(wsgChanges(fewer, wsg()).map(i => i.key)).toEqual(['layout']);
+    expect(wsgDifferences(fewer, wsg()).length).toBeGreaterThan(0);
+  });
+
+  it('shows your value and the WSG value for each', () => {
+    const items = wsgChanges(edited(), wsg());
+    const speed = items.find(i => i.key === 'speed:3:no')!;
+    expect(speed.rows).toHaveLength(1);
+    expect(speed.rows[0].name).toBe('No ballast');
+    expect(speed.rows[0].yours).toEqual({ t: 'kt', v: edited().transitions[3].no_ballast_kt });
+    expect(speed.rows[0].wsg).toEqual({ t: 'kt', v: wsg().transitions[3].no_ballast_kt });
+    expect(items.find(i => i.key === 'flap:1')!.rows[0]).toEqual({ name: 'Name', yours: { t: 'text', v: 'X' }, wsg: { t: 'text', v: wsg().flaps[1].label } });
+    // One value per entry, so each can be taken on its own.
+    for (const i of items) expect(i.rows).toHaveLength(1);
+    expect(items.find(i => i.key === 'weights:heavy')!.rows[0].name).toBe('Heavy');
+  });
+
+  it('takes only the ticked differences and leaves the rest as they are', () => {
+    const mine = edited();
+    const out = applyWsgData(mine, wsg(), ['speed:3:no', 'vne']);
+    expect(out.transitions[3].no_ballast_kt).toBe(wsg().transitions[3].no_ballast_kt);
+    expect(out.vne).toBe(wsg().vne);
+    expect(out.flaps[1].label).toBe('X');
+    expect(out.transitions[2].max_ballast_kt).toBe(mine.transitions[2].max_ballast_kt);
+    expect(out.transitions[0].exclude_from_display).toBe(mine.transitions[0].exclude_from_display);
+    expect(out.weight_kg.heavy).toBe(650);
+    expect(out.vs_min.no_ballast_kt).toBeNull();
+    expect(wsgChanges(out, wsg()).map(i => i.key).sort()).toEqual(['flap:1', 'hidden:0', 'speed:2:max', 'stall:no', 'weights:heavy']);
+    expect(mine.vne).not.toBe(wsg().vne); // the original is untouched
+  });
+
+  it('taking every listed difference is the same as a full update', () => {
+    const mine = edited();
+    const all = applyWsgData(mine, wsg(), wsgChanges(mine, wsg()).map(i => i.key));
+    expect(wsgChanges(all, wsg())).toEqual([]);
+    expect(all.id).toBe(mine.id);
+    expect(applyWsgData(mine, wsg(), [])).toEqual(mine);
+  });
+
+  it('takes a changed layout together with its transitions, or not at all', () => {
+    const fewer = cloneProfile(wsg());
+    fewer.notes = 'mine';
+    fewer.flaps.pop(); fewer.transitions.pop(); fewer.handle_count = fewer.flaps.length;
+    const out = applyWsgData(fewer, wsg(), ['layout']);
+    expect(out.flaps).toHaveLength(wsg().flaps.length);
+    expect(out.transitions).toHaveLength(wsg().transitions.length);
+    expect(out.notes).toBe('mine');
+    expect(wsgChanges(out, wsg())).toEqual([]);
+    expect(applyWsgData(fewer, wsg(), []).flaps).toHaveLength(fewer.flaps.length);
   });
 });

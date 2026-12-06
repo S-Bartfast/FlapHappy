@@ -66,7 +66,7 @@ let externalRequest: Promise<boolean> = Promise.resolve(false);
 let wsgCatalog: WsgCatalogResult | null = null;
 /** What the pilot has been offered and not yet accepted or declined. */
 let wsgOffer: { missing: ConvertedWsgProfile[]; changed: WsgChange[] } = { missing: [], changed: [] };
-const wsgOfferSummary = () => ({ missing: wsgOffer.missing.map(p => p.id), changed: wsgOffer.changed.map(c => ({ id: c.converted.id, differences: c.differences })) });
+const wsgOfferSummary = () => ({ missing: wsgOffer.missing.map(p => p.id), changed: wsgOffer.changed.map(c => ({ id: c.converted.id, differences: c.differences, items: c.items })) });
 
 /**
  * Fetches the WSG catalogue and works out which profiles the folder lacks. Used at startup
@@ -325,14 +325,19 @@ function registerIpc(): void {
     if (added.length) await panelRuntime?.refresh();
     return added;
   });
-  ipcMain.handle('wsg:update', async (e, ids?: unknown) => {
+  ipcMain.handle('wsg:update', async (e, ids?: unknown, accepted?: unknown) => {
     assertMain(e);
     // Replace only the WSG-supplied data in the pilot's own file; the previous version is kept as a dated backup profile.
+    // `accepted` maps a profile id to the difference keys the pilot ticked; a profile without an entry takes everything.
     const chosen = Array.isArray(ids) ? wsgOffer.changed.filter(c => ids.includes(c.converted.id)) : wsgOffer.changed;
+    const picks = accepted && typeof accepted === 'object' ? accepted as Record<string, unknown> : {};
     const updated: string[] = [];
     for (const c of chosen) {
       try {
-        const next = applyWsgData(await store.load(c.converted.id), c.converted.profile);
+        const pick = picks[c.converted.id];
+        const keys = Array.isArray(pick) ? c.items.map(i => i.key).filter(k => pick.includes(k)) : undefined;
+        if (keys && !keys.length) { updated.push(c.converted.id); continue; } // nothing ticked: leave the file alone
+        const next = applyWsgData(await store.load(c.converted.id), c.converted.profile, keys);
         store.backupWithDate(c.converted.id);
         await store.save(next);
         updated.push(c.converted.id);
