@@ -119,7 +119,7 @@ export interface Settings {
     /** Disclosure state in the desktop editor; not a profile or panel preference. */
     settings_section_open: boolean;
     profile_section_open: boolean;
-    /** Fetch the We Sim Glide profile catalogue at startup and offer profiles the folder lacks. */
+    /** Fetch the WeSimGlide profile catalogue at startup and offer profiles the folder lacks. */
     wsg_download_on_startup: boolean;
     /** The ballast slider on the display. */
     show_ballast: boolean;

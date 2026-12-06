@@ -89,7 +89,7 @@ async function checkWsg(): Promise<{ missing: number; changed: number; error: st
     return { missing: missing.length, changed: changed.length, error: null };
   } catch (e) {
     console.warn('WSG catalog not loaded:', e instanceof Error ? e.message : e);
-    return { missing: 0, changed: 0, error: 'Could not reach We Sim Glide' };
+    return { missing: 0, changed: 0, error: 'Could not reach WeSimGlide' };
   }
 }
 

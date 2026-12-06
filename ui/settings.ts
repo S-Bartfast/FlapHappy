@@ -31,7 +31,7 @@ export interface ImportDraft {
 type Field = HTMLInputElement | HTMLSelectElement;
 
 const WSG_UPDATE_TOOLTIP =
-  'Updating replaces the flap names, transition speeds, hidden transitions, weights and Vne and stall speeds with the We Sim Glide values. The current version will be kept in the profiles folder as a copy named like as33-18-gf.json.20261205-090807.bak (the date and time are added); it is not shown in the profile list.';
+  'Updating replaces the flap names, transition speeds, hidden transitions, weights and Vne and stall speeds with the WeSimGlide values. The current version will be kept in the profiles folder as a copy named like as33-18-gf.json.20261205-090807.bak (the date and time are added); it is not shown in the profile list.';
 
 export class SettingsView {
   readonly el: HTMLElement;
@@ -732,7 +732,7 @@ export class SettingsView {
     } }) as HTMLButtonElement;
     check.textContent = 'Check now';
     const tools = h('span', { class: 'fh-wsg-tools' }, check, result);
-    const label = 'Download new profiles from We Sim Glide at startup';
+    const label = 'Download new profiles from WeSimGlide at startup';
     return row(label, h('span', { class: 'fh-wsg-control' },
       sw('fh-wsg-startup', app.settings.ui.wsg_download_on_startup, label, (v) => app.setWsgDownloadOnStartup(v)), tools));
   }
@@ -850,7 +850,7 @@ export class SettingsView {
     setText(this.saveState, ok ? 'Exported' : 'Export cancelled');
   }
 
-  /** Asks before adding profiles We Sim Glide publishes that the folder lacks, or updating ones that differ. */
+  /** Asks before adding profiles WeSimGlide publishes that the folder lacks, or updating ones that differ. */
   renderWsgOffer(): void {
     clear(this.wsgBox);
     const { missing, changed } = this.app.wsgOffer;
@@ -894,7 +894,7 @@ export class SettingsView {
     const wsgChangedMsg = (c: { id: string; differences: string[]; items?: WsgDifference[] }) =>
       h('div', { class: 'fh-importmsg' },
         h('strong', null, profileLabel(c.id)),
-        ' differs from the We Sim Glide version (' + c.differences.join(', ') + '). ',
+        ' differs from the WeSimGlide version (' + c.differences.join(', ') + '). ',
         wsgUpdateTipIcon());
     // One profile: the row, then (when opened) each difference with a tick to take it or leave it.
     const wsgChangedBlock = (c: { id: string; differences: string[]; items?: WsgDifference[] }) => {
@@ -924,15 +924,15 @@ export class SettingsView {
     };
     if (total === 1 && missing.length === 1) {
       this.wsgBox.appendChild(h('div', { class: 'fh-importbox' },
-        h('div', { class: 'fh-importtitle' }, 'New profile available from We Sim Glide'),
+        h('div', { class: 'fh-importtitle' }, 'New profile available from WeSimGlide'),
         h('div', { class: 'fh-importmsg' }, h('strong', null, profileLabel(missing[0])), ' is not in your profile folder.'),
         h('div', { class: 'fh-importbtns' }, decline,
           h('button', { class: 'fh-btn fh-wsg-add', type: 'button', onclick: () => void app.acceptWsgOffer() }, 'Add'))));
       return;
     }
-    const title = !changed.length ? total + ' new profiles available from We Sim Glide'
-      : !missing.length ? (total === 1 ? 'A profile differs from We Sim Glide' : total + ' profiles differ from We Sim Glide')
-        : 'We Sim Glide has new and different profiles';
+    const title = !changed.length ? total + ' new profiles available from WeSimGlide'
+      : !missing.length ? (total === 1 ? 'A profile differs from WeSimGlide' : total + ' profiles differ from WeSimGlide')
+        : 'WeSimGlide has new and different profiles';
     // One row each, with a button for just that one, and "all" buttons at the bottom when there are several.
     this.wsgBox.appendChild(h('div', { class: 'fh-importbox' },
       h('div', { class: 'fh-importtitle' }, title),
@@ -945,7 +945,7 @@ export class SettingsView {
         changed.length > 1 ? wsgUpdateBtn('Update all', 'fh-wsg-update', undefined, allPicks(), nothingTicked) : null)));
   }
 
-  /** One difference: a tick to take it, what it is, and your value beside the We Sim Glide one. */
+  /** One difference: a tick to take it, what it is, and your value beside the WeSimGlide one. */
   private wsgDifferenceBlock(id: string, item: WsgDifference): HTMLElement {
     const on = (this.wsgSkipped[id] ?? []).indexOf(item.key) < 0;
     const box = h('input', {
@@ -958,7 +958,7 @@ export class SettingsView {
         this.wsgBox.querySelector<HTMLInputElement>('input[data-wsg="' + id + '|' + item.key + '"]')?.focus();
       },
     });
-    // Everything on one line: the switch, what it is, then each value as yours -> We Sim Glide's.
+    // Everything on one line: the switch, what it is, then each value as yours -> WeSimGlide's.
     return h('div', { class: 'fh-wsg-diff' },
       h('label', { class: 'fh-slide' }, box, h('span', { class: 'fh-slidetrack' }, h('span', { class: 'fh-slideknob' }))),
       h('span', { class: 'fh-wsg-difftitle' }, item.title),
