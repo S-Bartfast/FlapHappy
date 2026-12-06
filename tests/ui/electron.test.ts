@@ -1172,6 +1172,33 @@ it.skipIf(!canRun)('expands About inline in the native main window without losin
   }finally{await app.close();fs.rmSync(ud,{recursive:true,force:true});}
 });
 
+it.skipIf(!canRun)('restores Slarti numeric example before saving even when display rounding collides', async () => {
+  for (const original of [32.51, 32.49]) {
+    const ud=fs.mkdtempSync(path.join(os.tmpdir(),'fh-slarti-roundtrip-'));
+    const raw=JSON.parse(exportProfileJson(makeProfile(3,{id:'slarti-roundtrip'})));
+    raw.transitions[0].no_ballast_ms=original; raw.transitions[1].no_ballast_ms=38;
+    fs.mkdirSync(path.join(ud,'profiles'));
+    const file=path.join(ud,'profiles',raw.id+'.json');
+    const bytes=JSON.stringify(raw);
+    fs.writeFileSync(file,bytes);
+    fs.writeFileSync(path.join(ud,'settings.json'),JSON.stringify({schema:'flaphappy.settings/1',last_profile_id:raw.id,active_by_title:{'Simulated glider':raw.id}}));
+    const session=await launch(ud);
+    try {
+      const page=session.page;
+      await openOptions(page); await openProfile(page);
+      const field=page.locator('[data-path="transitions[0].no_ballast_kt"]');
+      const save=page.locator('.fh-settings .fh-save');
+      await field.waitFor(); expect(await field.inputValue()).toBe('63.2');
+      await field.fill('62.8'); expect(await save.isEnabled()).toBe(true);
+      await field.fill('63.2'); expect(await save.isDisabled()).toBe(true);
+      expect(fs.readFileSync(file,'utf8')).toBe(bytes);
+      await page.locator('[data-path="flaps[0].label"]').fill('My flap');
+      await save.click();
+      await page.waitForFunction(()=>document.querySelector('.fh-settings .fh-savestate')?.textContent==='Saved and applied');
+      expect(JSON.parse(fs.readFileSync(file,'utf8')).transitions[0].no_ballast_ms).toBe(original);
+    } finally { await session.app.close().catch(()=>{}); fs.rmSync(ud,{recursive:true,force:true}); }
+  }
+});
 it.skipIf(!canRun)('preserves exact native profile speeds on no-op, unrelated edit, and after save/restart', async () => {
   const ud=fs.mkdtempSync(path.join(os.tmpdir(),'fh-exact-edit-'));
   const raw=JSON.parse(exportProfileJson(makeProfile(3,{id:'exact-edit'})));
