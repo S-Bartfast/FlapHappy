@@ -87,11 +87,28 @@ export class SettingsView {
     this.profileBody = h('div', { class: 'fh-section-body' }, this.profileRow, this.table, this.tools, this.panel, this.validBox);
     this.profileHint = h('div', { class: 'fh-pbar-hint' });
     const profileTitle = h('summary', null, 'Profile', this.profileStatus, app.info.mainWindow ? this.saveBar : null);
-    const profileDetails = h('details', { class: 'fh-details fh-profile-details' }, profileTitle, this.profileBody);
+    const profileDetails = h('details', { class: 'fh-details fh-profile-details', open: app.settings.ui.profile_section_open }, profileTitle, this.profileBody) as HTMLDetailsElement;
+    const optionsDetails = h('details', { class: 'fh-details fh-options-details', open: app.settings.ui.settings_section_open }, h('summary', null, 'Settings'), this.optionsBody) as HTMLDetailsElement;
+    for (const [details, key] of [[optionsDetails, 'settings_section_open'], [profileDetails, 'profile_section_open']] as const) {
+      const remember = () => {
+        if (this.disposed || app.settings.ui[key] === details.open) return;
+        app.settings.ui[key] = details.open;
+        app.persistSoon();
+      };
+      // Publish the preference in the activation itself: the native toggle
+      // event is queued and an immediate window close could otherwise lose it.
+      details.querySelector('summary')!.addEventListener('click', event => {
+        if (event.defaultPrevented || (event.target as Element).closest('button, a, input, select, textarea')) return;
+        event.preventDefault();
+        details.open = !details.open;
+        remember();
+      });
+      details.addEventListener('toggle', remember);
+    }
     this.profileBar = h(
       'div',
       { class: 'fh-pbar' },
-      h('details', { class: 'fh-details fh-options-details' }, h('summary', null, 'Settings'), this.optionsBody),
+      optionsDetails,
       profileDetails,
       this.profileHint,
     );
