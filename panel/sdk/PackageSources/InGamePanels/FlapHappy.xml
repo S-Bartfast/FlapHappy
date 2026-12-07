@@ -7,7 +7,7 @@
     url="html_ui/InGamePanels/FlapHappy/FlapHappy.html"
     icon="ICON_TOOLBAR_FLAPHAPPY"
     resizeDirections="Both"
-    minWidth="40"
+    minWidth="10"
     minHeight="4"
     defaultWidth="80"
     defaultHeight="28"

@@ -4,17 +4,37 @@ html, body {
   margin: 0;
 }
 ingame-ui#FlapHappyPanel {
+  /* No frame spacing: the display fills the window evenly on every side. */
+  padding: 0 !important;
+  margin: 0 !important;
+  border: 0 !important;
+  box-sizing: border-box !important;
   display: flex;
   flex-direction: column;
   width: 100% !important;
   height: 100% !important;
 }
+/* Default to a dedicated drag strip: an older app or a manual ballast slider needs iframe input.
+   Leave the top 6px available for the resize handle. */
 ingame-ui#FlapHappyPanel ingame-ui-header {
+  position: absolute !important;
+  left: 0;
+  right: 0;
+  top: 6px;
+  height: 10px !important;
   min-height: 10px !important;
   max-height: 10px !important;
-  margin-bottom: 0;
+  margin: 0;
+  z-index: 10;
   background: transparent;
   overflow: hidden;
+}
+/* A verified display-only profile can use the full transparent drag surface. */
+ingame-ui#FlapHappyPanel.fh-drag-anywhere ingame-ui-header {
+  bottom: 0;
+  height: auto !important;
+  min-height: 0 !important;
+  max-height: none !important;
 }
 ingame-ui#FlapHappyPanel ingame-ui-header .title,
 ingame-ui#FlapHappyPanel ingame-ui-header .action-list {
@@ -56,6 +76,8 @@ ingame-ui#FlapHappyPanel .ingameUiWrapper {
   height: 100% !important;
   min-width: 0 !important;
   min-height: 0 !important;
+  padding: 0 !important;
+  margin: 0 !important;
   overflow: hidden !important;
   flex: 1 1 auto !important;
 }
