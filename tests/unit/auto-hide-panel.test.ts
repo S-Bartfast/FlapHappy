@@ -14,7 +14,7 @@ function harness(){
  vm.runInContext(script,ctx);const panel=new ctor();panel.connectedCallback();
  const tick=(ms:number)=>{for(const t of [...timers.values()])if(t.ms===ms)t.fn();};
  const preference=()=>requests.filter(r=>r.url.endsWith('/panel-settings')).at(-1);
- return {ctx,panel,ui,frame,note,events,timers,tick,preference,requests,hidden:()=>classes.has('fh-external-hidden'),camera:(v:unknown)=>{camera=v;tick(200);},cameraReady:(v:boolean)=>{ready=v;tick(200);},cameraFault:(v:boolean)=>{failCamera=v;tick(200);},activate:()=>events.get('panelActive')!(),deactivate:()=>events.get('panelInactive')!()};
+ return {ctx,panel,ui,frame,note,events,timers,tick,preference,requests,hidden:()=>classes.has('fh-external-hidden'),dragAnywhere:()=>classes.has('fh-drag-anywhere'),camera:(v:unknown)=>{camera=v;tick(200);},cameraReady:(v:boolean)=>{ready=v;tick(200);},cameraFault:(v:boolean)=>{failCamera=v;tick(200);},activate:()=>events.get('panelActive')!(),deactivate:()=>events.get('panelInactive')!()};
 }
 describe('in-sim camera visibility',()=>{
  it('defaults off and persists only explicit true preferences',()=>{
@@ -27,6 +27,16 @@ describe('in-sim camera visibility',()=>{
   const h=harness();const external=h.ctx.fhIsExternalCamera;
   for(const value of [3,4,5,7,8])expect(external(value)).toBe(true);
   for(const value of [2,0,1,6,9,10,12,100,3.5,'3',null,undefined,NaN])expect(external(value)).toBe(false);
+ });
+ it('enables full drag only while the desktop confirms no interactive ballast slider',()=>{
+  const h=harness();h.activate();expect(h.dragAnywhere()).toBe(false);
+  h.preference().reply(200,'{"manualBallast":false}');expect(h.dragAnywhere()).toBe(true);
+  h.tick(1000);h.preference().reply(200,'{"manualBallast":true}');expect(h.dragAnywhere()).toBe(false);
+  h.tick(1000);h.preference().reply(200,'{"manualBallast":false}');expect(h.dragAnywhere()).toBe(true);
+  h.tick(1000);h.preference().reply(503,'');expect(h.dragAnywhere()).toBe(false);
+  h.tick(1000);h.preference().reply(200,'{"autoHideExternal":true}');expect(h.dragAnywhere()).toBe(false);
+  h.tick(1000);h.preference().reply(200,'{"manualBallast":false}');expect(h.dragAnywhere()).toBe(true);
+  h.deactivate();expect(h.dragAnywhere()).toBe(false);
  });
  it('retains explicit On through request failures, restores cockpit and unknown views, and honors Off',()=>{
   const h=harness();h.camera(3);h.activate();expect(h.hidden()).toBe(false);
