@@ -322,7 +322,8 @@ export class App {
       const card = (label: string, ...children: HTMLElement[]) => h('section', { class: 'fh-main-card', 'aria-label': label },
         h('h2', null, label), ...children);
       const controls = h('div', { class: 'fh-main-controls' },
-        h('div', { class: 'fh-main-heading' }, h('h1', null, 'Flap Happy')),
+        h('div', { class: 'fh-main-heading' }, h('h1', null, 'Flap Happy'),
+          this.host.openUserGuide ? h('button', { class: 'fh-btn fh-user-guide', type: 'button', onclick: () => this.host.openUserGuide?.() }, 'User guide') : null),
         h('div', { class: 'fh-main-grid' },
           card('Simulator connection', this.statusEl),
           card('Detected aircraft', this.mainAircraftEl),

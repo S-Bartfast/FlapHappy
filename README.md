@@ -10,7 +10,7 @@ The app is Electron with `node-simconnect`. It owns the sim connection and serve
 
 Spec: `docs/flap-display-proposal.md` (rev 12). Mockup: `media/ui-mockup.png`. Screenshots of this build: `media/flaphappy-*.png`.
 
-**[Illustrated user guide](docs/user-guide/README.md)** - learn the panel elements, display configurations, and the settings that control them.
+**[Illustrated user guide](docs/user-guide/README.md)** - learn the panel elements, display configurations, and the settings that control them. Open **User guide** from the main app for the bundled offline interactive version, or download [the self-contained HTML file](docs/user-guide/FlapHappy-user-guide.html) and open it in a browser.
 
 ## Run it (no programming needed)
 

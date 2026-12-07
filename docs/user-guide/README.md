@@ -8,6 +8,8 @@ in-sim panel share the same display, profile, telemetry and settings. This is
 a simulator aid, not an aircraft flight manual. All illustrated flight data
 below is simulated for explanation; use the correct profile for your glider.
 
+The desktop app’s **User guide** button opens an offline interactive copy. In that version, hover, tap or use Tab on an image element for an explanation. The text below also works without interaction.
+
 ## Contents
 
 - [Open the panel](#1-open-the-panel)
@@ -170,6 +172,7 @@ Under **Advanced**, adjust the IAS marker smoothing and bar shading,
 plus AGL **Bottom**, **Top**, **Low** and **High**. Bottom and Top set the
 bar range; Low and High define the green band. Marker smoothing changes
 the visual response of IAS and AGL markers, not the raw IAS used for flap suggestions.
+
 ![Advanced settings: smoothing, shading, AGL range and green band](13-advanced.png)
 
 Under **Window and app**, adjust display zoom, external panel opacity and

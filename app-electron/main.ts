@@ -52,6 +52,7 @@ try {
 let store: FileProfileStore;
 let win: BrowserWindow | null = null;
 let external: BrowserWindow | null = null;
+let userGuide: BrowserWindow | null = null;
 let panelAvailable = false;
 let source: DataSource | null = null;
 let recorder: fs.WriteStream | null = null;
@@ -267,6 +268,40 @@ async function showDesktop(): Promise<void> {
   await openingWindow;
 }
 
+/** Bundled documentation, isolated from the main renderer and panel HTTP server. */
+async function showUserGuide(): Promise<void> {
+  if (quitting || !win || win.isDestroyed()) return;
+  if (userGuide && !userGuide.isDestroyed()) {
+    if (userGuide.isMinimized()) userGuide.restore();
+    userGuide.show();
+    userGuide.focus();
+    return;
+  }
+  const w = new BrowserWindow({
+    title: APP_NAME + ' - User guide',
+    width: 1050, height: 850, minWidth: 480, minHeight: 360,
+    backgroundColor: '#0e131a', icon: windowIcon(), autoHideMenuBar: true, show: false,
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+  });
+  w.setMenuBarVisibility(false);
+  userGuide = w;
+  w.on('closed', () => { if (userGuide === w) userGuide = null; });
+  w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  w.webContents.on('will-navigate', (event, url) => {
+    event.preventDefault();
+    if (url === ABOUT_LINKS.project) void shell.openExternal(url);
+  });
+  try {
+    await w.loadFile(path.join(__dirname, 'guide', 'FlapHappy-user-guide.html'));
+    if (!w.isDestroyed() && !quitting) w.show();
+  } catch (e) {
+    if (!w.isDestroyed()) w.destroy();
+    if (!quitting && win && !win.isDestroyed()) {
+      dialog.showErrorBox('Flap Happy user guide', 'Could not open the bundled guide. ' + String(e));
+    }
+  }
+}
+
 function registerIpc(): void {
   ipcMain.handle('store:list', () => store.list());
   ipcMain.handle('store:load', (_e, id: string) => store.load(id));
@@ -354,6 +389,9 @@ function registerIpc(): void {
   });
   ipcMain.handle('wsg:decline', (e) => { assertMain(e); wsgOffer = { missing: [], changed: [] }; });
   ipcMain.handle('host:openProfilesFolder', () => shell.openPath(store.profilesDir));
+  ipcMain.handle('host:openUserGuide', (event) => {
+    if (win && event.sender === win.webContents) return showUserGuide();
+  });
   ipcMain.handle('host:openLink', (event, target: unknown) => {
     if (!win || event.sender !== win.webContents) return;
     const url = target === 'project' || target === 'issues' || target === 'wsg' ? ABOUT_LINKS[target] : null;

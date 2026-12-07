@@ -9,6 +9,8 @@ const watch = process.argv.includes('--clean');
 
 if (watch) rmSync(dist, { recursive: true, force: true });
 mkdirSync(join(dist, 'renderer'), { recursive: true });
+mkdirSync(join(dist, 'guide'), { recursive: true });
+copyFileSync(join(root, 'docs/user-guide/FlapHappy-user-guide.html'), join(dist, 'guide/FlapHappy-user-guide.html'));
 
 // Renderer / harness bundle: old-Chrome target so the same code runs in the in-sim browser in Phase 2.
 await build({

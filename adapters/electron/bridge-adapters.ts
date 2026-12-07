@@ -85,6 +85,9 @@ export class BridgeHost implements Host {
   openProfilesFolder(): void {
     void this.bridge.invoke('host:openProfilesFolder');
   }
+  openUserGuide(): void {
+    void this.bridge.invoke('host:openUserGuide');
+  }
   openLink(target: 'project' | 'issues' | 'wsg'): void {
     void this.bridge.invoke('host:openLink', target);
   }
