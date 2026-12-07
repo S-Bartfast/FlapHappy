@@ -99,7 +99,14 @@ function normVne(r: Raw): number | null {
 
 function normSpeed(x: unknown): Speed {
   if (!isObj(x)) return blankSpeed();
-  return { no_ballast_kt: fileSpeed(x.no_ballast_ms), max_ballast_kt: fileSpeed(x.max_ballast_ms) };
+  const speed: Speed = { no_ballast_kt: fileSpeed(x.no_ballast_ms), max_ballast_kt: fileSpeed(x.max_ballast_ms) };
+  const native: NonNullable<Speed['native_ms']> = {};
+  for (const end of ['no_ballast_kt','max_ballast_kt'] as const) {
+    const raw = numOrNull(end === 'no_ballast_kt' ? x.no_ballast_ms : x.max_ballast_ms);
+    if (raw !== null && speed[end] !== null && knotsToMs(speed[end]!) !== raw) native[end] = raw;
+  }
+  if (Object.keys(native).length) speed.native_ms = native;
+  return speed;
 }
 
 function normFlap(x: unknown): FlapPosition {
@@ -175,6 +182,8 @@ export function normalizeProfile(input: unknown): ParseResult {
     vs_min: normSpeed(r.vs_min),
     transitions: transIn.map((row) => ({ ...normSpeed(row), ...(isObj(row) && row.exclude_from_display === true ? { exclude_from_display:true } : {}) })),
     vne: normVne(r),
+    ...(typeof r.vne_ms === 'number' && isFinite(r.vne_ms) && knotsToMs(msToKnots(r.vne_ms)) !== r.vne_ms
+      ? { vne_native_ms: r.vne_ms } : {}),
     ...(r.vne_kind === 'tas' ? { vne_kind: 'tas' as const } : {}),
     weight_kg: { light: numOrNull(weights.light), heavy: numOrNull(weights.heavy) },
     ballast: {
@@ -214,11 +223,31 @@ export function parseProfileJson(text: string): ParseResult {
   return normalizeProfile(raw);
 }
 
+export function nativeSpeed(value: number | null, original?: number): number | null {
+  if (value === null) return null;
+  return typeof original === 'number' && isFinite(original) && msToKnots(original) === value
+    ? original : knotsToMs(value);
+}
+
 function speedToFile(s: Speed): { no_ballast_ms: number | null; max_ballast_ms: number | null } {
   return {
-    no_ballast_ms: s.no_ballast_kt === null ? null : knotsToMs(s.no_ballast_kt),
-    max_ballast_ms: s.max_ballast_kt === null ? null : knotsToMs(s.max_ballast_kt),
+    no_ballast_ms: nativeSpeed(s.no_ballast_kt, s.native_ms?.no_ballast_kt),
+    max_ballast_ms: nativeSpeed(s.max_ballast_kt, s.native_ms?.max_ballast_kt),
   };
+}
+
+/** Once an edit is saved, an older native value must no longer be restored by a later edit. */
+export function rebaseNativeSpeeds(out: Profile): Profile {
+  for (const speed of [out.vs_min, ...out.transitions]) {
+    if (!speed.native_ms) continue;
+    for (const end of ['no_ballast_kt','max_ballast_kt'] as const) {
+      const original = speed.native_ms[end];
+      if (original !== undefined && msToKnots(original) !== speed[end]) delete speed.native_ms[end];
+    }
+    if (!Object.keys(speed.native_ms).length) delete speed.native_ms;
+  }
+  if (out.vne_native_ms !== undefined && msToKnots(out.vne_native_ms) !== out.vne) delete out.vne_native_ms;
+  return out;
 }
 
 // handle_index is derived from row order and ignored on load; it is still written for older app versions.
@@ -237,7 +266,7 @@ export function exportProfileJson(p: Profile): string {
     handle_count: p.handle_count,
     vs_min: speedToFile(p.vs_min),
     transitions: p.transitions.map(t => ({ ...speedToFile(t), ...(t.exclude_from_display === true ? { exclude_from_display:true } : {}) })),
-    vne_ms: p.vne === null ? null : knotsToMs(p.vne),
+    vne_ms: nativeSpeed(p.vne, p.vne_native_ms),
     ...(p.vne_kind === 'tas' ? { vne_kind: 'tas' } : {}),
     weight_kg: { light: p.weight_kg.light === null ? null : Math.round(p.weight_kg.light * 100) / 100, heavy: p.weight_kg.heavy === null ? null : Math.round(p.weight_kg.heavy * 100) / 100 },
     ballast: p.ballast,
@@ -360,7 +389,7 @@ export function moveLabel(p: Profile, from: number, to: number): Profile {
   return out;
 }
 
-export function setTransition(p: Profile, t: number, end: keyof Speed, value: number | null): Profile {
+export function setTransition(p: Profile, t: number, end: 'no_ballast_kt' | 'max_ballast_kt', value: number | null): Profile {
   if (t < 0 || t >= p.transitions.length) return p;
   const out = cloneProfile(p);
   out.transitions[t][end] = value;

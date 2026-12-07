@@ -1,5 +1,5 @@
-import { defaultBallast, defaultCurrentFlap, handleIndexOf, normalizeProfile, sanitizeId, transitionName } from './profile';
-import { PROFILE_SCHEMA, type Profile } from './types';
+import { defaultBallast, defaultCurrentFlap, handleIndexOf, nativeSpeed, normalizeProfile, sanitizeId, transitionName } from './profile';
+import { PROFILE_SCHEMA, type Profile, type Speed } from './types';
 import { knotsToMs } from './units';
 import { MAX_LABEL_CHARS, validateProfile } from './validate';
 
@@ -110,8 +110,11 @@ export function convertWsgProfile(entry: unknown, reference: unknown, revision: 
   return { id, profile: result.profile, fileJson: JSON.stringify(native, null, 2) + '\n' };
 }
 
-const sameMs = (a: number | null, b: number | null): boolean =>
-  (a === null ? null : knotsToMs(a)) === (b === null ? null : knotsToMs(b));
+const sameMs = (a: number | null, b: number | null, aNative?: number, bNative?: number): boolean =>
+  nativeSpeed(a, aNative) === nativeSpeed(b, bNative);
+const sameSpeeds = (a: Speed, b: Speed): boolean =>
+  sameMs(a.no_ballast_kt, b.no_ballast_kt, a.native_ms?.no_ballast_kt, b.native_ms?.no_ballast_kt) &&
+  sameMs(a.max_ballast_kt, b.max_ballast_kt, a.native_ms?.max_ballast_kt, b.native_ms?.max_ballast_kt);
 const sameKg = (a: number | null, b: number | null): boolean =>
   (a === null ? null : Math.round(a * 100)) === (b === null ? null : Math.round(b * 100));
 
@@ -127,10 +130,10 @@ export function wsgDifferences(existing: Profile, wsg: Profile): string[] {
   if (!sameFlaps) out.push('flap names');
   const sameShape = existing.transitions.length === wsg.transitions.length;
   if (!sameShape || existing.transitions.some((t, i) =>
-    !sameMs(t.no_ballast_kt, wsg.transitions[i].no_ballast_kt) || !sameMs(t.max_ballast_kt, wsg.transitions[i].max_ballast_kt))) out.push('transition speeds');
+    !sameSpeeds(t, wsg.transitions[i]))) out.push('transition speeds');
   if (!sameShape || existing.transitions.some((t, i) => !!t.exclude_from_display !== !!wsg.transitions[i].exclude_from_display)) out.push('hidden transitions');
-  if (!sameMs(existing.vs_min.no_ballast_kt, wsg.vs_min.no_ballast_kt) || !sameMs(existing.vs_min.max_ballast_kt, wsg.vs_min.max_ballast_kt)) out.push('stall speeds');
-  if (!sameMs(existing.vne, wsg.vne)) out.push('Vne');
+  if (!sameSpeeds(existing.vs_min, wsg.vs_min)) out.push('stall speeds');
+  if (!sameMs(existing.vne, wsg.vne, existing.vne_native_ms, wsg.vne_native_ms)) out.push('Vne');
   if (!sameKg(existing.weight_kg.light, wsg.weight_kg.light) || !sameKg(existing.weight_kg.heavy, wsg.weight_kg.heavy)) out.push('weights');
   return out;
 }
@@ -183,8 +186,8 @@ export function wsgChanges(existing: Profile, wsg: Profile): WsgDifference[] {
       const w = wsg.transitions[i];
       const name = transitionName(existing, i);
       const title = 'Transition ' + name;
-      if (!sameMs(t.no_ballast_kt, w.no_ballast_kt)) out.push({ key: 'speed:' + i + ':no', group: 'transition speeds', title, rows: [{ name: 'No ballast', yours: kt(t.no_ballast_kt), wsg: kt(w.no_ballast_kt) }] });
-      if (!sameMs(t.max_ballast_kt, w.max_ballast_kt)) out.push({ key: 'speed:' + i + ':max', group: 'transition speeds', title, rows: [{ name: 'Max ballast', yours: kt(t.max_ballast_kt), wsg: kt(w.max_ballast_kt) }] });
+      if (!sameMs(t.no_ballast_kt, w.no_ballast_kt, t.native_ms?.no_ballast_kt, w.native_ms?.no_ballast_kt)) out.push({ key: 'speed:' + i + ':no', group: 'transition speeds', title, rows: [{ name: 'No ballast', yours: kt(t.no_ballast_kt), wsg: kt(w.no_ballast_kt) }] });
+      if (!sameMs(t.max_ballast_kt, w.max_ballast_kt, t.native_ms?.max_ballast_kt, w.native_ms?.max_ballast_kt)) out.push({ key: 'speed:' + i + ':max', group: 'transition speeds', title, rows: [{ name: 'Max ballast', yours: kt(t.max_ballast_kt), wsg: kt(w.max_ballast_kt) }] });
       if (!!t.exclude_from_display !== !!w.exclude_from_display) {
         out.push({
           key: 'hidden:' + i, group: 'hidden transitions', title,
@@ -193,9 +196,9 @@ export function wsgChanges(existing: Profile, wsg: Profile): WsgDifference[] {
       }
     });
   }
-  if (!sameMs(existing.vs_min.no_ballast_kt, wsg.vs_min.no_ballast_kt)) out.push({ key: 'stall:no', group: 'stall speeds', title: 'Stall speed', rows: [{ name: 'No ballast', yours: kt(existing.vs_min.no_ballast_kt), wsg: kt(wsg.vs_min.no_ballast_kt) }] });
-  if (!sameMs(existing.vs_min.max_ballast_kt, wsg.vs_min.max_ballast_kt)) out.push({ key: 'stall:max', group: 'stall speeds', title: 'Stall speed', rows: [{ name: 'Max ballast', yours: kt(existing.vs_min.max_ballast_kt), wsg: kt(wsg.vs_min.max_ballast_kt) }] });
-  if (!sameMs(existing.vne, wsg.vne)) out.push({ key: 'vne', group: 'Vne', title: 'VNE', rows: [{ name: 'VNE (TAS)', yours: kt(existing.vne), wsg: kt(wsg.vne) }] });
+  if (!sameMs(existing.vs_min.no_ballast_kt, wsg.vs_min.no_ballast_kt, existing.vs_min.native_ms?.no_ballast_kt, wsg.vs_min.native_ms?.no_ballast_kt)) out.push({ key: 'stall:no', group: 'stall speeds', title: 'Stall speed', rows: [{ name: 'No ballast', yours: kt(existing.vs_min.no_ballast_kt), wsg: kt(wsg.vs_min.no_ballast_kt) }] });
+  if (!sameMs(existing.vs_min.max_ballast_kt, wsg.vs_min.max_ballast_kt, existing.vs_min.native_ms?.max_ballast_kt, wsg.vs_min.native_ms?.max_ballast_kt)) out.push({ key: 'stall:max', group: 'stall speeds', title: 'Stall speed', rows: [{ name: 'Max ballast', yours: kt(existing.vs_min.max_ballast_kt), wsg: kt(wsg.vs_min.max_ballast_kt) }] });
+  if (!sameMs(existing.vne, wsg.vne, existing.vne_native_ms, wsg.vne_native_ms)) out.push({ key: 'vne', group: 'Vne', title: 'VNE', rows: [{ name: 'VNE (TAS)', yours: kt(existing.vne), wsg: kt(wsg.vne) }] });
   if (!sameKg(existing.weight_kg.light, wsg.weight_kg.light)) out.push({ key: 'weights:light', group: 'weights', title: 'Flying weight', rows: [{ name: 'Light', yours: kg(existing.weight_kg.light), wsg: kg(wsg.weight_kg.light) }] });
   if (!sameKg(existing.weight_kg.heavy, wsg.weight_kg.heavy)) out.push({ key: 'weights:heavy', group: 'weights', title: 'Flying weight', rows: [{ name: 'Heavy', yours: kg(existing.weight_kg.heavy), wsg: kg(wsg.weight_kg.heavy) }] });
   return out;
@@ -206,17 +209,20 @@ export function wsgChanges(existing: Profile, wsg: Profile): WsgDifference[] {
  * version. Everything else is kept: id, aircraft titles, ballast, current-flap source, notes.
  * With `accepted` (keys from wsgChanges), only those differences are taken and the rest stay as they are.
  */
+const copySpeeds = <T extends Speed>(v: T): T => ({ ...v, ...(v.native_ms ? { native_ms: { ...v.native_ms } } : {}) });
+
 export function applyWsgData(existing: Profile, wsg: Profile, accepted?: string[]): Profile {
   if (accepted) return applyAccepted(existing, wsg, accepted);
   const next: Profile = {
     ...existing,
     flaps: wsg.flaps.map(f => ({ ...f })),
     handle_count: wsg.handle_count,
-    vs_min: { ...wsg.vs_min },
-    transitions: wsg.transitions.map(t => ({ ...t })),
+    vs_min: copySpeeds(wsg.vs_min),
+    transitions: wsg.transitions.map(copySpeeds),
     vne: wsg.vne,
     weight_kg: { ...wsg.weight_kg },
   };
+  if (wsg.vne_native_ms !== undefined) next.vne_native_ms = wsg.vne_native_ms; else delete next.vne_native_ms;
   if (wsg.vne_kind) next.vne_kind = wsg.vne_kind; else delete next.vne_kind;
   return next;
 }
@@ -235,25 +241,32 @@ export function wsgUpdateProblems(existing: Profile, next: Profile): string[] {
 
 function applyAccepted(existing: Profile, wsg: Profile, accepted: string[]): Profile {
   const take = (key: string) => accepted.indexOf(key) >= 0;
-  const next: Profile = { ...existing, flaps: existing.flaps.map(f => ({ ...f })), transitions: existing.transitions.map(t => ({ ...t })) };
+  const copyEndpoint = (dest: Speed, source: Speed, end: 'no_ballast_kt' | 'max_ballast_kt'): void => {
+    dest[end] = source[end];
+    const native = source.native_ms?.[end];
+    if (native !== undefined) (dest.native_ms ??= {})[end] = native;
+    else if (dest.native_ms) { delete dest.native_ms[end]; if (!Object.keys(dest.native_ms).length) delete dest.native_ms; }
+  };
+  const next: Profile = { ...existing, flaps: existing.flaps.map(f => ({ ...f })), transitions: existing.transitions.map(copySpeeds) };
   if (take('layout')) {
     next.flaps = wsg.flaps.map(f => ({ ...f }));
     next.handle_count = wsg.handle_count;
-    next.transitions = wsg.transitions.map(t => ({ ...t }));
+    next.transitions = wsg.transitions.map(copySpeeds);
   } else if (existing.flaps.length === wsg.flaps.length && existing.handle_count === wsg.handle_count) {
     next.flaps.forEach((f, i) => { if (take('flap:' + i)) f.label = wsg.flaps[i].label; });
     next.transitions.forEach((t, i) => {
       const w = wsg.transitions[i];
-      if (take('speed:' + i + ':no')) t.no_ballast_kt = w.no_ballast_kt;
-      if (take('speed:' + i + ':max')) t.max_ballast_kt = w.max_ballast_kt;
+      if (take('speed:' + i + ':no')) copyEndpoint(t, w, 'no_ballast_kt');
+      if (take('speed:' + i + ':max')) copyEndpoint(t, w, 'max_ballast_kt');
       if (take('hidden:' + i)) { if (w.exclude_from_display) t.exclude_from_display = true; else delete t.exclude_from_display; }
     });
   }
-  next.vs_min = { ...existing.vs_min };
-  if (take('stall:no')) next.vs_min.no_ballast_kt = wsg.vs_min.no_ballast_kt;
-  if (take('stall:max')) next.vs_min.max_ballast_kt = wsg.vs_min.max_ballast_kt;
+  next.vs_min = copySpeeds(existing.vs_min);
+  if (take('stall:no')) copyEndpoint(next.vs_min, wsg.vs_min, 'no_ballast_kt');
+  if (take('stall:max')) copyEndpoint(next.vs_min, wsg.vs_min, 'max_ballast_kt');
   if (take('vne')) {
     next.vne = wsg.vne;
+    if (wsg.vne_native_ms !== undefined) next.vne_native_ms = wsg.vne_native_ms; else delete next.vne_native_ms;
     if (wsg.vne_kind) next.vne_kind = wsg.vne_kind; else delete next.vne_kind;
   }
   next.weight_kg = { ...existing.weight_kg };

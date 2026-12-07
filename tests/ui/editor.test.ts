@@ -614,3 +614,69 @@ describe('profile library: presets, import and export', () => {
     await page.close();
   });
 });
+
+it('fits focused one-decimal IAS fields and suffixes without horizontal overflow',async()=>{
+  const page=await env.newPage('?seed=demo',{width:820,height:900});
+  await page.click('.fh-cog'); await page.click('.fh-options-details > summary'); await page.click('.fh-profile-details > summary');
+  const input=page.locator('[data-path="transitions[2].no_ballast_kt"]');
+  const check=async(value:string,unit:string)=>{
+    await input.focus();await input.fill(value);
+    const measured=await input.evaluate((el:HTMLInputElement)=>{
+      const style=getComputedStyle(el),canvas=document.createElement('canvas'),ctx=canvas.getContext('2d')!;
+      ctx.font=style.font;
+      return {text:ctx.measureText(el.value).width,space:Math.min(el.clientWidth,el.getBoundingClientRect().width-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight)-parseFloat(style.borderLeftWidth)-parseFloat(style.borderRightWidth)),suffix:el.nextElementSibling?.textContent,overflow:document.documentElement.scrollWidth>innerWidth};
+    });
+    expect(measured.suffix).toBe(unit);expect(measured.space).toBeGreaterThan(measured.text+3);expect(measured.overflow).toBe(false);
+  };
+  await page.getByRole('button',{name:'kt',exact:true}).first().click();await check('101.8','kt');
+  await page.getByRole('button',{name:'km/h',exact:true}).click();await check('188.6','km/h');
+  await page.setViewportSize({width:480,height:850});await check('188.6','km/h');
+  await page.close();
+});
+
+
+it('does not create a dirty profile from numerically unchanged or reverted displayed values', async () => {
+  const page = await env.newPage('?seed=demo',{width:1100,height:1200});
+  await page.click('.fh-cog'); await page.click('.fh-options-details > summary'); await page.click('.fh-profile-details > summary');
+  const field=page.locator('[data-path="transitions[2].no_ballast_kt"]');
+  const stall=page.locator('[data-path="vs_min.no_ballast_kt"]');
+  const vne=page.locator('[data-path="vne"]');
+  const weight=page.locator('[data-path="weight_kg.light"]');
+  const save=page.locator('.fh-settings .fh-save');
+  const isClean=async()=>{
+    expect(await save.isDisabled()).toBe(true);
+    expect(await page.evaluate(()=>(window as any).__flapHappy.app.unsaved)).toBeNull();
+  };
+  await field.waitFor();
+  const initial=await page.evaluate(()=>(window as any).__flapHappy.app.profile);
+  const selectUnit=async(name:string)=>page.getByRole('button',{name,exact:true}).first().click();
+  for (const unit of ['kt','km/h','mph']) {
+    await selectUnit(unit);
+    for (const control of [field,stall,vne,weight]) {
+      await control.focus(); const original=await control.inputValue();
+      await control.fill(Number(original).toFixed(1)); await isClean();
+      await control.fill(''); expect(await page.evaluate(()=>(window as any).__flapHappy.app.unsaved)).not.toBeNull();
+      await control.fill(original); await isClean();
+      await control.fill(String(Number(original)+3)); expect(await save.isEnabled()).toBe(true);
+      await control.fill(original); await isClean();
+    }
+  }
+  await selectUnit('kt');
+  await field.focus(); const originalKt=await field.inputValue();
+  await field.fill(String(Number(originalKt)+2));
+  await selectUnit('km/h');
+  await field.focus(); await field.fill(String(Math.round(initial.transitions[2].no_ballast_kt*1.852*10)/10));
+  await isClean();
+  await selectUnit('kt'); await field.fill(String(Number(originalKt)+2));
+  await page.click('.fh-back'); await page.click('.fh-cog');
+  // Reopen only if needed: independent disclosure persistence may restore these as open.
+  for (const section of ['.fh-options-details', '.fh-profile-details']) {
+    const closed = page.locator(section + ':not([open]) > summary');
+    if (await closed.count()) await closed.click();
+  }
+  await field.focus(); await field.fill(originalKt); await isClean();
+  await page.getByRole('button',{name:'lb',exact:true}).click();
+  const pounds=await weight.inputValue(); await weight.fill(''); await weight.fill(pounds); await isClean();
+  expect(await page.evaluate(()=>(window as any).__flapHappy.app.profile)).toEqual(initial);
+  await page.close();
+});

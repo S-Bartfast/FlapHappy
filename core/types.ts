@@ -5,6 +5,8 @@ export const SETTINGS_SCHEMA = 'flaphappy.settings/1';
 export interface Speed {
   no_ballast_kt: number | null;
   max_ballast_kt: number | null;
+  /** In-memory provenance for loaded native values that would otherwise drift on re-export. */
+  native_ms?: { no_ballast_kt?: number; max_ballast_kt?: number };
 }
 
 /** A row's sim handle index is its position from the fastest end: see `handleIndexOf`. */
@@ -42,6 +44,8 @@ export interface Profile {
   transitions: Array<Speed & { exclude_from_display?: boolean }>;
   /** True airspeed in knots. Saved files store this as a single `vne_ms`, with no ballast split. */
   vne: number | null;
+  /** Original native VNE when the working-knot conversion is lossy. Not a new file field. */
+  vne_native_ms?: number;
   /** Optional historical file metadata. VNE is TAS regardless of this field. */
   vne_kind?: 'tas';
   /** Loaded flying weights for the existing light/heavy speed columns (kg). */

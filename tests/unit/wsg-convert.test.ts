@@ -86,6 +86,28 @@ describe('comparing a profile with its WSG version', () => {
     expect(wsgDifferences(reloaded, wsg())).toEqual([]);
   });
 
+  it('compares and applies exact native speeds even when working knots coincide', () => {
+    const official = wsg();
+    const raw = JSON.parse(exportProfileJson(official));
+    const originalVne = raw.vne_ms;
+    const offset = (value: number) => {
+      const knots = Math.round(value * 3600 / 1852 * 10);
+      const plus = Math.round((value + 0.01) * 100) / 100;
+      return Math.round(plus * 3600 / 1852 * 10) === knots ? plus : Math.round((value - 0.01) * 100) / 100;
+    };
+    raw.vne_ms = offset(raw.vne_ms);
+    raw.transitions[3].no_ballast_ms = offset(raw.transitions[3].no_ballast_ms);
+    const mine = parseProfileJson(JSON.stringify(raw)).profile!;
+    expect(mine.vne).toBe(official.vne);
+    expect(mine.transitions[3].no_ballast_kt).toBe(official.transitions[3].no_ballast_kt);
+    expect(wsgDifferences(mine, official)).toEqual(['transition speeds', 'Vne']);
+    const updated = applyWsgData(mine, official);
+    const stored = JSON.parse(exportProfileJson(updated));
+    expect(stored.vne_ms).toBe(originalVne);
+    expect(stored.transitions[3]).toEqual(JSON.parse(exportProfileJson(official)).transitions[3]);
+    expect(wsgDifferences(updated, official)).toEqual([]);
+  });
+
   it('names what differs', () => {
     const mine = cloneProfile(wsg());
     mine.transitions[3].no_ballast_kt = mine.transitions[3].no_ballast_kt! + 1;
@@ -162,6 +184,27 @@ describe('each difference on its own', () => {
     expect(items.find(i => i.key === 'weights:heavy')!.rows[0].name).toBe('Heavy');
   });
 
+  it('keeps exact native speeds when accepting individual WSG differences', () => {
+    const raw = JSON.parse(exportProfileJson(wsg()));
+    const mineRaw = JSON.parse(JSON.stringify(raw));
+    raw.vs_min.no_ballast_ms = 28.31;
+    raw.transitions[0].no_ballast_ms = 29.31;
+    raw.transitions[0].max_ballast_ms = 30.31;
+    raw.vne_ms = 75.31;
+    mineRaw.vs_min.no_ballast_ms = 28.29;
+    mineRaw.transitions[0].no_ballast_ms = 29.29;
+    mineRaw.transitions[0].max_ballast_ms = 30.29;
+    mineRaw.vne_ms = 75.29;
+    const mine = parseProfileJson(JSON.stringify(mineRaw)).profile!;
+    const theirs = parseProfileJson(JSON.stringify(raw)).profile!;
+    expect(wsgChanges(mine, theirs).map(i => i.key)).toEqual(['speed:0:no', 'speed:0:max', 'stall:no', 'vne']);
+    const out = JSON.parse(exportProfileJson(applyWsgData(mine, theirs, ['speed:0:no', 'stall:no', 'vne'])));
+    expect(out.transitions[0].no_ballast_ms).toBe(29.31);
+    expect(out.transitions[0].max_ballast_ms).toBe(30.29);
+    expect(out.vs_min.no_ballast_ms).toBe(28.31);
+    expect(out.vne_ms).toBe(75.31);
+    expect(JSON.parse(exportProfileJson(mine)).transitions[0].no_ballast_ms).toBe(29.29);
+  });
   it('takes only the ticked differences and leaves the rest as they are', () => {
     const mine = edited();
     const out = applyWsgData(mine, wsg(), ['speed:3:no', 'vne']);
