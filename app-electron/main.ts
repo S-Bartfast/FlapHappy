@@ -60,6 +60,7 @@ let externalBoundsTimer: ReturnType<typeof setTimeout> | null = null;
 let quitting = false;
 let panelRuntime: PanelRuntime | null = null;
 let initialized = false;
+let pendingRestore = false;
 let openingWindow: Promise<void> | null = null;
 let externalRequest: Promise<boolean> = Promise.resolve(false);
 /** Profiles converted from the WSG catalogue this session; kept so later steps can compare them. */
@@ -264,7 +265,11 @@ async function updateExternalPanel(on: boolean): Promise<boolean> {
 }
 
 async function showDesktop(startMinimized = false): Promise<void> {
-  if (!initialized) return;
+  if (!initialized) {
+    // A second launch can arrive before the local feed and initial window are ready.
+    pendingRestore = true;
+    return;
+  }
   if (openingWindow) await openingWindow;
   if (win && !win.isDestroyed()) {
     if (win.isMinimized()) win.restore();
@@ -480,10 +485,10 @@ if (configurationError !== null) {
         app.quit(); return;
       }
     }
-    initialized = true;
     const settings = await panelRuntime.settings();
     startSource(desiredSource(settings));
-    await showDesktop(cli.startMinimized && !cli.smoke && !cli.screenshot);
+    initialized = true;
+    await showDesktop(cli.startMinimized && !pendingRestore && !cli.smoke && !cli.screenshot);
     if (settings.ui.external_panel_on_launch) await setExternalPanel(true);
     if (launcher.enabled) {
       // This process successfully bound the local feed. Wait until its own

@@ -84,6 +84,28 @@ it.skipIf(!canRun || process.platform !== 'win32').each([false,true])('acknowled
   } finally { await app?.close(); fs.rmSync(fixture,{recursive:true,force:true}); }
 });
 
+it.skipIf(!canRun || process.platform !== 'win32').each([{args: []}, {args: ['--show']}])('restores a minimized startup if a second launch arrives during initialization (%j)', async ({args}) => {
+  const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'fh-early-restore-'));
+  const data = path.join(fixture, 'data');
+  const entry = path.join(fixture, 'early-restore.cjs');
+  // Deliver the same Electron event while the real startup is awaiting initialization.
+  // A wrapper makes the timing deterministic without adding a production test switch.
+  fs.writeFileSync(entry, `const { app } = require('electron');\nrequire(${JSON.stringify(path.join(root, 'dist/main.js'))});\napp.whenReady().then(() => app.emit('second-instance', {}, ${JSON.stringify(args)}));\n`);
+  let app: ElectronApplication | undefined;
+  try {
+    app = await electron.launch({ executablePath: electronBin, args: [entry, '--no-sandbox', '--no-wsg-fetch', '--source=simulated', '--start-minimized', '--user-data='+data], cwd: root });
+    const page = await app.firstWindow();
+    await page.waitForSelector('.fh-main-controls');
+    await waitUntil(() => app!.evaluate(({ BrowserWindow }) => {
+      const w = BrowserWindow.getAllWindows()[0];
+      return w?.isVisible() && !w.isMinimized();
+    }), 'early restore overrides minimized startup');
+    expect(await countWindows(app)).toBe(1);
+    expect((await getFeed()).sample.aircraftTitle).toBe('Simulated glider');
+    expect(await page.isChecked('.fh-external-launch')).toBe(false);
+  } finally { await app?.close(); fs.rmSync(fixture, {recursive:true, force:true}); }
+});
+
 async function openExternal(app: ElectronApplication, main: Page): Promise<Page> {
   await main.click('.fh-external-toggle');
   const panel = await panelPage(app);
