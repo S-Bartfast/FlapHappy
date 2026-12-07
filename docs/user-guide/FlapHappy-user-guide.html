@@ -283,6 +283,17 @@ display behavior, not a prescription for flying a particular glider.</em></p>
  });
  document.addEventListener('click',e=>{if(!e.target.closest('.hotspot'))close()});
  document.addEventListener('keydown',e=>{if(e.key==='Escape')close()});
- window.addEventListener('scroll',close,true); window.addEventListener('resize',close);
+ function repositionFocused() {
+   // Keyboard Tab can scroll the next hotspot into view after focus opens its help.
+   // Keep that explanation anchored; ordinary pointer/touch scrolling still dismisses it.
+   if(active && document.activeElement===active && active.matches(':focus-visible')) {
+     const r=active.getBoundingClientRect();
+     if(r.bottom>0 && r.top<window.innerHeight && r.right>0 && r.left<window.innerWidth) {
+       show(active,pinned); return;
+     }
+   }
+   close();
+ }
+ window.addEventListener('scroll',repositionFocused,true); window.addEventListener('resize',repositionFocused);
 })();
 </script></body></html>

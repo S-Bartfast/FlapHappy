@@ -31,3 +31,30 @@ it('opens the self-contained guide offline and supports responsive touch hotspot
     await context.close();
   } finally { await browser.close(); }
 });
+
+it('keeps keyboard tooltip visible when Tab scrolls the next hotspot into view', async () => {
+  const browser=await chromium.launch({executablePath:chromePath(),args:['--no-sandbox']});
+  try {
+    const page=await browser.newPage({viewport:{width:900,height:340},offline:true});
+    await page.goto(pathToFileURL(path.resolve(__dirname,'../../docs/user-guide/FlapHappy-user-guide.html')).href);
+    const previous=page.locator('[data-image="10-main-window.png"] .hotspot').last();
+    const next=page.locator('[data-image="01-ribbon.png"] .hotspot').first();
+    const tip=page.locator('#guide-tip');
+    await previous.focus();
+    await page.waitForFunction(()=>document.activeElement?.matches('[data-image="10-main-window.png"] .hotspot'));
+    const before=await page.evaluate(()=>scrollY);
+    expect(await next.evaluate(el=>el.getBoundingClientRect().top>innerHeight)).toBe(true);
+    await page.keyboard.press('Tab');
+    await page.waitForFunction(y=>scrollY!==y,before);
+    await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+    expect(await next.evaluate(el=>document.activeElement===el)).toBe(true);
+    expect(await tip.isVisible()).toBe(true);
+    expect(await tip.locator('strong').innerText()).toBe(await next.getAttribute('data-label'));
+    expect(await tip.evaluate(el=>{const r=el.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight;})).toBe(true);
+    await page.keyboard.press('Escape');
+    expect(await tip.isVisible()).toBe(false);
+    await page.evaluate(()=>scrollBy(0,5));
+    await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+    expect(await tip.isVisible()).toBe(false);
+  } finally { await browser.close(); }
+});
