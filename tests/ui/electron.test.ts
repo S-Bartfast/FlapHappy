@@ -51,7 +51,7 @@ const openProfile = (page: Page) => expand(page, '.fh-profile-details');
 const closeSettings = (page: Page) => page.evaluate(() => (window as any).__flapHappy.app.closeSettings());
 const openSettings = (page: Page) => page.evaluate(() => (window as any).__flapHappy.app.openSettings());
 
-it.skipIf(!canRun || process.platform !== 'win32')('acknowledges the portable launch only when its Demo window and feed are ready', async () => {
+it.skipIf(!canRun || process.platform !== 'win32').each([false,true])('acknowledges the portable launch when its Demo window and feed are ready (minimized=%s)', async (minimized) => {
   const fixture=fs.mkdtempSync(path.join(os.tmpdir(),'fh-launch-ui-'));
   const temp=path.join(fixture,'temp');
   const data=path.join(fixture,'profiles-data');
@@ -62,7 +62,7 @@ it.skipIf(!canRun || process.platform !== 'win32')('acknowledges the portable la
     TEMP:temp,TMP:temp,PORTABLE_EXECUTABLE_DIR:fixture,PORTABLE_EXECUTABLE_FILE:path.join(fixture,'FlapHappy-Portable.exe')};
   let app:ElectronApplication|undefined;
   try {
-    const session=await launch(data,['--source=simulated','--launcher-token='+token],env);
+    const session=await launch(data,['--source=simulated','--launcher-token='+token,...(minimized?['--start-minimized']:[])],env);
     app=session.app;
     await waitUntil(()=>fs.existsSync(path.join(dir,'ready.txt')),'own launch acknowledgment');
     expect(fs.readFileSync(path.join(dir,'ready.txt'),'utf8')).toContain('started successfully');
@@ -71,6 +71,16 @@ it.skipIf(!canRun || process.platform !== 'win32')('acknowledges the portable la
     expect(fs.existsSync(path.join(data,'profiles'))).toBe(true);
     expect(fs.existsSync(path.join(fixture,'PreviewData'))).toBe(false);
     expect(fs.existsSync(path.join(dir,'error.txt'))).toBe(false);
+    expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isMinimized())).toBe(minimized);
+    if (minimized) {
+      const first = (await getFeed()).receivedAt;
+      await waitUntil(async () => (await getFeed()).receivedAt > first + 1200, 'feed while started minimized');
+      expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isMinimized())).toBe(true);
+      const { spawn } = await import('node:child_process');
+      const child = spawn(electronBin, [root,'--no-sandbox','--no-wsg-fetch','--show','--user-data='+data], {cwd:root,env,stdio:'ignore',windowsHide:true});
+      await new Promise<void>((resolve,reject) => { child.once('error',reject); child.once('exit',code=>code===0?resolve():reject(new Error('show exit '+code))); });
+      await waitUntil(() => app!.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible() && !BrowserWindow.getAllWindows()[0].isMinimized()), 'main restored');
+    }
   } finally { await app?.close(); fs.rmSync(fixture,{recursive:true,force:true}); }
 });
 

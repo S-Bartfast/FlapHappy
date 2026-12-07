@@ -163,7 +163,7 @@ function saveBoundsSoon(isExternal = false): void {
   }
 }
 
-async function createWindow(): Promise<void> {
+async function createWindow(startMinimized = false): Promise<void> {
   const settings = await store.getSettings();
   const w = new BrowserWindow({
     title: APP_NAME,
@@ -177,7 +177,18 @@ async function createWindow(): Promise<void> {
   });
   w.setMenuBarVisibility(false);
   win = w;
-  w.once('ready-to-show', () => { if (!w.isDestroyed()) w.show(); });
+  let presented = false;
+  const present = () => {
+    if (presented || w.isDestroyed()) return;
+    presented = true;
+    if (startMinimized) {
+      w.showInactive();
+      w.minimize();
+    } else {
+      w.show();
+    }
+  };
+  w.once('ready-to-show', present);
   w.on('resize', () => saveBoundsSoon());
   w.on('move', () => saveBoundsSoon());
   w.on('closed', () => {
@@ -186,7 +197,7 @@ async function createWindow(): Promise<void> {
   });
   w.on('page-title-updated', (e) => e.preventDefault());
   await w.loadFile(path.join(__dirname, 'renderer', 'index.html'));
-  if (!w.isDestroyed() && !w.isVisible()) w.show();
+  present();
 }
 
 const EXTERNAL_URL = 'http://127.0.0.1:' + COCKPIT_PORT + '/panel.html';
@@ -252,9 +263,9 @@ async function updateExternalPanel(on: boolean): Promise<boolean> {
   }
 }
 
-async function showDesktop(): Promise<void> {
+async function showDesktop(startMinimized = false): Promise<void> {
   if (!initialized) return;
-  if (openingWindow) { await openingWindow; return; }
+  if (openingWindow) await openingWindow;
   if (win && !win.isDestroyed()) {
     if (win.isMinimized()) win.restore();
     win.show();
@@ -262,7 +273,7 @@ async function showDesktop(): Promise<void> {
     return;
   }
   if (!openingWindow) {
-    openingWindow = createWindow().finally(() => { openingWindow = null; });
+    openingWindow = createWindow(startMinimized).finally(() => { openingWindow = null; });
   }
   await openingWindow;
 }
@@ -472,15 +483,15 @@ if (configurationError !== null) {
     initialized = true;
     const settings = await panelRuntime.settings();
     startSource(desiredSource(settings));
-    await showDesktop();
+    await showDesktop(cli.startMinimized && !cli.smoke && !cli.screenshot);
     if (settings.ui.external_panel_on_launch) await setExternalPanel(true);
     if (launcher.enabled) {
       // This process successfully bound the local feed. Wait until its own
-      // visible main window and renderer, rather than an old process, are ready.
+      // main window and renderer (visible or minimized), rather than an old process, are ready.
       const deadline = Date.now() + 20000;
       let ready = false;
       while (Date.now() < deadline && !quitting) {
-        if (win && !win.isDestroyed() && win.isVisible() && panelAvailable) {
+        if (win && !win.isDestroyed() && (win.isVisible() || win.isMinimized()) && panelAvailable) {
           ready = await win.webContents.executeJavaScript("!!window.__flapHappy && !!document.querySelector('.fh-main-controls')");
           if (ready) break;
         }
