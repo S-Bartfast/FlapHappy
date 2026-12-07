@@ -834,7 +834,7 @@ export class SettingsView {
           h('p', null, 'Glider flap suggestion display for Microsoft Flight Simulator 2024.'),
           h('p', null, 'By Slartibartfast and Major Dad.'),
           h('p', { class: 'fh-about-muted' }, 'Free and open source under the MIT licence.'),
-          h('p', { class: 'fh-about-muted' }, 'Built-in glider profiles courtesy of ', wsg, '.'),
+          h('p', { class: 'fh-about-muted' }, 'Glider profiles courtesy of ', wsg, '.'),
           h('div', { class: 'fh-about-btns' },
             h('button', { class: 'fh-btn', type: 'button', onclick: open('project') }, 'Project page'),
             h('button', { class: 'fh-btn', type: 'button', onclick: open('issues') }, 'Report a problem'),
