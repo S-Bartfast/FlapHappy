@@ -40,7 +40,7 @@ export function startPanelServer(opts: {
     }
     if (req.method === 'GET' && url.pathname === '/panel-settings') {
       const state=opts.getState();
-      json(res,200,{autoHideExternal:typeof state?.autoHideExternal==='boolean'?state.autoHideExternal:null});
+      json(res,200,{autoHideExternal:typeof state?.autoHideExternal==='boolean'?state.autoHideExternal:null, manualBallast: state?.ready && state.profile ? usesManualBallast(state.profile) && state.showBallast !== false : null});
       return;
     }
     if (req.method === 'GET' && url.pathname === '/api/state') {
