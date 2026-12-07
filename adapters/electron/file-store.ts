@@ -109,11 +109,11 @@ export class FileProfileStore implements ProfileStore {
   }
 
   /**
-   * Keeps a copy of a profile as its own profile, `<id>.bak.<YYYYMMDD-HHMMSS>.json` (local time), and
-   * returns the new profile id, or null if there is no such file. It is an ordinary `.json` file so it
-   * shows in the profile list and in Open. The copy has its own id, so opening it gives the backup rather
-   * than the current profile, and no aircraft titles, so it never takes over automatic selection.
-   * Unlike the single `.bak` every save rewrites, these are never overwritten.
+   * Keeps an exact copy of a profile file as `<id>.json.<YYYYMMDD-HHMMSS>.bak` (local time) and returns
+   * that file name, or null if there is no such file. It does not end in `.json`, so it never shows in
+   * the profile list. To use it again, copy it back to a `.json` name. A second copy in the same second
+   * gets `-2`, `-3` and so on after the time. Unlike the single `.bak` every save rewrites, these are
+   * never overwritten.
    */
   backupWithDate(id: string, now: Date = new Date()): string | null {
     const file = this.fileFor(id);
@@ -122,20 +122,10 @@ export class FileProfileStore implements ProfileStore {
     const p = (n: number) => String(n).padStart(2, '0');
     const stamp = now.getFullYear() + p(now.getMonth() + 1) + p(now.getDate()) + '-' + p(now.getHours()) + p(now.getMinutes()) + p(now.getSeconds());
     for (let n = 1; ; n++) {
-      const stem = sanitizeId(id) + '.bak.' + stamp + (n > 1 ? '-' + n : '');
-      let out = text;
+      const name = path.basename(file) + '.' + stamp + (n > 1 ? '-' + n : '') + '.bak';
       try {
-        const raw = JSON.parse(text);
-        if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
-          raw.id = stem;
-          raw.match = { ...(raw.match && typeof raw.match === 'object' ? raw.match : {}), title_contains: [] };
-          raw.notes = 'Backup of "' + sanitizeId(id) + '" made before updating it from We Sim Glide.' + (typeof raw.notes === 'string' && raw.notes ? ' ' + raw.notes : '');
-          out = JSON.stringify(raw, null, 2) + '\n';
-        }
-      } catch { /* an unreadable file is copied as it is */ }
-      try {
-        fs.writeFileSync(this.fileFor(stem), out, { encoding: 'utf8', flag: 'wx' });
-        return stem;
+        fs.writeFileSync(path.join(this.profilesDir, name), text, { encoding: 'utf8', flag: 'wx' });
+        return name;
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
       }

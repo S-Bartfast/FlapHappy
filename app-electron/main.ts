@@ -14,7 +14,7 @@ import { PanelRuntime } from './panel-runtime';
 import { SimulatedSource, type SimControls } from '../adapters/simulated/simulated-source';
 import { startPanelServer } from './panel-server';
 import { installCockpitPanel, removeCockpitPanel, panelInstallStatus } from './panel-install';
-import { applyWsgData, type ConvertedWsgProfile } from '../core/wsg';
+import { applyWsgData, wsgUpdateProblems, type ConvertedWsgProfile } from '../core/wsg';
 import { findWsgChanges, type WsgChange, type WsgCatalogResult } from '../adapters/electron/wsg-catalog';
 import { normalizePanelDestination } from '../core/panel-install';
 
@@ -66,7 +66,7 @@ let externalRequest: Promise<boolean> = Promise.resolve(false);
 let wsgCatalog: WsgCatalogResult | null = null;
 /** What the pilot has been offered and not yet accepted or declined. */
 let wsgOffer: { missing: ConvertedWsgProfile[]; changed: WsgChange[] } = { missing: [], changed: [] };
-const wsgOfferSummary = () => ({ missing: wsgOffer.missing.map(p => p.id), changed: wsgOffer.changed.map(c => ({ id: c.converted.id, differences: c.differences })) });
+const wsgOfferSummary = () => ({ missing: wsgOffer.missing.map(p => p.id), changed: wsgOffer.changed.map(c => ({ id: c.converted.id, differences: c.differences, items: c.items })) });
 
 /**
  * Fetches the WSG catalogue and works out which profiles the folder lacks. Used at startup
@@ -89,7 +89,7 @@ async function checkWsg(): Promise<{ missing: number; changed: number; error: st
     return { missing: missing.length, changed: changed.length, error: null };
   } catch (e) {
     console.warn('WSG catalog not loaded:', e instanceof Error ? e.message : e);
-    return { missing: 0, changed: 0, error: 'Could not reach We Sim Glide' };
+    return { missing: 0, changed: 0, error: 'Could not reach WeSimGlide' };
   }
 }
 
@@ -325,14 +325,24 @@ function registerIpc(): void {
     if (added.length) await panelRuntime?.refresh();
     return added;
   });
-  ipcMain.handle('wsg:update', async (e, ids?: unknown) => {
+  ipcMain.handle('wsg:update', async (e, ids?: unknown, accepted?: unknown) => {
     assertMain(e);
-    // Replace only the WSG-supplied data in the pilot's own file; the previous version is kept as a dated backup profile.
+    // Replace only the WSG-supplied data in the pilot's own file; the previous version is kept as a dated `.bak` copy that the profile list does not show.
+    // `accepted` maps a profile id to the difference keys the pilot ticked; a profile without an entry takes everything.
     const chosen = Array.isArray(ids) ? wsgOffer.changed.filter(c => ids.includes(c.converted.id)) : wsgOffer.changed;
+    const picks = accepted && typeof accepted === 'object' ? accepted as Record<string, unknown> : {};
     const updated: string[] = [];
+    const rejected: { id: string; problems: string[] }[] = [];
     for (const c of chosen) {
       try {
-        const next = applyWsgData(await store.load(c.converted.id), c.converted.profile);
+        const pick = picks[c.converted.id];
+        const keys = Array.isArray(pick) ? c.items.map(i => i.key).filter(k => pick.includes(k)) : undefined;
+        if (keys && !keys.length) { updated.push(c.converted.id); continue; } // nothing ticked: leave the file alone
+        const current = await store.load(c.converted.id);
+        const next = applyWsgData(current, c.converted.profile, keys);
+        // Some differences without others can leave values that do not fit together; keep the file as it is and say why.
+        const problems = wsgUpdateProblems(current, next);
+        if (problems.length) { rejected.push({ id: c.converted.id, problems }); continue; }
         store.backupWithDate(c.converted.id);
         await store.save(next);
         updated.push(c.converted.id);
@@ -340,7 +350,7 @@ function registerIpc(): void {
     }
     wsgOffer = { ...wsgOffer, changed: wsgOffer.changed.filter(c => !updated.includes(c.converted.id)) };
     if (updated.length) await panelRuntime?.refresh();
-    return updated;
+    return { updated, rejected };
   });
   ipcMain.handle('wsg:decline', (e) => { assertMain(e); wsgOffer = { missing: [], changed: [] }; });
   ipcMain.handle('host:openProfilesFolder', () => shell.openPath(store.profilesDir));
