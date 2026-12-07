@@ -57,7 +57,8 @@
       "artifactName": "FlapHappy-${version}-${target}.${ext}"
     },
     "portable": {
-      "artifactName": "FlapHappy-Portable.exe"
+      "artifactName": "FlapHappy-Portable.exe",
+      "splashImage": "build/startup-splash.bmp"
     },
     "nsis": {
       "oneClick": true,
