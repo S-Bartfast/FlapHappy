@@ -402,3 +402,42 @@ it('manual legacy slider remains interactive and snapped after the live weight m
   await page.waitForTimeout(700);expect(await page.evaluate(async()=> (await (window as any).__flapHappy.app.store.getSettings()).ballast_by_profile['test-6'])).toBe(1);
  }finally{await page.close();}
 });
+
+it('shows the overweight readout and slider in desktop and cockpit, clearing at the limit', async () => {
+  const desktop = await env.newPage();
+  const panel = await env.browser.newPage();
+  const profile = makeProfile(6);
+  const live = sample({ totalWeightKg: 601, flapCount: 6, aircraftTitle: null, t: Date.now() });
+  const state: CockpitState = {
+    ready: true, profile, sample: live, receivedAt: live.t, ballast: 0,
+    units: 'kt', height: 'ft', agl: { bottom_m: 0, top_m: 1000, low_m: 200, high_m: 600 },
+    zoom: 1, showBallast: true, showAgl: true, showWind: true, showTransitions: true,
+    highlightRecommended: true, barShading: true,
+  };
+  try {
+    await load(desktop, profile);
+    await panel.route('**/api/state', route => route.fulfill({ json: state }));
+    await panel.goto(env.url + 'panel.html');
+    await desktop.evaluate(s => {
+      const w = (window as any).__flapHappy;
+      w.sim.stop();
+      w.app.onSample(s);
+    }, live);
+    for (const page of [desktop, panel]) {
+      await page.locator('.fh-weight-row.overweight').waitFor();
+      expect(await page.locator('.fh-weight-row .fh-sl-pct').textContent()).toBe('601 kg');
+      expect(await page.locator('.fh-weight-row .fh-sl-read').evaluate(el => getComputedStyle(el).color)).toBe('rgb(255, 100, 100)');
+      expect(await page.locator('.fh-weight-row .fh-sl-fill').evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgb(227, 75, 75)');
+    }
+    const normal = {...live, totalWeightKg: 600, t: Date.now()};
+    state.sample = normal; state.receivedAt = normal.t;
+    await desktop.evaluate(s => (window as any).__flapHappy.app.onSample(s), normal);
+    for (const page of [desktop, panel]) {
+      await page.getByText('600 kg', {exact: true}).waitFor();
+      expect(await page.locator('.fh-weight-row.overweight').count()).toBe(0);
+    }
+  } finally {
+    await desktop.close();
+    await panel.close();
+  }
+});
