@@ -52,6 +52,7 @@ it.skipIf(!enabled)('captures the actual shared ribbon for the illustrated user 
   await capture('07-fixed-vne', {vneRibbonScale:'fixed'}, {iasKt:139,tasKt:170,airDensityKgM3:.82,aglFt:1200});
   const manual={...profile,weight_kg:{light:null,heavy:null},id:'guide-manual'};
   await capture('08-manual-ballast', {profile:manual,ballast:.35}, {totalWeightKg:null});
+  await capture('15-overweight', {}, {totalWeightKg:625});
   await capture('09-paused', {}, {pauseSnapshot:true,inFlight:false});
 });
 

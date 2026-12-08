@@ -1,6 +1,6 @@
 # Flap Happy: illustrated user guide
 
-**For Microsoft Flight Simulator 2024 · Flap Happy 1.2.0**
+**For Microsoft Flight Simulator 2024 · Flap Happy 1.2.1**
 
 Flap Happy displays the flap-speed ranges configured for your glider alongside
 its current airspeed and flap position. The external desktop ribbon and the
@@ -29,8 +29,11 @@ The desktop app’s **User guide** button opens an offline interactive copy. In 
   profile. Choose the correct profile if it is not matched automatically.
 - Select **Show external panel** to open the desktop ribbon. **Open the external
   panel on launch** remembers whether it should open each time.
-- For the cockpit or VR, open **Window and app** in the main window and enable
-  the in-sim panel. Restart MSFS after installing or updating it; open Flap Happy
+- For the cockpit or VR, use **Enable in-sim panel** in the main window’s
+  **In-sim panel** card. The card shows installation status and installed version.
+  Use **Update to …** when offered, or **Disable in-sim panel** to remove it.
+  Choose the install destination in Settings → Window and app. Close MSFS before
+  installing, updating or removing the panel, then restart MSFS and open Flap Happy
   from the simulator toolbar.
 
 ![Flap Happy main control window with connection, aircraft and profile cards](10-main-window.png)
@@ -38,6 +41,9 @@ The desktop app’s **User guide** button opens an offline interactive copy. In 
 Keep the main app running. Minimizing its window or closing the external panel
 does not stop the in-sim panel or telemetry. Closing the main window exits
 Flap Happy.
+
+The portable EXE shows a startup splash while unpacking. To start minimized,
+launch it with `--start-minimized=true`; a second launch restores the main window.
 
 ## 2. Read the full ribbon
 
@@ -138,7 +144,12 @@ IAS and 170 kt TAS). The presentation changes, not the VNE rule.
   profile allow the app to interpolate the stall and transition speeds from
   actual loaded aircraft weight. The WEIGHT indicator is read-only, and
   the actual displayed weight may extend outside the reference range (the
-  bar is clamped). Missing or stale weight is not replaced by a manual guess.
+  bar is clamped). When the actual flying weight exceeds Heavy, the displayed
+  weight turns red; speed calculations remain clamped to the Heavy reference.
+  Missing or stale weight is not replaced by a manual guess.
+
+![Overweight live flying weight shown in red above the profile Heavy reference](15-overweight.png)
+
 - With **Manual ballast slider**, when the profile has one or both reference weights absent, use the BALLAST control to select the fraction from
   0% to 100%. The profile's light/heavy speed anchors are interpolated
   accordingly; the position is remembered per profile.
@@ -176,10 +187,11 @@ the visual response of IAS and AGL markers, not the raw IAS used for flap sugges
 ![Advanced settings: smoothing, shading, AGL range and green band](13-advanced.png)
 
 Under **Window and app**, adjust display zoom, external panel opacity and
-always-on-top, Demo mode, auto-hide in external simulator views, or install/update
-the in-sim panel.
+always-on-top, Demo mode and auto-hide in external simulator views. Configure
+the in-sim panel install destination here (Default Community or Custom folder).
+Use the In-sim panel card in the main window for enable, disable and update.
 
-![Window and app display preferences; in-sim installation controls are below these](14-window-app.png)
+![Window and app display preferences; in-sim installation destination controls are below these](14-window-app.png)
 
 If a companion launcher such as WSG Client supplies display-unit overrides,
 those controls are locked for that session. Standalone preferences are retained.
@@ -215,6 +227,6 @@ display as current flight information.
 
 [Back to Flap Happy README](../../README.md)
 
-*Screenshots are generated using the actual 1.2.0 shared renderer and
+*Screenshots are generated using the actual shared renderer for 1.2.1 and
 isolated simulated data, not live MSFS recordings. The examples illustrate
 display behavior, not a prescription for flying a particular glider.*

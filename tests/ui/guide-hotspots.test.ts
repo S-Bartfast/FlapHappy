@@ -13,7 +13,7 @@ it('opens the self-contained guide offline and supports responsive touch hotspot
     page.on('request',request=>{if(/^https?:/.test(request.url()))external.push(request.url());});
     await page.goto(pathToFileURL(path.resolve(__dirname,'../../docs/user-guide/FlapHappy-user-guide.html')).href);
     const images=page.locator('.image-surface img');
-    expect(await images.count()).toBe(14);
+    expect(await images.count()).toBe(15);
     expect(await images.evaluateAll(els=>els.every(el=>(el as HTMLImageElement).naturalWidth>0))).toBe(true);
     const a=page.locator('[data-image="01-ribbon.png"] [data-label="Actual flap"]');
     await a.tap();

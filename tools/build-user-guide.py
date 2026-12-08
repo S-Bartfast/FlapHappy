@@ -74,6 +74,9 @@ ribbon("06-dynamic-vne.png",vne=True)
 ribbon("07-fixed-vne.png",vne=True,fixed=True)
 ribbon("08-manual-ballast.png",manual=True)
 ribbon("09-paused.png",paused=True)
+ribbon("15-overweight.png")
+maps["15-overweight.png"] = [(x,y,w,h,label, "Red weight indicates actual mass exceeds the profile Heavy reference. Speed interpolation is clamped to Heavy." if label=="Actual weight" else detail) for x,y,w,h,label,detail in maps["15-overweight.png"] if label not in ("Actual flap", "Suggested flap", "Slow group", "Flap speed band")]
+maps["15-overweight.png"] += [(310,96,90,58,"Actual flap","Blue means the selected physical flap, not the recommendation."), (493,96,133,58,"Suggested flap","Amber identifies the flap suggested by the IAS bands."), *[(left,96,right-left,58,"Flap speed band","Configured IAS range.") for left,right in [(152,310),(400,493),(626,736),(736,1009)]]]
 
 for name, slower in [("04-simple-faster.png",False),("05-simple-slower.png",True)]:
     add(name,
@@ -91,7 +94,9 @@ add("10-main-window.png",
     (22,72,253,177,"Simulator connection","Shows connection status; DEMO indicates simulated data rather than the aircraft."),
     (285,72,255,177,"Detected aircraft","Aircraft title received from MSFS or the Demo source."),
     (552,72,254,177,"Active profile","Profile used by both panels. Check that it matches your glider."),
-    (817,72,255,177,"External panel","Open or close the external flight ribbon; optionally remember opening it on launch."))
+    (817,72,255,177,"External panel","Open or close the external flight ribbon; optionally remember opening it on launch."),
+    (22,263,400,66,"In-sim panel status","Shows whether the bundled cockpit panel is installed and its installed version."),
+    (35,336,169,37,"Enable or disable in-sim panel","Use this main-window button to install or remove the panel; install or update with MSFS closed. An Update button appears when an older version is installed."))
 add("11-settings.png",
     *[(12,y,290 if title=="AGL bar" else 450,32,title,desc) for y,title,desc in [
     (44,"Speed units","IAS and transitions are shown in kt, km/h or mph."),
@@ -203,7 +208,7 @@ def generate():
             count += 1
         return f'<figure class="image-map" data-image="{name}"><div class="image-surface" style="width:{w}px"><img src="data:image/png;base64,{base64.b64encode(data).decode()}" alt="{alt}" width="{w}" height="{h}">{"".join(buttons)}</div><figcaption class="map-hint">Hover, tap or tab to an element for an explanation.</figcaption></figure>'
     markup,images = re.subn(r'<p><img src="([^"]+\.png)" alt="([^"]*)"\s*/?></p>',map_image,markup)
-    assert images==len(maps)==14, (images,len(maps))
+    assert images==len(maps)==15, (images,len(maps))
     markup=markup.replace('href="../../README.md"','href="https://github.com/S-Bartfast/FlapHappy"')
     document=f'''<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Flap Happy illustrated guide</title><style>{STYLE}</style></head><body><main>{markup}</main><div id="guide-tip" class="guide-tip" role="tooltip" hidden><strong></strong><span></span></div><script>{SCRIPT}</script></body></html>\n'''
     target=DOC/"FlapHappy-user-guide.html"
