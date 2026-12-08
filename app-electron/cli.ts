@@ -10,6 +10,7 @@ export interface CliOptions {
   protocol: 'SunRise' | 'KittyHawk' | 'FSX_SP2' | 'FSX_SP1';
   userData: string | null;
   compact: boolean;
+  startMinimized: boolean;
   quit: boolean;
   smoke: boolean;
   /** Skip the startup fetch of the WSG profile catalogue. */
@@ -55,6 +56,7 @@ export function parseCli(argv: string[]): CliOptions {
     protocol: proto === 'KittyHawk' || proto === 'FSX_SP2' || proto === 'FSX_SP1' ? proto : 'SunRise',
     userData: kv['user-data'] ?? null,
     compact: kv.compact === 'true',
+    startMinimized: kv['start-minimized'] === 'true',
     quit: kv.quit === 'true',
     smoke: kv.smoke === 'true',
     noWsgFetch: kv['no-wsg-fetch'] === 'true',

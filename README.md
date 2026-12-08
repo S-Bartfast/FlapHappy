@@ -92,6 +92,7 @@ Use these after `npm start --` or on the Windows executable. Flags with values a
 | `--user-data=<absolute-folder>` | Use an alternate data folder in place of `%APPDATA%\FlapHappy`. Use the same folder for subsequent launches or exit requests. |
 | `--show` | Conventional second-launch argument: restore/focus the running main window, or start it normally if not running. An ordinary launch does the same. |
 | `--quit` | Ask the running instance to exit; if none is running for that data folder, exit without starting one. |
+| `--start-minimized` | Start the main window minimized to the taskbar without stopping telemetry or the in-sim panel. An ordinary second launch restores the window. Does not change saved preferences or the external panel launch setting. |
 | `--compact` | Legacy compatibility switch; does not change the framed main window. |
 | `--smoke` | Developer startup check: print a smoke result and exit with a success/failure code. |
 | `--screenshot=<file.png>` | Developer capture of the main window after startup, then exit. Use an existing writable output directory; may be combined with `--smoke`. |
