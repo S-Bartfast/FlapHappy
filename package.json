@@ -16,8 +16,9 @@
     "test:ui": "npm run build && vitest run --config vitest.ui.config.ts",
     "lint:coherent": "node build/lint-coherent.mjs",
     "check": "npm run typecheck && npm run test && npm run build && npm run lint:coherent",
-    "dist:win": "npm run build && electron-builder --win portable nsis --x64 && node build/copy-portable.mjs --in-place",
-    "dist:portable": "npm run build && electron-builder --win portable --x64 --config.directories.output=../FlapHappy-pack && node build/copy-portable.mjs"
+    "splash": "node build/make-splash.mjs",
+    "dist:win": "npm run build && npm run splash && electron-builder --win portable nsis --x64 && node build/copy-portable.mjs --in-place",
+    "dist:portable": "npm run build && npm run splash && electron-builder --win portable --x64 --config.directories.output=../FlapHappy-pack && node build/copy-portable.mjs"
   },
   "dependencies": {
     "node-simconnect": "^4.2.1"
@@ -58,7 +59,7 @@
     },
     "portable": {
       "artifactName": "FlapHappy-Portable.exe",
-      "splashImage": "build/startup-splash.bmp"
+      "splashImage": "build/.generated/startup-splash.bmp"
     },
     "nsis": {
       "oneClick": true,
