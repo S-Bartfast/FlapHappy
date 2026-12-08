@@ -63,7 +63,7 @@ export function revealHiddenTransitions(p: Profile): Profile {
   const transitions = p.transitions.map(t => ({ ...t }));
   const view = { ...p, transitions };
   for (const t of transitions) {
-    if (!t.exclude_from_display || t.no_ballast_kt === null || !isFinite(t.no_ballast_kt) || t.no_ballast_kt <= 0 || (t.max_ballast_kt !== null && (!isFinite(t.max_ballast_kt) || t.max_ballast_kt <= 0))) continue;
+    if (!t.exclude_from_display || t.no_ballast_kt === null || !isFinite(t.no_ballast_kt) || t.no_ballast_kt <= 0 || t.max_ballast_kt === null || !isFinite(t.max_ballast_kt) || t.max_ballast_kt <= 0) continue;
     t.exclude_from_display = false;
     if (!effectiveBoundaries(view, 0) || !effectiveBoundaries(view, 1)) t.exclude_from_display = true;
   }

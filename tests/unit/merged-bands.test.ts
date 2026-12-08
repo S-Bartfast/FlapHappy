@@ -66,3 +66,17 @@ it('Diana 2 narrow hidden boundaries stay display-only at all ballast weights',(
    expect(exportProfileJson(p)).toBe(original);expect(wsgDifferences(p,reference)).toEqual([]);
  }
 });
+
+it('keeps partially defined hidden transitions grouped at every ballast weight',()=>{
+ const p=makeProfile(3);
+ p.transitions[0]={no_ballast_kt:52,max_ballast_kt:null,exclude_from_display:true};
+ expect(validateProfile(p).ok).toBe(true);
+ const original=exportProfileJson(p);
+ for(const f of [0,.5,1]){
+   const view=revealHiddenTransitions(p);
+   expect(view.transitions[0].exclude_from_display).toBe(true);
+   expect(flapGroups(view)).toEqual(flapGroups(p));
+   expect(effectiveBoundaries(view,f)).toEqual(effectiveBoundaries(p,f));
+ }
+ expect(exportProfileJson(p)).toBe(original);
+});
