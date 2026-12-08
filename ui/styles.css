@@ -340,7 +340,7 @@ button, input, select { font-family: inherit; font-size: 14px; }
 .fh-main-copy { color: #a9b8c9; line-height: 1.4; margin: 0 0 14px; }
 .fh-main-actions { display: flex; flex-wrap: wrap; }
 .fh-main-actions .fh-btn { margin: 0 8px 8px 0; padding: 9px 14px; }
-.fh-external-toggle { background: #175c92; border-color: #3c92d4; }
+.fh-external-toggle:not(.on) { background: #175c92; border-color: #3c92d4; }
 .fh-external-toggle:disabled { opacity: 0.45; cursor: default; }
 .fh-main-launch { display: flex; align-items: center; margin: 8px 0; }
 .fh-main-display .fh-header { -webkit-app-region: no-drag; }
@@ -352,13 +352,19 @@ button, input, select { font-family: inherit; font-size: 14px; }
 .fh-settings .fh-wide{max-width:100%;min-width:0;}
 @media(max-width:420px){.fh-optrow .fh-unitlab{flex-basis:168px;width:168px;}.fh-settings .fh-arow>label:first-child{width:auto;flex:1 0 100%;}.fh-settings .fh-aglfield+.fh-aglfield{margin-left:0;}}
 
+.fh-main-panel-toggle .fh-panel-toggle:disabled { opacity:.6; cursor:default; }
+.fh-top-panel { margin:0 0 10px; }
+.fh-top-panel h2 { margin:0 0 6px; font-size:18px; }
+.fh-top-panel .fh-panel-toggle { display:block; width:100%; margin:0; padding:14px 18px; font-size:16px; font-weight:600; }
+.fh-panel-toggle:not(.on),.fh-panel-update-btn { background:#175c92; border-color:#3c92d4; }
+.fh-panel-toggle:not(.on):hover:not(:disabled),.fh-panel-update-btn:hover:not(:disabled) { background:#1d70b0; }
+.fh-top-panel .fh-panel-toggle:disabled { opacity:.6; cursor:default; }
 .fh-panel-install { display:flex; flex-direction:column; border-top:1px solid #7776; margin-top:8px; padding-top:8px; }
 .fh-panel-install > * + * { margin-top:6px; }
 .fh-panel-install [hidden] { display:none !important; }
 .fh-panel-install .fh-panel-path { min-width:0; flex:1; }
-.fh-panel-update { position:relative; }
-.fh-panel-update::after { content:'!'; font:bold 11px sans-serif; color:#171717; background:#ffc557; position:absolute; right:-4px; top:-4px; border-radius:50%; width:15px; height:15px; line-height:15px; text-align:center; }
-.fh-details > summary.fh-panel-update::after { position:static; display:inline-block; margin-left:8px; vertical-align:middle; }
+.fh-panel-update,.fh-panel-update-btn { position:relative; }
+.fh-panel-update::after,.fh-panel-update-btn::after { content:'!'; font:bold 11px sans-serif; color:#171717; background:#ffc557; position:absolute; right:-4px; top:-4px; border-radius:50%; width:15px; height:15px; line-height:15px; text-align:center; }
 
 .fh-badge.mapped { color:#fff; background:#275b82; }
 .fh-trow { max-width:100%; }
