@@ -67,12 +67,13 @@ it.skipIf(!enabled || process.platform !== 'win32')('captures the main-window se
     const page=await app.firstWindow();
     await page.waitForFunction(()=>!!(window as any).__flapHappy?.app.lastSample);
     await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setSize(1000,900));
-    await page.locator('.fh-main-controls').screenshot({path:path.join(output,'10-main-window.png')});
+    if(process.env.FH_CAPTURE_SETTINGS_ONLY !== '1') await page.locator('.fh-main-controls').screenshot({path:path.join(output,'10-main-window.png')});
     const settings=page.locator('.fh-options-details');
     if(await settings.getAttribute('open')===null) await settings.locator('summary').click();
     await page.getByLabel('Flap transitions',{exact:true}).locator('..').click();
     await page.getByLabel('Highlight suggested flap',{exact:true}).locator('..').click();
     await settings.screenshot({path:path.join(output,'11-settings.png')});
+    if(process.env.FH_CAPTURE_SETTINGS_ONLY === '1') return;
     const profile=page.locator('.fh-profile-details');
     if(await profile.getAttribute('open')===null) await profile.locator('summary').click();
     await page.locator('.fh-weight-mode').waitFor();

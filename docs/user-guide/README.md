@@ -171,7 +171,8 @@ profile. Both panels share them.
 | Weight | Flying weight in kg or lb. |
 | Wind units | Follow airspeed, kt or m/s; independent of AGL. |
 | VNE ribbon scale | Dynamic equivalent IAS upper limit or fixed nominal extent with a moving red limit marker. |
-| Group hidden flap labels | Show the names of all detents in a merged band. |
+| Show all flap transitions | Reveal hidden dividers when valid speeds exist, without changing the profile. Unusable boundaries stay grouped. |
+| Group hidden flap labels | Show the names of all detents in a merged band. Disabled while Show all flap transitions is on; the previous choice is retained. |
 | Simple flap indicator | Replace the full IAS/flap ribbon with the large actual flap and directional suggestion. |
 | Flap transitions | Show/hide the numeric speed boundaries; disabled in Simple mode. |
 | Highlight suggested flap | Show amber recommended cell in the ordinary ribbon. |

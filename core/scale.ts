@@ -57,6 +57,19 @@ export function dynamicBoundaries(full: number[], limit: number): number[] | nul
   return full.slice(0, -1).filter(v => v < limit).concat(limit);
 }
 
+/** A temporary display view; missing or non-monotonic hidden speeds remain grouped.
+ * Never modify the stored profile, including its original excluded flags. */
+export function revealHiddenTransitions(p: Profile): Profile {
+  const transitions = p.transitions.map(t => ({ ...t }));
+  const view = { ...p, transitions };
+  for (const t of transitions) {
+    if (!t.exclude_from_display || t.no_ballast_kt === null || !isFinite(t.no_ballast_kt) || t.no_ballast_kt <= 0 || (t.max_ballast_kt !== null && (!isFinite(t.max_ballast_kt) || t.max_ballast_kt <= 0))) continue;
+    t.exclude_from_display = false;
+    if (!effectiveBoundaries(view, 0) || !effectiveBoundaries(view, 1)) t.exclude_from_display = true;
+  }
+  return view;
+}
+
 /** Consecutive physical flap rows share a display band when their separating
  * transition is excluded. The simulator mapping is never changed. */
 export function flapGroups(p:Profile): { labels:string[]; members:number[][] } {

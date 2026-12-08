@@ -702,6 +702,12 @@ export class App {
     this.renderAll();
   }
 
+  setShowAllFlapTransitions(on: boolean): void {
+    this.settings.ui.show_all_flap_transitions = on;
+    this.persistSoon();
+    this.renderAll();
+  }
+
   setGroupHiddenFlapLabels(on: boolean): void {
     this.settings.ui.group_hidden_flap_labels = on;
     if (this.deps.info.mainWindow && window.flapHappyBridge) {
@@ -846,6 +852,7 @@ export class App {
       windUnit: this.displayUnits.wind_unit,
       agl: this.settings.agl,
       groupHiddenFlapLabels: this.settings.ui.group_hidden_flap_labels,
+      showAllFlapTransitions: this.settings.ui.show_all_flap_transitions,
       vneRibbonScale: this.settings.ui.vne_ribbon_scale,
     });
   }

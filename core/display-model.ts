@@ -1,7 +1,7 @@
 import type { Profile, ValidationResult, VneRibbonScale } from './types';
 import type { SimSample } from './sim';
 import type { CurrentFlap } from './flapmap';
-import { bucketIndex, columnEdges, dynamicBoundaries, effectiveBoundaries, flapGroups, mapMarker, type MarkerRegion } from './scale';
+import { bucketIndex, columnEdges, dynamicBoundaries, effectiveBoundaries, flapGroups, revealHiddenTransitions, mapMarker, type MarkerRegion } from './scale';
 import { interpolationFraction, liveWeight, type WeightState } from './weight';
 import { STANDARD_SEA_LEVEL_DENSITY_KG_M3, aglMarkLabels, aglMarkPositions, defaultAglScale, formatAgl, formatIas, formatTick, formatWind, speedUnit, windUnit, type AglScale, type HeightUnit, type SpeedUnit } from './units';
 
@@ -98,6 +98,7 @@ export interface ModelInput {
   windUnit?: import('./units').WindUnit;
   /** Merge label text only; physical groups and trigger geometry always stay intact. */
   groupHiddenFlapLabels?: boolean;
+  showAllFlapTransitions?: boolean;
   vneRibbonScale?: VneRibbonScale;
   /** Height unit for the AGL bar. */
   height?: HeightUnit;
@@ -113,7 +114,8 @@ const STATUS: Record<LinkState, string | null> = {
 };
 
 export function buildDisplayModel(inp: ModelInput): DisplayModel {
-  const { profile, validation, sample, link, flap } = inp;
+  const { validation, sample, link, flap } = inp;
+  const profile = inp.profile && inp.showAllFlapTransitions && validation?.ok ? revealHiddenTransitions(inp.profile) : inp.profile;
   const frozen = link === 'paused' && sample?.pauseSnapshot === true;
   const visualLive = link === 'live' || frozen;
   const weight = liveWeight(profile, sample, visualLive);

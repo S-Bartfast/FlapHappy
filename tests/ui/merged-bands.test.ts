@@ -43,3 +43,28 @@ it('same merged groups and exact handle in desktop and cockpit',async()=>{
  }
  await d.close();await c.close();
 });
+
+it('global override updates desktop and cockpit without editing the profile',async()=>{
+ const p=makeProfile(8);p.transitions[0].exclude_from_display=true;p.transitions[1].exclude_from_display=true;
+ const d=await env.newPage('?seed=demo',{width:820,height:900});
+ await d.evaluate(p=>{const w=(window as any).__flapHappy;w.app.setActiveProfile(p,true);Object.assign(w.sim.controls,{totalWeightKg:400,flapCount:8,flapIndex:6,iasKt:80});w.sim.tick(0);},p);
+ let override=false;
+ const c=await env.browser.newPage({viewport:{width:350,height:500}});
+ await c.route('**/api/state',r=>r.fulfill({status:200,contentType:'application/json',body:JSON.stringify({ready:true,profile:p,sample:sample({totalWeightKg:400,flapCount:8,flapIndex:6,iasKt:80}),receivedAt:Date.now(),ballast:0,units:'kt',height:'ft',agl:defaultSettings().agl,zoom:1,showTransitions:true,showAllFlapTransitions:override})}));
+ await c.goto(env.url+'panel.html');
+ await d.waitForFunction(()=>document.querySelectorAll('.fh-display .fh-cell').length===6);
+ await c.waitForFunction(()=>document.querySelectorAll('.fh-cell').length===6);
+ await d.click('.fh-cog');if(!(await d.locator('.fh-options-details').getAttribute('open')))await d.click('.fh-options-details > summary');await d.locator('.fh-group-hidden-labels').locator('..').click();
+ expect(await d.locator('.fh-group-hidden-labels').isChecked()).toBe(true);
+ await d.locator('.fh-show-all-transitions').locator('..').click();override=true;
+ expect(await d.locator('.fh-group-hidden-labels').isDisabled()).toBe(true);
+ expect(await d.locator('.fh-group-hidden-labels').isChecked()).toBe(true);
+ await d.waitForFunction(()=>document.querySelectorAll('.fh-display .fh-cell').length===8);
+ await c.waitForFunction(()=>document.querySelectorAll('.fh-cell').length===8);
+ await d.locator('.fh-show-all-transitions').locator('..').click();override=false;
+ expect(await d.locator('.fh-group-hidden-labels').isDisabled()).toBe(false);
+ expect(await d.locator('.fh-group-hidden-labels').isChecked()).toBe(true);
+ await d.waitForFunction(()=>document.querySelectorAll('.fh-display .fh-cell').length===6);
+ await c.waitForFunction(()=>document.querySelectorAll('.fh-cell').length===6);
+ await d.close();await c.close();
+});

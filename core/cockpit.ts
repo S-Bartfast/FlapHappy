@@ -33,6 +33,7 @@ export interface CockpitState {
   /** Optional for older apps; applied by the in-sim toolbar wrapper only. */
   autoHideExternal?:boolean;
   groupHiddenFlapLabels?: boolean;
+  showAllFlapTransitions?: boolean;
   showTransitions: boolean;
   /** Missing on older app feeds defaults to dynamic. */
   vneRibbonScale?: import('./types').VneRibbonScale;

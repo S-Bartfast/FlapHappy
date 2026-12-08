@@ -136,6 +136,7 @@ export interface Settings {
     /** The transition speeds under the flap row. */
     show_transitions: boolean;
     group_hidden_flap_labels: boolean;
+    show_all_flap_transitions: boolean;
     highlight_recommended: boolean;
     /** The wind speed drawn on the AGL bar. */
     show_wind: boolean;
