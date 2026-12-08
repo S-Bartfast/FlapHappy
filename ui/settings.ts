@@ -1,4 +1,5 @@
 import type { Profile, ValidationResult } from '../core/types';
+import { ABOUT } from '../core/about-text';
 import {
   addRow,
   cloneProfile,
@@ -816,7 +817,7 @@ export class SettingsView {
     const app = this.app;
     const copyState = h('span', { class: 'fh-about-copy', 'aria-live': 'polite' });
     const open = (target: 'project' | 'issues' | 'wsg') => () => app.host.openLink?.(target);
-    const wsg = h('button', { type: 'button', class: 'fh-linkbtn', onclick: open('wsg') }, 'WeSimGlide');
+    const wsg = h('button', { type: 'button', class: 'fh-linkbtn', onclick: open('wsg') }, ABOUT.profilesLink);
     const copy = async () => {
       if (!app.host.copyText) return;
       const source = app.usingSim ? 'simulated' : app.info.source;
@@ -829,12 +830,12 @@ export class SettingsView {
       h('section', { class: 'fh-about', 'aria-label': 'About Flap Happy' },
         h('img', { class: 'fh-about-logo', src: 'logo.png', alt: '' }),
         h('div', { class: 'fh-about-text' },
-          h('h2', null, 'Flap Happy'),
+          h('h2', null, ABOUT.name),
           h('div', { class: 'fh-about-ver' }, 'Version ' + app.info.version),
-          h('p', null, 'Glider flap suggestion display for Microsoft Flight Simulator 2024.'),
-          h('p', null, 'By Slartibartfast and Major Dad.'),
-          h('p', { class: 'fh-about-muted' }, 'Free and open source under the MIT licence.'),
-          h('p', { class: 'fh-about-muted' }, 'Glider profiles courtesy of ', wsg, '.'),
+          h('p', null, ABOUT.tagline),
+          h('p', null, ABOUT.authors),
+          h('p', { class: 'fh-about-muted' }, ABOUT.licence),
+          h('p', { class: 'fh-about-muted' }, ABOUT.profilesPrefix, wsg, '.'),
           h('div', { class: 'fh-about-btns' },
             h('button', { class: 'fh-btn', type: 'button', onclick: open('project') }, 'Project page'),
             h('button', { class: 'fh-btn', type: 'button', onclick: open('issues') }, 'Report a problem'),
