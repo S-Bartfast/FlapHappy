@@ -8,6 +8,7 @@ export interface WeightState {
   kg: number | null;
   fraction: number | null;
   anchorsValid: boolean;
+  overweight: boolean;
 }
 
 export function validWeightAnchors(p: Profile | null): boolean {
@@ -50,7 +51,8 @@ export function liveWeight(p: Profile | null, sample: SimSample | null, live: bo
     const heavy = p.weight_kg.heavy as number;
     fraction = Math.max(0, Math.min(1, (kg - light) / (heavy - light)));
   }
-  return { kg, fraction, anchorsValid };
+  const overweight = kg !== null && anchorsValid && p !== null && kg > (p.weight_kg.heavy as number);
+  return { kg, fraction, anchorsValid, overweight };
 }
 
 /** Only profiles without a complete weight pair use the saved manual fraction.

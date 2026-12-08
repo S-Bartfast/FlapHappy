@@ -125,6 +125,12 @@ button, input, select { font-family: inherit; font-size: 14px; }
 .fh-sl-read { flex: none; display: flex; align-items: center; margin-left: 6px; margin-right: 14px; font-size: 22px; font-weight: 600; color: #e8eef6; white-space: nowrap; }
 
 
+/* Overweight uses the actual weight, not the clamped slider position. */
+.fh-weight-row.overweight .fh-sl-read { color: #ff6464; }
+.fh-weight-row.overweight .fh-sl-track { border-color: #ff6464; }
+.fh-weight-row.overweight .fh-sl-fill { background: #e34b4b; }
+.fh-weight-row.overweight .fh-sl-thumb { background: #ff6464; border-color: #e34b4b; }
+
 /* Compact mode: display only, no frame */
 .fh-compact .fh-header { padding-bottom: 2px; min-height: 28px; }
 .fh-compact .fh-title { font-size: 13px; }

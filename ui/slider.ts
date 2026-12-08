@@ -118,6 +118,8 @@ export class WeightIndicator {
 
   render(state: WeightState, unit: WeightUnit = 'kg'): void {
     setText(this.readout, state.kg === null ? '-- ' + unit : Math.round(kilogramsToWeight(state.kg, unit)) + ' ' + unit);
+    this.el.classList.toggle('overweight', state.overweight);
+    this.readout.title = state.overweight ? 'Overweight: above the profile maximum flying weight' : '';
     const visible = state.fraction !== null;
     this.fill.style.display = this.thumb.style.display = visible ? '' : 'none';
     if (state.fraction !== null) {
