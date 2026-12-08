@@ -27,20 +27,28 @@ if (!process.versions.electron) {
   const bundled = await build({ entryPoints: [join(root, 'core/about-text.ts')], bundle: true, write: false, format: 'esm', logLevel: 'silent' });
   const { ABOUT } = await import('data:text/javascript;base64,' + Buffer.from(bundled.outputFiles[0].text).toString('base64'));
   const esc = (t) => t.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
+  // Layout matches the original hand-made splash pixel for pixel; each line is placed absolutely.
+  // The tagline is broken before "for"; as in the original, the second line is a little smaller, and no line ends in a full stop.
+  const tagline = '<span class="g1">' + esc(ABOUT.tagline).replace(/\.$/, '').replace(' for ', '</span><br><span class="g2">for ') + '</span>';
   const html = `<!doctype html><meta charset="utf-8"><style>
-    html,body{margin:0;width:${W}px;height:${H}px;overflow:hidden;background:#0b0e13;color:#e8eef6;font-family:"Segoe UI",Roboto,Helvetica,Arial,sans-serif;font-size:14px}
-    body{box-sizing:border-box;border-bottom:4px solid #4a9be0;display:flex;align-items:center}
-    img{width:190px;height:auto;margin:0 24px 0 40px;flex:none}
-    .t{flex:1;min-width:0;padding-right:36px}
-    h1{margin:0 0 10px;font-size:36px;font-weight:700;color:#fff}
-    p{margin:6px 0;line-height:1.4;font-size:17px;color:#a9b8c9}
-    .a{margin-top:18px;color:#c9d4e0;font-size:15px}
-    .m{color:#8da0b6;font-size:13px;margin-top:2px}
-    .s{margin-top:26px;font-size:18px;font-weight:700;color:#5aa9f0}
-  </style><img src="${pathToFileURL(join(root, 'ui/logo.png')).href}"><div class="t">
-    <h1>${esc(ABOUT.name)}</h1><p>${esc(ABOUT.tagline)}</p>
-    <p class="a">${esc(ABOUT.authors)}</p><p class="m">${esc(ABOUT.profilesPrefix + ABOUT.profilesLink)}.</p>
-    <div class="s">Starting ${esc(ABOUT.name)}\u2026</div></div>`;
+    html,body{margin:0;width:${W}px;height:${H}px;overflow:hidden;background:#0b0e13;font-family:"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+    body{position:relative}
+    .frame{position:absolute;left:0;top:0;right:0;bottom:5px;border:2px solid #394452;border-bottom:0}
+    .bar{position:absolute;left:0;right:0;bottom:0;height:5px;background:#4383c6}
+    img{position:absolute;left:24px;top:36px;width:220px;height:220px}
+    div.l{position:absolute;left:262px;margin:0;white-space:nowrap;line-height:1}
+    .l.h{top:51px;left:260px;font-size:42.1px;font-weight:700;color:#f2f5f9}
+    .l.g{top:102px;font-size:19.8px;line-height:27px;color:#b9c7da}
+    .g2{font-size:19px}
+    .g1{position:relative;left:1px;top:1px}
+    .l.a{top:178px;font-size:18px;color:#e0e7f0}
+    .l.m{top:206px;font-size:15.9px;color:#9aabc1}
+    .l.s{top:249px;left:263px;font-size:22px;font-weight:700;color:#72b6f7}
+  </style><div class="frame"></div><div class="bar"></div>
+  <img src="${pathToFileURL(join(root, 'ui/logo.png')).href}">
+  <div class="l h">${esc(ABOUT.name)}</div><div class="l g">${tagline}</div>
+  <div class="l a">${esc(ABOUT.authors.replace(/\.$/, ''))}</div><div class="l m">${esc(ABOUT.profilesPrefix + ABOUT.profilesLink)}</div>
+  <div class="l s">Starting ${esc(ABOUT.name)}…</div>`;
 
   const win = new BrowserWindow({ show: false, width: W, height: H, useContentSize: true, frame: false, webPreferences: { offscreen: false } });
   const page = join(dirname(out), 'startup-splash.html');
