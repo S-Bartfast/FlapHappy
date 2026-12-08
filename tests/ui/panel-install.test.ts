@@ -19,13 +19,13 @@ it('selected destination, managed enable/remove, conditional update and badge',a
  a.closeSettings();a.openSettings();
  });
  await page.getByText('Window and app',{exact:true}).click();
- const enable=page.getByRole('checkbox',{name:'Enable in-sim panel'}),dest=page.getByLabel('Panel destination'),browse=page.getByRole('button',{name:'Browse',exact:true}),update=page.getByRole('button',{name:'Update',exact:true});
+ const enable=page.locator('.fh-panel-toggle'),dest=page.getByLabel('Panel destination'),browse=page.getByRole('button',{name:'Browse',exact:true}),update=page.getByRole('button',{name:/^Update to /});
  await enable.waitFor();expect(await browse.isVisible()).toBe(false);
  await dest.selectOption('custom');await browse.waitFor({state:'visible'});await browse.click();
  await page.waitForFunction(()=>document.querySelector<HTMLSelectElement>('[aria-label="Panel destination"]')?.value==='community');
  expect(await browse.isVisible()).toBe(false);
- await enable.check();await update.waitFor({state:'visible'});expect(await page.locator('.fh-cog').getAttribute('class')).toContain('fh-panel-update');
+ await enable.click();await update.waitFor({state:'visible'});expect(await page.locator('.fh-cog').getAttribute('class')).toContain('fh-panel-update');
  await update.click();await update.waitFor({state:'hidden'});expect(await page.locator('.fh-cog').getAttribute('class')).not.toContain('fh-panel-update');
- await enable.uncheck();await page.waitForFunction(()=>document.querySelector('.fh-panel-install [role=status]')?.textContent==='Not installed');
- expect(await enable.isChecked()).toBe(false);await page.close();
+ await enable.click();await page.waitForFunction(()=>document.querySelector('.fh-panel-install [role=status]')?.textContent==='Not installed');
+ expect(await enable.getAttribute('aria-pressed')).toBe('false');await page.close();
 });

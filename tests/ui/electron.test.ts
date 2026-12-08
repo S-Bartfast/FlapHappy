@@ -167,9 +167,9 @@ describe.skipIf(!canRun)('visible control window and optional external panel', (
       await page.getByText('Window and app',{exact:true}).click();
       expect(await page.getByLabel('Panel destination').inputValue()).toBe('custom');
       expect(await page.getByLabel('Custom package parent').inputValue()).toBe(custom);
-      const update=page.getByRole('button',{name:'Update',exact:true});await update.waitFor({state:'visible'});
+      const update=page.getByRole('button',{name:/^Update to /});await update.waitFor({state:'visible'});
       expect(await page.locator('.fh-panel-install').textContent()).toContain('Installed version: 1.0.0');
-      expect(await page.locator('.fh-appbox > details > summary').getAttribute('class')).toContain('fh-panel-update');
+      expect(await page.locator('.fh-appbox > details > summary').getAttribute('class')??'').not.toContain('fh-panel-update');
       await update.click();await update.waitFor({state:'hidden'});
       await page.waitForFunction(()=>document.querySelector('.fh-panel-install')?.textContent?.includes('Up to date'));
       const newVersion=JSON.parse(fs.readFileSync(path.join(bundle,'manifest.json'),'utf8')).package_version;
@@ -177,7 +177,7 @@ describe.skipIf(!canRun)('visible control window and optional external panel', (
       expect(JSON.parse(fs.readFileSync(path.join(target,'manifest.json'),'utf8')).package_version).toBe(newVersion);
       for(const file of [wrapper,'html_ui/InGamePanels/FlapHappy/FlapHappy.html','html_ui/InGamePanels/FlapHappy/FlapHappy.css','InGamePanels/FlapHappy.spb'])
         expect(fs.readFileSync(path.join(target,file))).toEqual(fs.readFileSync(path.join(bundle,file)));
-      expect(await page.locator('.fh-appbox > details > summary').getAttribute('class')).not.toContain('fh-panel-update');
+      expect(await page.locator('.fh-appbox > details > summary').getAttribute('class')??'').not.toContain('fh-panel-update');
       expect(await page.locator('.fh-auto-hide-external').count()).toBe(1);
       expect(fs.readdirSync(community)).toEqual([]);
       expect(fs.readdirSync(custom)).toEqual(['flaphappy-ingamepanel']);
