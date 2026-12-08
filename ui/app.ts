@@ -92,6 +92,10 @@ export class App {
   private strip?: StripView;
   private slider?: WeightControl;
   private externalBtn: HTMLButtonElement | null = null;
+  /** Slot under the main window's "Flap Happy" heading; Settings puts the in-sim panel button here. */
+  panelToggleHost: HTMLElement | null = null;
+  /** Status text in the main window's "In-sim panel" card, kept current by Settings. */
+  panelStateEl: HTMLElement | null = null;
   private launchCheck: HTMLInputElement | null = null;
   private externalOpen = false;
   private displayView!: HTMLElement;
@@ -271,14 +275,12 @@ export class App {
   setPanelUpdateIndicator(status: import('../core/panel-install').PanelInstallStatus): void {
     const pending=status.installed&&status.action==='Update';
     this.panelUpdatePending=pending;
-    // The standalone window marks its cog; the main window marks the "Window and app" section title.
-    for(const el of this.deps.root.querySelectorAll<HTMLElement>('.fh-cog,.fh-appbox > details > summary')) this.paintPanelUpdate(el);
+    // The standalone window marks its cog; the main window shows the badge on the Update button itself.
+    for(const el of this.deps.root.querySelectorAll<HTMLElement>('.fh-cog')) this.paintPanelUpdate(el);
   }
-  /** Also called by the Settings page when it rebuilds the section title. */
   paintPanelUpdate(el: HTMLElement): void {
     el.classList.toggle('fh-panel-update',this.panelUpdatePending);
-    const name=el.classList.contains('fh-cog')?'Settings':'Window and app';
-    el.title=this.panelUpdatePending?name+' — panel update available':name;
+    el.title=this.panelUpdatePending?'Settings — panel update available':'Settings';
   }
   async refreshPanelUpdateIndicator(): Promise<void> {
     try{const status=await this.host.panelStatus?.(this.settings.panel_destination);if(status)this.setPanelUpdateIndicator(status);}catch{/* no verified update */}
@@ -321,6 +323,8 @@ export class App {
       this.mainExternalState = h('div', { class: 'fh-main-value' }, 'Closed');
       const card = (label: string, ...children: HTMLElement[]) => h('section', { class: 'fh-main-card', 'aria-label': label },
         h('h2', null, label), ...children);
+      this.panelStateEl = h('div', { class: 'fh-main-value fh-panel-state' }, this.deps.host.panelStatus ? 'Checking…' : 'Unavailable');
+      this.panelToggleHost = h('div', { class: 'fh-main-panel-toggle' });
       const controls = h('div', { class: 'fh-main-controls' },
         h('div', { class: 'fh-main-heading' }, h('h1', null, 'Flap Happy')),
         h('div', { class: 'fh-main-grid' },
@@ -328,8 +332,9 @@ export class App {
           card('Detected aircraft', this.mainAircraftEl),
           card('Active profile', this.titleEl, this.saveBtn),
           card('External panel', this.mainExternalState, this.externalBtn,
-            h('label', { class: 'fh-check fh-main-launch' }, this.launchCheck, ' Open the external panel on launch'))),
-        h('p', { class: 'fh-hint' }, this.deps.info.panelAvailable ? 'Install the in-sim panel from Settings > Window and app. The feed remains available while Flap Happy runs.' : 'Panel feed unavailable. Check that another instance is not using the cockpit port.'));
+            h('label', { class: 'fh-check fh-main-launch' }, this.launchCheck, ' Open the external panel on launch')),
+          card('In-sim panel', this.panelStateEl, this.panelToggleHost)),
+        this.deps.info.panelAvailable ? null : h('p', { class: 'fh-hint' }, 'Panel feed unavailable. Check that another instance is not using the cockpit port.'));
       this.displayView = h('div', { class: 'fh-display fh-main-display' }, controls);
       this.paintExternal();
     } else {
@@ -869,6 +874,7 @@ export class App {
     if (!this.externalBtn) return;
     this.externalBtn.textContent = this.externalOpen ? 'Close external panel' : 'Show external panel';
     this.externalBtn.disabled = !this.deps.info.panelAvailable;
+    this.externalBtn.classList.toggle('on', this.externalOpen);
     if (this.mainExternalState) setText(this.mainExternalState, !this.deps.info.panelAvailable ? 'Unavailable' : this.externalOpen ? 'Open' : 'Closed');
     this.externalBtn.setAttribute('aria-pressed', String(this.externalOpen));
   }
