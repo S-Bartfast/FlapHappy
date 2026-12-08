@@ -105,6 +105,7 @@ export interface Host {
   setCompact(on: boolean): void;
   openProfilesFolder(): void;
   /** Opens a fixed project page in the default browser. Only known targets are accepted. */
+  openUserGuide?(): void;
   openLink?(target: 'project' | 'issues' | 'wsg'): void;
   copyText?(text: string): Promise<boolean>;
   quit(): void;

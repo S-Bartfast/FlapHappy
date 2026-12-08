@@ -1393,3 +1393,51 @@ it.skipIf(!canRun)('remembers independent Settings and Profile disclosure states
     fs.rmSync(ud,{recursive:true,force:true});
   }
 });
+
+it.skipIf(!canRun)('opens bundled interactive offline user guide without changing the panel or opening duplicate windows', async () => {
+  const ud=fs.mkdtempSync(path.join(os.tmpdir(),'fh-offline-guide-'));
+  let session:Awaited<ReturnType<typeof launch>>|undefined;
+  try {
+    session=await launch(ud);
+    const {app,page}=session;
+    const open=page.getByRole('button',{name:'User guide',exact:true});
+    await open.click();
+    const guide=await waitUntil(()=>app.windows().find(w=>w.url().includes('FlapHappy-user-guide.html')),'guide window');
+    await guide.locator('.image-map').first().waitFor();
+    expect(await guide.locator('.image-map').count()).toBe(14);
+    expect(await guide.locator('.hotspot').count()).toBeGreaterThan(100);
+    expect(await guide.evaluate(()=>Array.from(document.images).every(i=>i.complete&&i.naturalWidth>0&&i.src.startsWith('data:image/png;base64,')))).toBe(true);
+    expect(await guide.evaluate(()=>typeof (window as any).flapHappyBridge)).toBe('undefined');
+    const ribbon=guide.locator('[data-image="01-ribbon.png"]');
+    const actual=ribbon.locator('[data-label="Actual flap"]');
+    const tip=guide.locator('#guide-tip');
+    await actual.scrollIntoViewIfNeeded();
+    await actual.hover();
+    await guide.waitForFunction(()=>document.querySelector('#guide-tip strong')?.textContent==='Actual flap');
+    expect(await tip.innerText()).toContain('Blue means the selected physical flap');
+    const suggested=ribbon.locator('[data-label="Suggested flap"]');
+    await suggested.click();
+    expect(await tip.innerText()).toContain('Amber identifies');
+    await guide.keyboard.press('Escape');
+    await tip.waitFor({state:'hidden'});
+    await suggested.focus();
+    await actual.focus();
+    await tip.waitFor({state:'visible'});
+    await guide.keyboard.press('Tab');
+    expect(await tip.innerText()).toContain('Suggested flap');
+    await guide.keyboard.press('Escape');
+    await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().find(w=>w.webContents.getURL().includes('FlapHappy-user-guide.html'))!.setSize(540,650));
+    await actual.hover();
+    await tip.waitFor({state:'visible'});
+    const within=await tip.evaluate(el=>{const r=el.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight;});
+    expect(within).toBe(true);
+    // Opening again focuses the same window and does not create another.
+    await open.click();
+    expect(await countWindows(app)).toBe(2);
+    const before=(await getFeed()).receivedAt;
+    await waitUntil(async()=> (await getFeed()).receivedAt>before,'panel feed while reading guide');
+    await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().find(w=>w.webContents.getURL().includes('FlapHappy-user-guide.html'))!.close());
+    await waitUntil(async()=>await countWindows(app)===1,'guide closes independently');
+    expect((await getFeed()).ready).toBe(true);
+  } finally { await session?.app.close(); fs.rmSync(ud,{recursive:true,force:true}); }
+});
