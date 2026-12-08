@@ -195,7 +195,7 @@ function unavailable(): void {
   resetSmoothing();
   note.style.display = 'block';
   strip.el.style.display = 'none';
-  slider.render(null, { kg: null, fraction: null, anchorsValid: false }, { f: 0, unconfirmed: false, restored: false });
+  slider.render(null, { kg: null, fraction: null, anchorsValid: false, overweight: false }, { f: 0, unconfirmed: false, restored: false });
 }
 unavailable();
 poll();

@@ -10,8 +10,18 @@ describe('loaded flying weight', () => {
   const p = makeProfile(2);
   it('clamps the interpolation, not the actual reading', () => {
     for (const [kg, fraction] of [[250, 0], [400, 0], [500, 0.5], [600, 1], [800, 1]]) {
-      expect(liveWeight(p, sample({ totalWeightKg: kg }), true)).toEqual({ kg, fraction, anchorsValid: true });
+      expect(liveWeight(p, sample({ totalWeightKg: kg }), true)).toEqual({ kg, fraction, anchorsValid: true, overweight: kg > 600 });
     }
+  });
+  it('warns only above a valid heavy anchor, independent of rounding', () => {
+    expect(liveWeight(p, sample({ totalWeightKg: 599.99 }), true).overweight).toBe(false);
+    expect(liveWeight(p, sample({ totalWeightKg: 600 }), true).overweight).toBe(false);
+    expect(liveWeight(p, sample({ totalWeightKg: 600.01 }), true).overweight).toBe(true);
+    expect(liveWeight(p, sample({ totalWeightKg: 800 }), false).overweight).toBe(false);
+    expect(liveWeight(p, sample({ totalWeightKg: NaN }), true).overweight).toBe(false);
+    expect(liveWeight(null, sample({ totalWeightKg: 800 }), true).overweight).toBe(false);
+    const invalid = makeProfile(2); invalid.weight_kg = {light: 600, heavy: 400};
+    expect(liveWeight(invalid, sample({ totalWeightKg: 800 }), true).overweight).toBe(false);
   });
   it('does not use a fake value for invalid, stale, or missing weight', () => {
     for (const kg of [null, NaN, Infinity, -5, 0]) {
@@ -20,7 +30,7 @@ describe('loaded flying weight', () => {
     expect(liveWeight(p, sample({ totalWeightKg: 550 }), false).kg).toBeNull();
     const legacy = makeProfile(2);
     legacy.weight_kg = { light: null, heavy: null };
-    expect(liveWeight(legacy, sample({ totalWeightKg: 550 }), true)).toEqual({ kg: 550, fraction: null, anchorsValid: false });
+    expect(liveWeight(legacy, sample({ totalWeightKg: 550 }), true)).toEqual({ kg: 550, fraction: null, anchorsValid: false, overweight: false });
   });
   it('preserves legacy speed data and roundtrips explicit anchors', () => {
     const raw = JSON.parse(exportProfileJson(p));

@@ -286,5 +286,9 @@ describe('command line', () => {
   it('defaults to the real sim without the dev panel', () => {
     expect(parseCli([])).toMatchObject({ source: 'simconnect', dev: false, record: null, protocol: 'SunRise', smoke: false });
     expect(parseCli(['--dev']).dev).toBe(true);
+    expect(parseCli([]).startMinimized).toBe(false);
+    expect(parseCli(['--start-minimized']).startMinimized).toBe(true);
+    expect(parseCli(['--start-minimized=false']).startMinimized).toBe(false);
+    expect(parseCli(['--start-minimized=true', '--source=simulated'])).toMatchObject({ startMinimized: true, source: 'simulated' });
   });
 });

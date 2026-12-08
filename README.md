@@ -42,6 +42,9 @@ Settings. Closing the main window exits the app and closes the external panel to
 A second launch (or `--show`) restores the existing main window; `--quit` exits the session.
 The previous experimental windowless launch flag is no longer a windowless mode.
 
+The Windows portable EXE displays a native Flap Happy loading splash while unpacking.
+It closes automatically before Electron starts, including minimized and exit-only launches.
+
 ### Auto-hide in external views (optional)
 
 In Settings → Window and app, enable **Auto-hide from external views (in-sim panel only)**. It defaults off. Reinstall the cockpit panel from Settings to update an older installed wrapper. The panel stays loaded and becomes visible again in cockpit view. The desktop display is unaffected. The implementation recognizes the SDK's named chase, fixed, environment, showcase and drone states; ambiguous/unknown values remain visible. The [MSFS 2024 Camera Variables documentation](https://docs.flightsimulator.com/msfs2024/retail/programming-apis/simvars/camera-variables/) inconsistently describes value 9, so it is not used as proof of an external view. Live MSFS and VR validation is still needed.
@@ -94,6 +97,7 @@ Use these after `npm start --` or on the Windows executable. Flags with values a
 | `--user-data=<absolute-folder>` | Use an alternate data folder in place of `%APPDATA%\FlapHappy`. Use the same folder for subsequent launches or exit requests. |
 | `--show` | Conventional second-launch argument: restore/focus the running main window, or start it normally if not running. An ordinary launch does the same. |
 | `--quit` | Ask the running instance to exit; if none is running for that data folder, exit without starting one. |
+| `--start-minimized` | Start the main window minimized to the taskbar without stopping telemetry or the in-sim panel. An ordinary second launch restores the window. Does not change saved preferences or the external panel launch setting. |
 | `--compact` | Legacy compatibility switch; does not change the framed main window. |
 | `--smoke` | Developer startup check: print a smoke result and exit with a success/failure code. |
 | `--screenshot=<file.png>` | Developer capture of the main window after startup, then exit. Use an existing writable output directory; may be combined with `--smoke`. |

@@ -51,7 +51,7 @@ const openProfile = (page: Page) => expand(page, '.fh-profile-details');
 const closeSettings = (page: Page) => page.evaluate(() => (window as any).__flapHappy.app.closeSettings());
 const openSettings = (page: Page) => page.evaluate(() => (window as any).__flapHappy.app.openSettings());
 
-it.skipIf(!canRun || process.platform !== 'win32')('acknowledges the portable launch only when its Demo window and feed are ready', async () => {
+it.skipIf(!canRun || process.platform !== 'win32').each([false,true])('acknowledges the portable launch when its Demo window and feed are ready (minimized=%s)', async (minimized) => {
   const fixture=fs.mkdtempSync(path.join(os.tmpdir(),'fh-launch-ui-'));
   const temp=path.join(fixture,'temp');
   const data=path.join(fixture,'profiles-data');
@@ -62,7 +62,7 @@ it.skipIf(!canRun || process.platform !== 'win32')('acknowledges the portable la
     TEMP:temp,TMP:temp,PORTABLE_EXECUTABLE_DIR:fixture,PORTABLE_EXECUTABLE_FILE:path.join(fixture,'FlapHappy-Portable.exe')};
   let app:ElectronApplication|undefined;
   try {
-    const session=await launch(data,['--source=simulated','--launcher-token='+token],env);
+    const session=await launch(data,['--source=simulated','--launcher-token='+token,...(minimized?['--start-minimized']:[])],env);
     app=session.app;
     await waitUntil(()=>fs.existsSync(path.join(dir,'ready.txt')),'own launch acknowledgment');
     expect(fs.readFileSync(path.join(dir,'ready.txt'),'utf8')).toContain('started successfully');
@@ -71,7 +71,39 @@ it.skipIf(!canRun || process.platform !== 'win32')('acknowledges the portable la
     expect(fs.existsSync(path.join(data,'profiles'))).toBe(true);
     expect(fs.existsSync(path.join(fixture,'PreviewData'))).toBe(false);
     expect(fs.existsSync(path.join(dir,'error.txt'))).toBe(false);
+    expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isMinimized())).toBe(minimized);
+    if (minimized) {
+      const first = (await getFeed()).receivedAt;
+      await waitUntil(async () => (await getFeed()).receivedAt > first + 1200, 'feed while started minimized');
+      expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isMinimized())).toBe(true);
+      const { spawn } = await import('node:child_process');
+      const child = spawn(electronBin, [root,'--no-sandbox','--no-wsg-fetch','--show','--user-data='+data], {cwd:root,env,stdio:'ignore',windowsHide:true});
+      await new Promise<void>((resolve,reject) => { child.once('error',reject); child.once('exit',code=>code===0?resolve():reject(new Error('show exit '+code))); });
+      await waitUntil(() => app!.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible() && !BrowserWindow.getAllWindows()[0].isMinimized()), 'main restored');
+    }
   } finally { await app?.close(); fs.rmSync(fixture,{recursive:true,force:true}); }
+});
+
+it.skipIf(!canRun || process.platform !== 'win32').each([{args: []}, {args: ['--show']}])('restores a minimized startup if a second launch arrives during initialization (%j)', async ({args}) => {
+  const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'fh-early-restore-'));
+  const data = path.join(fixture, 'data');
+  const entry = path.join(fixture, 'early-restore.cjs');
+  // Deliver the same Electron event while the real startup is awaiting initialization.
+  // A wrapper makes the timing deterministic without adding a production test switch.
+  fs.writeFileSync(entry, `const { app } = require('electron');\nrequire(${JSON.stringify(path.join(root, 'dist/main.js'))});\napp.whenReady().then(() => app.emit('second-instance', {}, ${JSON.stringify(args)}));\n`);
+  let app: ElectronApplication | undefined;
+  try {
+    app = await electron.launch({ executablePath: electronBin, args: [entry, '--no-sandbox', '--no-wsg-fetch', '--source=simulated', '--start-minimized', '--user-data='+data], cwd: root });
+    const page = await app.firstWindow();
+    await page.waitForSelector('.fh-main-controls');
+    await waitUntil(() => app!.evaluate(({ BrowserWindow }) => {
+      const w = BrowserWindow.getAllWindows()[0];
+      return w?.isVisible() && !w.isMinimized();
+    }), 'early restore overrides minimized startup');
+    expect(await countWindows(app)).toBe(1);
+    expect((await getFeed()).sample.aircraftTitle).toBe('Simulated glider');
+    expect(await page.isChecked('.fh-external-launch')).toBe(false);
+  } finally { await app?.close(); fs.rmSync(fixture, {recursive:true, force:true}); }
 });
 
 async function openExternal(app: ElectronApplication, main: Page): Promise<Page> {
