@@ -140,6 +140,8 @@ export interface Settings {
     highlight_recommended: boolean;
     /** The wind speed drawn on the AGL bar. */
     show_wind: boolean;
+    /** Fixed ribbon scale only: draw TAS as an extension of the IAS fill. */
+    show_tas_extension: boolean;
     /** Dynamic span from stall to density-equivalent IAS VNE, or fixed nominal IAS range. */
     vne_ribbon_scale: VneRibbonScale;
     /** Cylinder shading on the IAS and AGL fills, including the white end line. */

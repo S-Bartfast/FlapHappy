@@ -85,6 +85,7 @@ export class App {
   private resolver = new CurrentFlapResolver();
   private pauseDisplay = new PauseDisplay();
   private smoothIas: number | null = null;
+  private smoothTas: number | null = null;
   private smoothAgl: number | null = null;
   private readonly aglAverage = new RollingAverage(AGL_AVERAGE_MS);
   private avgAgl: number | null = null;
@@ -403,7 +404,7 @@ export class App {
     d.sim.stop();
     if (d.realSource) d.realSource.stop();
     this.resolver.reset();
-    this.smoothIas = null;
+    this.smoothIas = this.smoothTas = null;
     this.smoothAgl = this.avgAgl = null;
     this.aglAverage.reset();
     this.lastSample = null;
@@ -454,6 +455,8 @@ export class App {
       const tau = this.profile.marker_smoothing_ms;
       if (s.iasKt !== null) this.smoothIas = smoothStep(this.smoothIas, s.iasKt, dt, tau);
       else this.smoothIas = null;
+      const tasNow = s.tasKt;
+      this.smoothTas = typeof tasNow === 'number' && isFinite(tasNow) ? smoothStep(this.smoothTas, tasNow, dt, tau) : null;
       if (s.aglFt !== null && isFinite(s.aglFt)) {
         if (dt > STALE_MS) this.aglAverage.reset();
         this.aglAverage.add(now, s.aglFt);
@@ -465,7 +468,7 @@ export class App {
       }
       this.smoothAt = now;
     } else {
-      this.smoothIas = null;
+      this.smoothIas = this.smoothTas = null;
       this.smoothAgl = this.avgAgl = null;
       this.aglAverage.reset();
       this.smoothAt = 0;
@@ -497,7 +500,7 @@ export class App {
     // Never dispose or replace a user's draft when the active aircraft changes.
     if (changed) {
       this.resolver.reset();
-      this.smoothIas = this.smoothAgl = this.avgAgl = null;
+      this.smoothIas = this.smoothTas = this.smoothAgl = this.avgAgl = null;
       this.aglAverage.reset();
       this.smoothAt = 0;
       this.syncSimToProfile();
@@ -747,6 +750,12 @@ export class App {
     this.renderAll();
   }
 
+  setShowTasExtension(on: boolean): void {
+    this.settings.ui.show_tas_extension = on;
+    this.persistSoon();
+    this.renderAll();
+  }
+
   setVneRibbonScale(scale: import('../core/types').VneRibbonScale): void {
     this.settings.ui.vne_ribbon_scale = scale === 'fixed' ? 'fixed' : 'dynamic';
     this.persistSoon();
@@ -844,6 +853,7 @@ export class App {
       link,
       manualBallast: this.ballast.f,
       ias: this.smoothIas,
+      tas: this.smoothTas,
       aglFt: this.smoothAgl,
       aglReadFt: this.avgAgl,
       flap,
@@ -862,7 +872,7 @@ export class App {
     const model = this.pauseDisplay.render(this.lastSample, this.profile, this.buildModelFor(this.profile, this.validation));
     this.lastModel = model;
     this.slider?.render(this.profile, model.weight, this.ballast, this.displayUnits.weight_unit, model.frozen);
-    this.strip?.render(model, { profile: this.profile, zoom: this.settings.ui.zoom, showBallast: this.settings.ui.show_ballast, showAgl: this.settings.ui.show_agl, simpleFlap: this.settings.ui.simple_flap, highlightRecommended: this.settings.ui.highlight_recommended, showTransitions: this.settings.ui.show_transitions, showWind: this.settings.ui.show_wind, barShading: this.settings.ui.bar_shading });
+    this.strip?.render(model, { profile: this.profile, zoom: this.settings.ui.zoom, showBallast: this.settings.ui.show_ballast, showAgl: this.settings.ui.show_agl, simpleFlap: this.settings.ui.simple_flap, highlightRecommended: this.settings.ui.highlight_recommended, showTransitions: this.settings.ui.show_transitions, showWind: this.settings.ui.show_wind, showTas: this.settings.ui.show_tas_extension, barShading: this.settings.ui.bar_shading });
     setText(this.titleEl, this.profile ? profileLabel(this.profile.id) : 'Flap Happy');
     const bits: string[] = [];
     if (model.statusText) bits.push(model.statusText);
