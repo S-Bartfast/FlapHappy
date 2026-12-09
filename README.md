@@ -226,6 +226,8 @@ In the main window, Enable installs the verified bundled panel, and Disable remo
 ### Merged flap bands
 In Settings, each transition has a **Show divider** switch. On displays its Min weight and Max weight speed inputs; Off hides them, greys the transition row and merges the adjacent bands. Stored speed values are retained and restored when the divider is shown again. Consecutive exclusions form a single band. The actual simulator handle and its exact label are preserved, and excluded speeds are not required until their divider is shown again. The existing profile format and default behavior are unchanged.
 
+**Show all flap transitions** (Display, off by default) overrides hidden dividers where the profile provides valid, increasing IAS speeds. Missing or conflicting speeds remain grouped rather than being invented. This applies to desktop and in-sim displays without changing or saving the profile. While enabled, the grouping switch is disabled, retaining its previous preference.
+
 **Group hidden flap labels** (Display, off by default) controls the label text for adjacent flap detents with a hidden divider. Off displays the surviving last label (e.g. `5`); On displays all labels (e.g. `L-6-5`). Divider positions, exact handle mapping and recommendation groups remain the same. The global setting updates both open displays immediately, without saving profile edits. If all dividers are visible, grouping makes no visual difference. Showing or hiding dividers or trigger labels does not rescale the IAS, weight or AGL rows; the trigger label row can still use or reclaim its own space.
 
 ### Responsive speed-trigger labels
