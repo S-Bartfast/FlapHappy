@@ -57,6 +57,7 @@ button, input, select { font-family: inherit; font-size: 14px; }
 .fh-readout.low { color: #ffb84d; }
 .fh-readout.fast { color: #ff5a5a; }
 .fh-vne-fill { display: none; position: absolute; top: 0; bottom: 0; background: #d83e3e; pointer-events: none; }
+.fh-tas-ext { display: none; position: absolute; top: 0; bottom: 0; background: rgba(126, 200, 255, 0.32); border-right: 2px solid #7ec8ff; pointer-events: none; box-sizing: border-box; }
 .fh-vne-marker { display: none; position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1px; background: #ff5a5a; }
 .fh-vne-marker.start { margin-left: 0; }
 .fh-vne-marker.end { margin-left: -3px; }
@@ -161,6 +162,7 @@ button, input, select { font-family: inherit; font-size: 14px; }
 .fh-optrow { display: flex; align-items: center; margin: 5px 0; }
 .fh-optrow .fh-unitlab { flex:0 0 184px; max-width:100%; width:184px; margin: 0; color: #9fb0c3; }
 .fh-optrow .fh-unitlab.fh-beside { flex:0 0 auto; width:auto; margin-left: 28px; margin-right: 8px; }
+.fh-vne-row { display: flex; align-items: center; flex-wrap: wrap; }
 .fh-optrow .fh-unitlab.off, .fh-slide.off { opacity: 0.4; }
 .fh-units { margin-left: 0; display: flex; align-items: center; }
 .fh-slide { position: relative; display: block; width: 44px; height: 24px; margin: 0; }
