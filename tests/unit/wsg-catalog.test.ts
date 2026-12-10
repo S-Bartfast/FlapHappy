@@ -168,3 +168,58 @@ describe('startup pick-up of a glider missing from the profile folder', () => {
     expect((await findWsgChanges(folder, mockFetch())).changed).toEqual([]);
   });
 });
+
+describe('WSG download and aircraft title selection', () => {
+  it('retains canonical B21-CalVR JS3 identity through a fresh download, repeat refresh, and accepted changed data', async () => {
+    const fs = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const { FileProfileStore } = await import('../../adapters/electron/file-store');
+    const { findWsgChanges } = await import('../../adapters/electron/wsg-catalog');
+    const { selectProfileId } = await import('../../core/select');
+    const { defaultSettings } = await import('../../core/settings');
+    const { applyWsgData } = await import('../../core/wsg');
+    const directory = fs.mkdtempSync(join(tmpdir(), 'fh-wsg-title-'));
+    try {
+      const store = new FileProfileStore(directory);
+      const settings = defaultSettings();
+      settings.last_profile_id = 'as33-18-gf';
+      const folder = { ids: async () => (await store.list()).map(m => m.id), load: (id: string) => store.load(id) };
+      const fresh = await findWsgChanges(folder, mockFetch());
+      expect(fresh.missing).toHaveLength(11);
+      expect(store.addMissing(fresh.missing)).toHaveLength(11);
+      const assertMatch = async () => {
+        const metas = await store.list();
+        expect((await store.load('js3-18-bc')).match.title_contains).toEqual([]);
+        expect(selectProfileId(metas, settings, 'Jonker JS3 (18m) WSG')).toBe('js3-18-bc');
+        expect(selectProfileId(metas, settings, 'Jonker JS3 (18m) DIAMONDS')).toBe('js3-18-bc');
+        expect(selectProfileId(metas, settings, 'JS3-18-MD')).toBe('js3-18-md');
+      };
+      await assertMatch();
+      const repeated = await findWsgChanges(folder, mockFetch());
+      expect(repeated.missing).toEqual([]);
+      expect(repeated.changed).toEqual([]);
+      expect(store.addMissing(repeated.profiles)).toEqual([]);
+      await assertMatch();
+
+      const changedCatalog = structuredClone(fixture.catalog);
+      changedCatalog.revision++;
+      const revised = changedCatalog.profiles.find(p=>p.variantKey==='JS3-18-BC')!;
+      revised.bands[2].lightStartKt += 0.25;
+      const update = await findWsgChanges(folder,mockFetch(changedCatalog));
+      expect(update.changed.map(c=>c.converted.id)).toEqual(['js3-18-bc']);
+      const current = await store.load('js3-18-bc');
+      const after = applyWsgData(current, update.changed[0].converted.profile);
+      expect(after.id).toBe(current.id);
+      expect(after.match.title_contains).toEqual([]);
+      await store.save(after);
+      await assertMatch();
+      const final = await findWsgChanges(folder,mockFetch(changedCatalog));
+      expect(final.missing).toEqual([]);
+      expect(final.changed).toEqual([]);
+      await assertMatch();
+    } finally {
+      fs.rmSync(directory, {recursive:true,force:true});
+    }
+  });
+});
