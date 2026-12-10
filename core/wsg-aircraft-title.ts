@@ -31,7 +31,8 @@ const variantTitles: Record<string, readonly string[]> = {
   ],
   // The model keys are canonical WSG identities; additional livery TITLES
   // for these variants require confirmation from their aircraft.cfg.
-  'js3-15-bc': [], 'js3-15-md': [], 'js3-18-md': [], 's12g-gf': [],
+  'js3-15-bc': [], 'js3-15-md': [], 'js3-18-md': [],
+  's12g-gf': ['S12-G: Passengers'],
 };
 
 const normal = (title: string): string => title.trim().toLowerCase();
@@ -45,5 +46,11 @@ for (const id of Object.keys(variantTitles)) {
 }
 
 export function wsgProfileForAircraftTitle(title: string): string | undefined {
-  return byTitle.get(normal(title));
+  const key = normal(title);
+  const exact = byTitle.get(key);
+  if (exact) return exact;
+  // The official S12-G has one supported canonical variant. Its live TITLE
+  // uses an exact model namespace followed by the livery/payload suffix.
+  if (/^s12-g:\s*\S.+$/.test(key)) return 's12g-gf';
+  return undefined;
 }

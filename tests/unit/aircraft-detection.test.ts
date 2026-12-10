@@ -55,6 +55,12 @@ describe('WSG aircraft profile auto-selection',()=>{
     expect(selectProfileId(metas,st,'LET L-13 Blanik Stock')).toBe('l13-tc');
     expect(selectProfileId(metas,st,'JS3-18-MD')).toBe('js3-18-md');
     expect(selectProfileId(metas,st,'JS3-15-BC')).toBe('js3-15-bc');
+    expect(selectProfileId(metas,st,'S12-G: Passengers')).toBe('s12g-gf');
+    expect(selectProfileId(metas,st,'S12-G: Another livery')).toBe('s12g-gf');
+    expect(selectProfileId(metas,st,'Not S12-G: Passengers')).toBe('as33-18-gf');
+    expect(selectProfileId(metas.filter(m=>m.id!=='s12g-gf'),st,'S12-G: Passengers')).toBeNull();
+    st.active_by_title['S12-G: Passengers']='dg808s-18-tc';
+    expect(selectProfileId(metas,st,'S12-G: Passengers')).toBe('dg808s-18-tc'); // explicit override retained
     expect(selectProfileId(metas.filter(m=>m.id!=='js3-18-bc'),st,js3)).toBeNull();
     const custom=[...metas,{id:'my-js3',filename:'my-js3.json',incomplete:false,match:[js3],source:'user' as const}];
     expect(selectProfileId(custom,st,js3)).toBe('my-js3'); // a pilot-specified match remains authoritative
@@ -75,6 +81,8 @@ describe('WSG aircraft profile auto-selection',()=>{
       expect(f.runtime.getState().profile?.id).toBe('as33-18-gf');
       f.loaded();await f.frame(diamonds);
       expect(f.runtime.getState()).toMatchObject({ready:true,profile:{id:'js3-18-bc'},sample:{aircraftTitle:diamonds}});
+      f.loaded();await f.frame('S12-G: Passengers');
+      expect(f.runtime.getState()).toMatchObject({ready:true,profile:{id:'s12g-gf'},sample:{aircraftTitle:'S12-G: Passengers'}});
       f.loaded();await f.frame(as33);
       expect(f.runtime.getState().profile?.id).toBe('as33-18-gf');
     }finally{await f.stop();}
