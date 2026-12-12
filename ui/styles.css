@@ -154,7 +154,10 @@ button, input, select { font-family: inherit; font-size: 14px; }
 .fh-prow { display: flex; align-items: center; flex-wrap: wrap; margin: 4px 0; }
 .fh-prow > * { margin-right: 8px; margin-top: 3px; margin-bottom: 3px; }
 .fh-prow .fh-btn { margin-left: 0; }
-.fh-prow label { color: #9fb0c3; width: 50px; }
+/* The labels of the Profile section's fields share one column and wrap onto two lines, so the fields line up. */
+.fh-prow label, .fh-erow label.fh-fieldlab { color: #9fb0c3; font-weight: 400; width: 72px; }
+.fh-erow.fh-moderow { padding-left: 0; padding-right: 0; }
+.fh-erow.fh-moderow > * { margin-right: 8px; }
 .fh-toggles { margin: 14px 0 18px 0; }
 .fh-section-body .fh-toggles { margin: 6px 0 8px 0; }
 .fh-pbar-hint:empty { display: none; }
@@ -176,11 +179,28 @@ button, input, select { font-family: inherit; font-size: 14px; }
 .fh-select, .fh-in { background: #131a24; color: #e8eef6; border: 1px solid #3a475a; border-radius: 5px; padding: 5px 7px; }
 .fh-select { min-width: 90px; }
 .fh-profilename { font-weight: 600; }
+.fh-titlebox { flex: 1 1 280px; max-width: 460px; position: relative; }
+.fh-titlebtn { display: block; width: 100%; position: relative; text-align: left; font: inherit; padding: 5px 24px 5px 7px; background: #131a24; color: #e8eef6; border: 1px solid #3a475a; border-radius: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.fh-titlebtn:focus { outline: none; border-color: #2f8fd8; }
+.fh-titlebtn::after { content: '\25BE'; position: absolute; right: 8px; color: #9fb0c3; }
+.fh-titlebox.open > .fh-titlebtn::after { content: '\25B4'; }
+.fh-titlebox > .fh-titlelist { display: none; }
+.fh-titlebox.open > .fh-titlelist { display: block; }
+.fh-titlelist { list-style: none; margin: 2px 0 0; padding: 0; background: #131a24; border: 1px solid #3a475a; border-radius: 5px; position: absolute; top: 100%; left: 0; right: 0; z-index: 30; max-height: 260px; overflow-y: auto; box-shadow: 0 6px 18px rgba(0,0,0,0.55); }
+.fh-titlelist li { display: flex; align-items: center; padding: 3px 8px 3px 4px; border-bottom: 1px solid #243041; }
+.fh-titlelist li:last-child { border-bottom: 0; }
+.fh-title-item span { flex: 1; overflow-wrap: anywhere; }
+.fh-title-remove { background: none; border: 0; color: #9fb0c3; cursor: pointer; font-size: 17px; line-height: 1; padding: 2px 7px; }
+.fh-title-remove:hover, .fh-title-remove:focus-visible { color: #ff5a5a; }
+.fh-title-addrow { gap: 6px; }
+.fh-title-addrow .fh-in { flex: 1; min-width: 0; }
 .fh-in:focus, .fh-select:focus { outline: none; border-color: #2f8fd8; }
 .fh-in.err { border-color: #ff5a5a; background: #2a1517; }
 .fh-in.warn, .fh-select.warn { border-color: #ffb84d; }
 .fh-select.err { border-color: #ff5a5a; }
 .fh-hint { color: #8da0b6; margin: 6px 0; }
+/* The note under Weight mode: indented, close to the row it explains, with the same gap before the table as between the rows above (about 21px). */
+.fh-hint.fh-weighthint { margin: 0 0 21px 8px; }
 .fh-banner { display: none; }
 .fh-banner.on { display: flex; position: fixed; left: 0; top: 0; right: 0; bottom: 0; z-index: 50; background: rgba(0, 0, 0, 0.6); align-items: center; justify-content: center; }
 .fh-importbox { display: block; width: 460px; max-width: 90%; background: #1a2736; border: 1px solid #2f8fd8; border-radius: 8px; padding: 18px 18px 14px 18px; box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55); }

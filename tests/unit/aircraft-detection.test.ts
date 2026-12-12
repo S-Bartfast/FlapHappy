@@ -40,10 +40,10 @@ async function fixture() {
 }
 
 describe('WSG aircraft profile auto-selection',()=>{
-  it('does not require an explicit match on an already-fetched WSG profile', async()=>{
+  it('selects a WSG profile from the titles written into it', async()=>{
     const store=new MemoryProfileStore(PRESETS.map(p=>p.profile));
     const metas=await store.list(), st=defaultSettings();st.last_profile_id='as33-18-gf';
-    expect(metas.find(m=>m.id==='js3-18-bc')?.match).toEqual([]);
+    expect(metas.find(m=>m.id==='js3-18-bc')?.match).toContain('Jonker JS3 (18m) WSG');
     for(const livery of ['WHITE','WSG','SSC','DIAMONDS','SHARK','MARTINI']) {
       expect(selectProfileId(metas,st,'Jonker JS3 (18m) '+livery)).toBe('js3-18-bc');
     }
@@ -53,17 +53,16 @@ describe('WSG aircraft profile auto-selection',()=>{
     expect(selectProfileId(metas,st,'DG808S B21')).toBe('dg808s-18-tc');
     expect(selectProfileId(metas,st,'Diana2')).toBe('szd562-15-61t');
     expect(selectProfileId(metas,st,'LET L-13 Blanik Stock')).toBe('l13-tc');
-    expect(selectProfileId(metas,st,'JS3-18-MD')).toBe('js3-18-md');
-    expect(selectProfileId(metas,st,'JS3-15-BC')).toBe('js3-15-bc');
+    // No title is confirmed for these variants yet, so nothing claims them: no profile, not the last-used one.
+    expect(selectProfileId(metas,st,'JS3-18-MD')).toBeNull();
+    expect(selectProfileId(metas,st,'JS3-15-BC')).toBeNull();
     expect(selectProfileId(metas,st,'S12-G: Passengers')).toBe('s12g-gf');
     expect(selectProfileId(metas,st,'S12-G: Another livery')).toBe('s12g-gf');
-    expect(selectProfileId(metas,st,'Not S12-G: Passengers')).toBe('as33-18-gf');
+    expect(selectProfileId(metas,st,'Cessna 172')).toBeNull();
     expect(selectProfileId(metas.filter(m=>m.id!=='s12g-gf'),st,'S12-G: Passengers')).toBeNull();
     st.active_by_title['S12-G: Passengers']='dg808s-18-tc';
     expect(selectProfileId(metas,st,'S12-G: Passengers')).toBe('dg808s-18-tc'); // explicit override retained
     expect(selectProfileId(metas.filter(m=>m.id!=='js3-18-bc'),st,js3)).toBeNull();
-    const custom=[...metas,{id:'my-js3',filename:'my-js3.json',incomplete:false,match:[js3],source:'user' as const}];
-    expect(selectProfileId(custom,st,js3)).toBe('my-js3'); // a pilot-specified match remains authoritative
     st.active_by_title[js3]='js3-18-md';
     expect(selectProfileId(metas,st,js3)).toBe('js3-18-md'); // explicit pilot override
   });

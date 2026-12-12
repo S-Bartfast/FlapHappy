@@ -2,7 +2,10 @@
   "schema": "flaphappy.profile/3",
   "id": "szd562-15-61t",
   "match": {
-    "title_contains": []
+    "title_contains": [
+      "Diana 2: Default",
+      "Diana2"
+    ]
   },
   "units": "ms",
   "flaps": [
@@ -91,5 +94,5 @@
   "marker_smoothing_ms": 300,
   "bank_scaling": "off",
   "source": "user",
-  "notes": "Fetched anonymously from WSG.org catalog revision 27 on 2026-12-03 and converted by Flap Happy. PZL SZD-56-2 Diana 2 15m (61 Tree) (SZD562-15-61T). VNE is WSG TAS (275 km/h); stall and transition speeds are IAS. MSFS only. Aircraft title matching is not set."
+  "notes": "Fetched anonymously from WSG.org catalog revision 27 on 2026-12-03 and converted by Flap Happy. PZL SZD-56-2 Diana 2 15m (61 Tree) (SZD562-15-61T). VNE is WSG TAS (275 km/h); stall and transition speeds are IAS. MSFS only."
 }

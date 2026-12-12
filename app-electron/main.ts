@@ -335,16 +335,6 @@ function registerIpc(): void {
   });
 
   ipcMain.handle('host:info', () => info());
-  ipcMain.handle('host:openJson', async () => {
-    const r = await dialog.showOpenDialog(win ?? undefined!, {
-      title: 'Open profile',
-      defaultPath: store.profilesDir,
-      properties: ['openFile'],
-      filters: [{ name: 'Flap Happy profile', extensions: ['json'] }],
-    });
-    if (r.canceled || !r.filePaths[0]) return null;
-    return fs.readFileSync(r.filePaths[0], 'utf8');
-  });
   ipcMain.handle('host:saveJson', async (_e, name: string, text: string) => {
     const fileName = path.basename(name);
     const r = await dialog.showSaveDialog(win ?? undefined!, {

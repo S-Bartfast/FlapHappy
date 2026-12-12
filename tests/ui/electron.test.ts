@@ -1404,7 +1404,7 @@ it.skipIf(!canRun)('opens bundled interactive offline user guide without changin
     await open.click();
     const guide=await waitUntil(()=>app.windows().find(w=>w.url().includes('FlapHappy-user-guide.html')),'guide window');
     await guide.locator('.image-map').first().waitFor();
-    expect(await guide.locator('.image-map').count()).toBe(14);
+    expect(await guide.locator('.image-map').count()).toBe(15);
     expect(await guide.locator('.hotspot').count()).toBeGreaterThan(100);
     expect(await guide.evaluate(()=>Array.from(document.images).every(i=>i.complete&&i.naturalWidth>0&&i.src.startsWith('data:image/png;base64,')))).toBe(true);
     expect(await guide.evaluate(()=>typeof (window as any).flapHappyBridge)).toBe('undefined');

@@ -98,7 +98,6 @@ export interface HostInfo {
 export interface Host {
   capabilities: HostCapabilities;
   info(): Promise<HostInfo>;
-  openJson(): Promise<string | null>;
   saveJson(name: string, text: string): Promise<boolean>;
   setAlwaysOnTop(on: boolean): void;
   setOpacity(opacity: number): void;

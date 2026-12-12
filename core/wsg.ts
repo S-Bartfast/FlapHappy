@@ -1,7 +1,37 @@
-import { defaultBallast, defaultCurrentFlap, handleIndexOf, nativeSpeed, normalizeProfile, sanitizeId, transitionName } from './profile';
+import { defaultBallast, defaultCurrentFlap, handleIndexOf, nativeSpeed, normalizeProfile, profileMatchesTitle, sanitizeId, transitionName } from './profile';
 import { PROFILE_SCHEMA, type Profile, type Speed } from './types';
 import { knotsToMs } from './units';
 import { MAX_LABEL_CHARS, validateProfile } from './validate';
+
+/**
+ * Simulator aircraft titles for the WSG glider variants, written into each profile's
+ * `match.title_contains`. SimConnect reports a livery title (the `title=` line of the livery's
+ * aircraft.cfg), which is not WSG's variant key, and the WSG catalogue does not publish titles.
+ *
+ * Matching is a case-insensitive substring test, so entries must not overlap between variants:
+ * the JS3 B21-CalVR and Madolo variants and the AS33 15m and 18m variants must never be confused.
+ * Keep each list alphabetical, as the profile editor does. Only titles confirmed against a real livery belong here. The three JS3 variants without entries
+ * have no confirmed title yet; a pilot can add one in the profile's Matches aircraft list.
+ */
+const titlesByVariant: Record<string, readonly string[]> = {
+  'js3-18-bc': [
+    'Jonker JS3 (18m) DIAMONDS', 'Jonker JS3 (18m) MARTINI', 'Jonker JS3 (18m) SHARK',
+    'Jonker JS3 (18m) SSC', 'Jonker JS3 (18m) WHITE', 'Jonker JS3 (18m) WSG',
+  ],
+  'as33-15-gf': ['AS 33 Me (15m)'],
+  'as33-18-gf': ['AS 33 Me (18m)'],
+  'as33-18-md': ['AS-33me'],
+  'dg808s-18-tc': ['DG808S'],
+  'szd562-15-61t': ['Diana 2: Default', 'Diana2'],
+  'l13-tc': ['LET L-13 Blanik'],
+  's12g-gf': ['S12-G:'],
+  'js3-15-bc': [], 'js3-15-md': [], 'js3-18-md': [],
+};
+
+/** The titles for a WSG variant id (the lower-case variant key), or none if the variant has no confirmed title. */
+function wsgTitlesFor(id: string): string[] {
+  return (titlesByVariant[id.toLowerCase()] ?? []).slice();
+}
 
 /**
  * Converts one WSG catalogue entry (wsg.flaphappy.profile/1, from catalog v2) and
@@ -78,10 +108,11 @@ export function convertWsgProfile(entry: unknown, reference: unknown, revision: 
     return b;
   });
 
+  const titles = wsgTitlesFor(id);
   const native = {
     schema: PROFILE_SCHEMA,
     id,
-    match: { title_contains: [] },
+    match: { title_contains: titles },
     units: 'ms',
     flaps: bands.map((b, i) => ({ label: b.label, handle_index: count - 1 - i })),
     handle_count: count,
@@ -102,7 +133,7 @@ export function convertWsgProfile(entry: unknown, reference: unknown, revision: 
     source: 'user',
     notes: 'Fetched anonymously from WSG.org catalog revision ' + revision + ' and converted by Flap Happy. ' +
       (typeof glider.displayName === 'string' ? glider.displayName : key) + ' (' + key + '). VNE is WSG TAS (' +
-      vne + ' km/h); stall and transition speeds are IAS. MSFS only. Aircraft title matching is not set.',
+      vne + ' km/h); stall and transition speeds are IAS. MSFS only.' + (titles.length ? '' : ' Aircraft title matching is not set.'),
   };
 
   const result = normalizeProfile(native);
@@ -119,9 +150,19 @@ const sameKg = (a: number | null, b: number | null): boolean =>
   (a === null ? null : Math.round(a * 100)) === (b === null ? null : Math.round(b * 100));
 
 /**
+ * The WSG aircraft titles the profile would not match today. A title counts as matched when one of the
+ * profile's own entries is contained in it, so a pilot's shorter or extra entries are never a difference.
+ */
+const missingTitles = (existing: Profile, wsg: Profile): string[] =>
+  wsg.match.title_contains.filter(t => !profileMatchesTitle(existing.match.title_contains, t));
+
+/** The profile's titles plus the WSG titles it does not match yet. The pilot's own entries are always kept. */
+const withTitles = (existing: Profile, wsg: Profile): string[] => [...existing.match.title_contains, ...missingTitles(existing, wsg)];
+
+/**
  * What differs between a profile in the folder and the WeSimGlide version, as short phrases.
  * Only data that WSG supplies is compared, at the precision files are saved with, so a pilot's
- * own settings (aircraft titles, ballast, notes) and harmless rounding never count as a difference.
+ * own settings (ballast, notes, extra aircraft titles) and harmless rounding never count as a difference.
  */
 export function wsgDifferences(existing: Profile, wsg: Profile): string[] {
   const out: string[] = [];
@@ -135,6 +176,7 @@ export function wsgDifferences(existing: Profile, wsg: Profile): string[] {
   if (!sameSpeeds(existing.vs_min, wsg.vs_min)) out.push('stall speeds');
   if (!sameMs(existing.vne, wsg.vne, existing.vne_native_ms, wsg.vne_native_ms)) out.push('Vne');
   if (!sameKg(existing.weight_kg.light, wsg.weight_kg.light) || !sameKg(existing.weight_kg.heavy, wsg.weight_kg.heavy)) out.push('weights');
+  if (missingTitles(existing, wsg).length) out.push('aircraft titles');
   return out;
 }
 
@@ -201,12 +243,17 @@ export function wsgChanges(existing: Profile, wsg: Profile): WsgDifference[] {
   if (!sameMs(existing.vne, wsg.vne, existing.vne_native_ms, wsg.vne_native_ms)) out.push({ key: 'vne', group: 'Vne', title: 'VNE', rows: [{ name: 'VNE (TAS)', yours: kt(existing.vne), wsg: kt(wsg.vne) }] });
   if (!sameKg(existing.weight_kg.light, wsg.weight_kg.light)) out.push({ key: 'weights:light', group: 'weights', title: 'Flying weight', rows: [{ name: 'Light', yours: kg(existing.weight_kg.light), wsg: kg(wsg.weight_kg.light) }] });
   if (!sameKg(existing.weight_kg.heavy, wsg.weight_kg.heavy)) out.push({ key: 'weights:heavy', group: 'weights', title: 'Flying weight', rows: [{ name: 'Heavy', yours: kg(existing.weight_kg.heavy), wsg: kg(wsg.weight_kg.heavy) }] });
+  const titles = missingTitles(existing, wsg);
+  if (titles.length) out.push({
+    key: 'titles', group: 'aircraft titles', title: 'Aircraft titles',
+    rows: [{ name: 'Also match', yours: text(existing.match.title_contains.join(', ') || 'none'), wsg: text(titles.join(', ')) }],
+  });
   return out;
 }
 
 /**
  * The profile with the WSG-supplied data (flaps, speeds, VNE, weights) taken from the WSG
- * version. Everything else is kept: id, aircraft titles, ballast, current-flap source, notes.
+ * version, and the WSG aircraft titles added to its own. Everything else is kept: id, ballast, current-flap source, notes.
  * With `accepted` (keys from wsgChanges), only those differences are taken and the rest stay as they are.
  */
 const copySpeeds = <T extends Speed>(v: T): T => ({ ...v, ...(v.native_ms ? { native_ms: { ...v.native_ms } } : {}) });
@@ -221,6 +268,7 @@ export function applyWsgData(existing: Profile, wsg: Profile, accepted?: string[
     transitions: wsg.transitions.map(copySpeeds),
     vne: wsg.vne,
     weight_kg: { ...wsg.weight_kg },
+    match: { title_contains: withTitles(existing, wsg) },
   };
   if (wsg.vne_native_ms !== undefined) next.vne_native_ms = wsg.vne_native_ms; else delete next.vne_native_ms;
   if (wsg.vne_kind) next.vne_kind = wsg.vne_kind; else delete next.vne_kind;
@@ -272,5 +320,6 @@ function applyAccepted(existing: Profile, wsg: Profile, accepted: string[]): Pro
   next.weight_kg = { ...existing.weight_kg };
   if (take('weights:light')) next.weight_kg.light = wsg.weight_kg.light;
   if (take('weights:heavy')) next.weight_kg.heavy = wsg.weight_kg.heavy;
+  if (take('titles')) next.match = { title_contains: withTitles(existing, wsg) };
   return next;
 }

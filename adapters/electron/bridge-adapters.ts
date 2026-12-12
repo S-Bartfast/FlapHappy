@@ -67,9 +67,6 @@ export class BridgeHost implements Host {
   info(): Promise<HostInfo> {
     return this.bridge.invoke('host:info') as Promise<HostInfo>;
   }
-  openJson(): Promise<string | null> {
-    return this.bridge.invoke('host:openJson') as Promise<string | null>;
-  }
   saveJson(name: string, text: string): Promise<boolean> {
     return this.bridge.invoke('host:saveJson', name, text) as Promise<boolean>;
   }
