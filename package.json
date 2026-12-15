@@ -1,6 +1,6 @@
 {
   "name": "flaphappy",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "description": "Flap Happy: glider flap-speed display for MSFS 2024 (Phase 1: Windows desktop window)",
   "main": "dist/main.js",
   "private": true,
