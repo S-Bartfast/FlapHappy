@@ -680,3 +680,54 @@ it('does not create a dirty profile from numerically unchanged or reverted displ
   expect(await page.evaluate(()=>(window as any).__flapHappy.app.profile)).toEqual(initial);
   await page.close();
 });
+
+describe('settings editor: aircraft titles in the Profile section', () => {
+  it('lists the titles in a dropdown with an x on each and an add row, and marks the profile unsaved', async () => {
+    const page = await env.newPage('?seed=none', { width: 1100, height: 1500 });
+    await page.waitForSelector('.fh-settings');
+    await page.evaluate(async (p) => {
+      const a = (window as any).__flapHappy.app;
+      await a.store.save(p);
+      await a.refreshMetas();
+      await a.activate(p.id, true);
+      a.closeSettings();
+      a.openSettings();
+    }, createBlankProfile('titled'));
+    await page.click('.fh-profile-details > summary');
+    const shown = () => page.$eval('.fh-settings .fh-titlebtn', (e) => e.textContent);
+    const items = () => page.$$eval('.fh-settings .fh-title-item span', (o) => o.map((x) => x.textContent));
+    expect(await shown()).toBe('None');
+    expect(await page.isVisible('.fh-settings .fh-title-input')).toBe(false); // the list starts closed
+    // The old field in Advanced is gone.
+    expect(await page.$('.fh-settings .fh-advanced .fh-wide[placeholder="e.g. AS 33"]')).toBeNull();
+
+    await page.click('.fh-settings .fh-titlebtn');
+    await page.fill('.fh-settings .fh-title-input', 'Diana2');
+    await page.click('.fh-settings .fh-title-add');
+    await page.fill('.fh-settings .fh-title-input', '  AS 33 Me (18m) ');
+    await page.press('.fh-settings .fh-title-input', 'Enter');
+    await page.fill('.fh-settings .fh-title-input', 'as 33 me (18M)'); // a duplicate, ignoring case
+    await page.click('.fh-settings .fh-title-add');
+    expect(await items()).toEqual(['AS 33 Me (18m)', 'Diana2']); // alphabetical, whatever order they were added in
+    expect(await shown()).toBe('AS 33 Me (18m), Diana2');
+    expect(await page.isVisible('.fh-settings .fh-title-input')).toBe(true); // still open after editing
+    expect(await saveState(page)).toBe('Unsaved');
+
+    // Clicking anywhere else closes the list, and the dropdown floats over the content below it.
+    await page.click('.fh-settings .fh-profilename');
+    expect(await page.isVisible('.fh-settings .fh-title-input')).toBe(false);
+    const below = await page.$eval('.fh-settings .fh-table', (e) => e.getBoundingClientRect().top);
+    await page.click('.fh-settings .fh-titlebtn');
+    expect(await page.isVisible('.fh-settings .fh-title-input')).toBe(true);
+    expect(await page.$eval('.fh-settings .fh-table', (e) => e.getBoundingClientRect().top)).toBe(below);
+    await page.click('.fh-settings button[aria-label="Remove AS 33 Me (18m)"]');
+    expect(await items()).toEqual(['Diana2']);
+    await page.keyboard.press('Escape');
+    expect(await page.isVisible('.fh-settings .fh-title-input')).toBe(false);
+    await page.click('.fh-settings .fh-save');
+    await page.waitForFunction(() => document.querySelector('.fh-settings .fh-savestate')?.textContent !== 'Unsaved');
+    const stored = await page.evaluate(async () => (await (window as any).__flapHappy.app.store.load('titled')).match.title_contains);
+    expect(stored).toEqual(['Diana2']);
+    await page.close();
+  });
+});

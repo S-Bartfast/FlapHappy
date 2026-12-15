@@ -2,7 +2,14 @@
   "schema": "flaphappy.profile/3",
   "id": "js3-18-bc",
   "match": {
-    "title_contains": []
+    "title_contains": [
+      "Jonker JS3 (18m) DIAMONDS",
+      "Jonker JS3 (18m) MARTINI",
+      "Jonker JS3 (18m) SHARK",
+      "Jonker JS3 (18m) SSC",
+      "Jonker JS3 (18m) WHITE",
+      "Jonker JS3 (18m) WSG"
+    ]
   },
   "units": "ms",
   "flaps": [
@@ -83,5 +90,5 @@
   "marker_smoothing_ms": 300,
   "bank_scaling": "off",
   "source": "user",
-  "notes": "Fetched anonymously from WSG.org catalog revision 27 on 2026-12-03 and converted by Flap Happy. Jonker JS3 Rapture 18m (B21-CalVR) (JS3-18-BC). VNE is WSG TAS (292 km/h); stall and transition speeds are IAS. MSFS only. Aircraft title matching is not set."
+  "notes": "Fetched anonymously from WSG.org catalog revision 27 on 2026-12-03 and converted by Flap Happy. Jonker JS3 Rapture 18m (B21-CalVR) (JS3-18-BC). VNE is WSG TAS (292 km/h); stall and transition speeds are IAS. MSFS only."
 }

@@ -374,10 +374,17 @@ describe('ballast state, settings and selection', () => {
     expect(selectProfileId(metas, st, 'Got Friends AS 33 Me')).toBe('b');
     st.active_by_title['Got Friends AS 33 Me'] = 'a';
     expect(selectProfileId(metas, st, 'Got Friends AS 33 Me')).toBe('a');
-    expect(selectProfileId(metas, st, 'Unknown glider')).toBe('a');
+    // A title nothing claims has no profile; the last used one is only for when no title is known.
+    expect(selectProfileId(metas, st, 'Unknown glider')).toBeNull();
+    expect(selectProfileId(metas, st, null)).toBe('a');
     st.last_profile_id = 'c';
-    expect(selectProfileId(metas, st, 'Unknown glider')).toBe('c');
+    expect(selectProfileId(metas, st, null)).toBe('c');
+    expect(selectProfileId(metas, st, 'Simulated glider')).toBe('c'); // the Demo's glider is not a real aircraft
     expect(selectProfileId([], st, 'x')).toBeNull();
+    // A remembered choice whose profile has gone is ignored, then the title match applies.
+    st.active_by_title['Got Friends AS 33 Me'] = 'deleted';
+    expect(selectProfileId(metas, st, 'Got Friends AS 33 Me')).toBe('b');
+    expect(selectProfileId(metas.filter((x) => x.id !== 'b' && x.id !== 'a'), st, 'Got Friends AS 33 Me')).toBeNull();
   });
 });
 
