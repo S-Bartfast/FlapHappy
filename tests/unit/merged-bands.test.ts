@@ -80,3 +80,10 @@ it('keeps partially defined hidden transitions grouped at every ballast weight',
  }
  expect(exportProfileJson(p)).toBe(original);
 });
+
+it('TAS extension setting defaults off, old files read as off and an explicit on survives',()=>{
+ const s=defaultSettings();expect(s.ui.show_tas_extension).toBe(false);
+ const raw=JSON.parse(JSON.stringify(s));delete raw.ui.show_tas_extension;
+ expect(normalizeSettings(raw).ui.show_tas_extension).toBe(false);
+ s.ui.show_tas_extension=true;expect(normalizeSettings(JSON.parse(JSON.stringify(s))).ui.show_tas_extension).toBe(true);
+});

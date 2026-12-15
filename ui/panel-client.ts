@@ -31,6 +31,7 @@ let shownBallast = 0;
 const resolver = new CurrentFlapResolver();
 const pauseDisplay = new PauseDisplay();
 let smoothIas: number | null = null;
+let smoothTas: number | null = null;
 let smoothAgl: number | null = null;
 let avgAgl: number | null = null;
 let smoothAt = 0;
@@ -38,7 +39,7 @@ const aglAverage = new RollingAverage(AGL_AVERAGE_MS);
 let aglSampleT: number | null = null;
 
 function resetSmoothing(): void {
-  smoothIas = smoothAgl = avgAgl = null;
+  smoothIas = smoothTas = smoothAgl = avgAgl = null;
   smoothAt = 0;
   aglAverage.reset();
   aglSampleT = null;
@@ -119,6 +120,7 @@ function paint(state: CockpitState): void {
     const dt = smoothAt ? now - smoothAt : 0;
     const tau = profile.marker_smoothing_ms;
     smoothIas = smoothValue(smoothIas, state.sample.iasKt, dt, tau);
+    smoothTas = smoothValue(smoothTas, state.sample.tasKt ?? null, dt, tau);
     avgAgl = averageAgl(state.sample, now);
     smoothAgl = smoothValue(smoothAgl, avgAgl, dt, tau);
     smoothAt = now;
@@ -130,6 +132,7 @@ function paint(state: CockpitState): void {
     link,
     manualBallast: f,
     ias: smoothIas,
+    tas: smoothTas,
     aglFt: smoothAgl,
     aglReadFt: avgAgl,
     flap: resolver.resolve(profile, state.sample, now),
@@ -142,7 +145,7 @@ function paint(state: CockpitState): void {
     vneRibbonScale: state.vneRibbonScale,
   }));
   slider.render(profile, model.weight, { f: typeof f === 'number' && isFinite(f) ? Math.max(0, Math.min(1, f)) : profile.ballast.default_fraction, unconfirmed: false, restored: false }, state.weightUnit === 'lb' ? 'lb' : 'kg', model.frozen);
-  strip.render(model, { profile, zoom: state.zoom, showBallast: state.showBallast !== false, showAgl: state.showAgl !== false, simpleFlap: state.simpleFlap === true, highlightRecommended: state.highlightRecommended === true, showTransitions: state.showTransitions === true, showWind: state.showWind !== false, barShading: state.barShading !== false });
+  strip.render(model, { profile, zoom: state.zoom, showBallast: state.showBallast !== false, showAgl: state.showAgl !== false, simpleFlap: state.simpleFlap === true, highlightRecommended: state.highlightRecommended === true, showTransitions: state.showTransitions === true, showWind: state.showWind !== false, showTas: state.showTasExtension === true, barShading: state.barShading !== false });
 }
 
 function aglFromState(state: CockpitState): AglScale | undefined {

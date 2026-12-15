@@ -39,6 +39,8 @@ export interface CockpitState {
   vneRibbonScale?: import('./types').VneRibbonScale;
   highlightRecommended?:boolean;
   showWind: boolean;
+  /** Optional for older apps; missing means hidden. */
+  showTasExtension?: boolean;
   /** Cylinder shading on the IAS and AGL fills. Missing means on. */
   barShading: boolean;
 }

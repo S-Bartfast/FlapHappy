@@ -70,6 +70,8 @@ export interface DisplayModel {
   scaleNotice: string | null;
   /** Fixed scale red shading ends at the reached IAS, never the unflown region. */
   vneOverflowEnd: number | null;
+  /** Fixed scale only: where TAS falls on the IAS ribbon, drawn as an extension of the fill. */
+  tasMarker: { pos: number } | null;
   badge: FlapBadge | null;
   incompleteMessage: string | null;
   /** Row of the highlighted cell, or null. */
@@ -92,6 +94,8 @@ export interface ModelInput {
   aglFt?: number | null;
   /** Height for the readout (falls back to the raw sample when null). */
   aglReadFt?: number | null;
+  /** Smoothed TAS for the fixed-scale extension only; the VNE warning always uses the raw sample. */
+  tas?: number | null;
   flap: CurrentFlap;
   /** Display unit. The profile's working speeds are knots. */
   units?: SpeedUnit;
@@ -151,6 +155,7 @@ export function buildDisplayModel(inp: ModelInput): DisplayModel {
     vneRibbonScale: ribbonScale,
     scaleNotice: null,
     vneOverflowEnd: null,
+    tasMarker: null,
     badge: null,
     incompleteMessage: null,
     currentRow: null,
@@ -271,6 +276,10 @@ export function buildDisplayModel(inp: ModelInput): DisplayModel {
         if (ribbonScale === 'fixed' && base.vneLimit && shown !== null && typeof shown === 'number' && isFinite(shown) && shown > base.vneLimit.iasKt) {
           // Shade only where both the received IAS and the displayed blue fill have reached.
           base.vneOverflowEnd = Math.min(m.pos, mapMarker(shown, boundaries, base.edges).pos);
+        }
+        const tasShown = inp.tas !== undefined ? inp.tas : tas;
+        if (ribbonScale === 'fixed' && typeof tasShown === 'number' && isFinite(tasShown) && tasShown > ias) {
+          base.tasMarker = { pos: mapMarker(tasShown, boundaries, base.edges).pos };
         }
         if (!base.vneExceeded) base.alert = m.region === 'below' && profile.vs_min.no_ballast_kt!==null ? 'LOW' : null;
       }

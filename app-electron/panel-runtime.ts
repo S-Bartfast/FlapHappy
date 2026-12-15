@@ -120,7 +120,7 @@ export class PanelRuntime {
     const s = { ...this.preferences, ...this.launchUnits };
     this.state = { ...this.state, units: s.units, weightUnit: s.weight_unit, height: s.height, windUnit: s.wind_unit, agl: s.agl, zoom: s.ui.zoom,
       showBallast: s.ui.show_ballast, showAgl: s.ui.show_agl, simpleFlap: s.ui.simple_flap, groupHiddenFlapLabels: s.ui.group_hidden_flap_labels, showAllFlapTransitions: s.ui.show_all_flap_transitions, highlightRecommended: s.ui.highlight_recommended, autoHideExternal: s.ui.auto_hide_external, showTransitions: s.ui.show_transitions,
-      showWind: s.ui.show_wind, vneRibbonScale: s.ui.vne_ribbon_scale, barShading: s.ui.bar_shading };
+      showWind: s.ui.show_wind, showTasExtension: s.ui.show_tas_extension, vneRibbonScale: s.ui.vne_ribbon_scale, barShading: s.ui.bar_shading };
   }
 
   async updateSettings(incoming: Settings, immediate = true): Promise<void> {

@@ -109,6 +109,14 @@ describe('TAS VNE and shared ribbon scale',()=>{
   expect(fixed.vneOverflowEnd).toBeCloseTo((100-40)/110);
   expect(display(p,{...high,iasKt:80},120,1000,1000,'fixed').vneOverflowEnd).toBeNull();
  });
+ it('draws TAS as a fixed-scale extension beyond the IAS marker only',()=>{
+  const s={...high,iasKt:80,tasKt:100};
+  const fixed=display(p,s,80,1000,1000,'fixed');
+  expect(fixed.tasMarker).not.toBeNull();expect(fixed.tasMarker!.pos).toBeCloseTo((100-40)/110);expect(fixed.tasMarker!.pos).toBeGreaterThan(fixed.marker.pos!);
+  expect(display(p,s,80,1000,1000,'dynamic').tasMarker).toBeNull();
+  expect(display(p,{...s,tasKt:80},80,1000,1000,'fixed').tasMarker).toBeNull();
+  expect(display(p,{...s,tasKt:undefined},80,1000,1000,'fixed').tasMarker).toBeNull();
+ });
  it('does not compare TAS to IAS in validation, extends the visual bound beyond the final IAS trigger',()=>{
   const typed={...p,vne:60};
   expect(validateProfile(typed).ok).toBe(true);

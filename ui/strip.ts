@@ -30,6 +30,7 @@ export class StripView {
   private marker!: HTMLElement;
   private vneFill!: HTMLElement;
   private vneMarker!: HTMLElement;
+  private tasExt!: HTMLElement;
   private vneStatus!: HTMLElement;
   private scaleNotice!: HTMLElement;
   private barMsg!: HTMLElement;
@@ -78,7 +79,9 @@ export class StripView {
     this.track.appendChild(this.fill);
     this.vneFill = h('div', { class: 'fh-vne-fill', 'aria-hidden': 'true' });
     this.vneMarker = h('div', { class: 'fh-vne-marker' });
+    this.tasExt = h('div', { class: 'fh-tas-ext', 'aria-hidden': 'true' });
     this.track.appendChild(this.vneFill);
+    this.track.appendChild(this.tasExt);
     this.track.appendChild(this.marker);
     this.track.appendChild(this.vneMarker);
     this.track.appendChild(this.barMsg);
@@ -175,7 +178,7 @@ export class StripView {
     }
   }
 
-  render(model: DisplayModel, extra: { profile: Profile | null; zoom?: number; showBallast?: boolean; showAgl?: boolean; simpleFlap?: boolean; showTransitions?: boolean; highlightRecommended?: boolean; showWind?: boolean; barShading?: boolean }): void {
+  render(model: DisplayModel, extra: { profile: Profile | null; zoom?: number; showBallast?: boolean; showAgl?: boolean; simpleFlap?: boolean; showTransitions?: boolean; highlightRecommended?: boolean; showWind?: boolean; showTas?: boolean; barShading?: boolean }): void {
     this.ensureStructure(model);
     const n = model.cells.length;
     const simpleMode = extra.simpleFlap === true;
@@ -240,6 +243,15 @@ export class StripView {
     if (limit && overflow > 0) {
       this.vneFill.style.left = pct(limit.pos);
       this.vneFill.style.width = pct(overflow);
+    }
+    // Fixed scale: TAS is drawn as an extension of the fill, from the IAS marker to where TAS falls on the ribbon.
+    const tas = model.barVisible && model.vneRibbonScale === 'fixed' && extra.showTas === true ? model.tasMarker : null;
+    const tasStart = m.pos !== null ? m.pos : 0;
+    const showTas = tas !== null && m.pos !== null && tas.pos > tasStart;
+    this.tasExt.style.display = showTas ? 'block' : 'none';
+    if (tas && showTas) {
+      this.tasExt.style.left = pct(tasStart);
+      this.tasExt.style.width = pct(tas.pos - tasStart);
     }
     // This cue follows raw TAS even if the IAS line or fill is unavailable.
     toggleClass(this.panel, 'tas-exceeded', model.vneExceeded);
