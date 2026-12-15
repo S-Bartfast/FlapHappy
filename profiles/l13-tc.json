@@ -2,7 +2,9 @@
   "schema": "flaphappy.profile/3",
   "id": "l13-tc",
   "match": {
-    "title_contains": []
+    "title_contains": [
+      "LET L-13 Blanik"
+    ]
   },
   "units": "ms",
   "flaps": [
@@ -59,5 +61,5 @@
   "marker_smoothing_ms": 300,
   "bank_scaling": "off",
   "source": "user",
-  "notes": "Fetched anonymously from WSG.org catalog revision 27 on 2026-12-03 and converted by Flap Happy. LET L-13 Blanik 16m (Touching Cloud) (L13-TC). VNE is WSG TAS (253 km/h); stall and transition speeds are IAS. MSFS only. Aircraft title matching is not set."
+  "notes": "Fetched anonymously from WSG.org catalog revision 27 on 2026-12-03 and converted by Flap Happy. LET L-13 Blanik 16m (Touching Cloud) (L13-TC). VNE is WSG TAS (253 km/h); stall and transition speeds are IAS. MSFS only."
 }

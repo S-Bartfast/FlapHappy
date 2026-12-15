@@ -59,6 +59,8 @@ export class SettingsView {
   private optionsBody: HTMLElement;
   private profileBody: HTMLElement;
   private profileRow: HTMLElement;
+  private titlesRow: HTMLElement;
+  private titlesOpen = false;
   private saveBar: HTMLElement;
   private profileStatus: HTMLElement;
   private profileTitleName: HTMLElement;
@@ -86,6 +88,7 @@ export class SettingsView {
     // Created once, so re-rendering their contents never collapses an open section.
     this.optionsBody = h('div', { class: 'fh-section-body' });
     this.profileRow = h('div', { class: 'fh-profilerow' });
+    this.titlesRow = h('div', { class: 'fh-titlesbox' });
     // Shown in the title only while the section is collapsed (see styles.css).
     this.profileStatus = h('span', { class: 'fh-profile-status' });
     // The open profile's name, between "Profile" and its status, so it can be read with the section collapsed.
@@ -98,7 +101,7 @@ export class SettingsView {
     // Save and its status: in the main window they sit in the Profile section's title, open or collapsed, so
     // they are always visible. The harness keeps them in its title bar.
     this.saveBar = h('span', { class: 'fh-savebar' }, this.saveState, this.saveBtn);
-    this.profileBody = h('div', { class: 'fh-section-body' }, this.profileRow, this.table, this.tools, this.panel, this.validBox);
+    this.profileBody = h('div', { class: 'fh-section-body' }, this.profileRow, this.titlesRow, this.table, this.tools, this.panel, this.validBox);
     this.profileHint = h('div', { class: 'fh-pbar-hint' });
     const profileTitle = h('summary', null, 'Profile', this.profileTitleName, this.profileStatus, app.info.mainWindow ? this.saveBar : null);
     const profileDetails = h('details', { class: 'fh-details fh-profile-details', open: app.settings.ui.profile_section_open }, profileTitle, this.profileBody) as HTMLDetailsElement;
@@ -150,7 +153,20 @@ export class SettingsView {
     );
   }
 
+  /** Closes the titles list when the pilot clicks anywhere else. */
+  private closeTitlesOnClickAway = (e: Event): void => {
+    if (this.titlesOpen && !this.titlesRow.contains(e.target as Node)) this.setTitlesOpen(false);
+  };
+
+  private setTitlesOpen(open: boolean): void {
+    this.titlesOpen = open;
+    const box = this.titlesRow.querySelector('.fh-titlebox');
+    if (box) toggleClass(box as HTMLElement, 'open', open);
+    this.titlesRow.querySelector('.fh-titlebtn')?.setAttribute('aria-expanded', String(open));
+  }
+
   async init(): Promise<void> {
+    document.addEventListener('pointerdown', this.closeTitlesOnClickAway, true);
     await this.app.refreshMetas();
     if (this.disposed) return;
     const imp = this.app.consumeImport();
@@ -175,6 +191,7 @@ export class SettingsView {
 
   dispose(): void {
     this.disposed = true;
+    document.removeEventListener('pointerdown', this.closeTitlesOnClickAway, true);
     this.endDrag();
     if (this.dirty && this.draft) this.rememberDraft();
   }
@@ -297,6 +314,7 @@ export class SettingsView {
 
   private renderAll(): void {
     this.renderProfileBar();
+    this.renderTitles();
     this.renderTable();
     this.renderTools();
     this.renderValidation();
@@ -331,14 +349,56 @@ export class SettingsView {
       // Only the desktop app fetches profiles, and only at startup.
       app.info.mainWindow ? this.wsgStartupRow(row, sw) : null);
     this.saveAsBtn = files ? h('button', { class: 'fh-btn fh-saveas', type: 'button', disabled: !canSaveWeightMode(this.draft, this.weightMode), onclick: () => void this.saveAs() }, 'Save As...') as HTMLButtonElement : null;
-    const profile = h('div', { class: 'fh-prow' }, h('label', null, 'Profile'), shown, files ? h('button', { class: 'fh-btn fh-open', type: 'button', onclick: () => void this.openFile() }, 'Open...') : null, this.saveAsBtn, app.host.capabilities.openFolder ? h('button', { class: 'fh-btn', type: 'button', onclick: () => app.host.openProfilesFolder() }, 'Open profiles folder') : null);
+    const profile = h('div', { class: 'fh-prow' }, h('label', null, 'Profile'), shown, this.saveAsBtn, app.host.capabilities.openFolder ? h('button', { class: 'fh-btn', type: 'button', onclick: () => app.host.openProfilesFolder() }, 'Open profiles folder') : null);
     this.optionsBody.appendChild(toggles);
     if (Object.keys(app.launchUnits).length) this.optionsBody.appendChild(h('div', { class: 'fh-hint' }, 'Launch-supplied units are locked for this session. Your standalone preferences are retained.'));
     this.profileRow.appendChild(profile);
     // Outside the sections, so the instruction stays visible while they are collapsed.
     if (!this.draft) {
-      this.profileHint.appendChild(h('div', { class: 'fh-hint' }, 'No profile yet. Open a profile file to start.'));
+      this.profileHint.appendChild(h('div', { class: 'fh-hint' }, 'No profile yet. Drag a profile file onto this window to start.'));
     }
+  }
+
+  /**
+   * The simulator aircraft titles that select this profile, as a dropdown list. Each title has an x at its left to remove
+   * it, and the last row of the list adds one. Both buttons sit at the left of their rows. A title matches when the simulator's aircraft title contains it,
+   * ignoring case, so "AS 33" covers every AS 33 livery.
+   */
+  private renderTitles(): void {
+    clear(this.titlesRow);
+    const d = this.draft;
+    if (!d) return;
+    const byName = (a: string, b: string): number => a.localeCompare(b, undefined, { sensitivity: 'base' });
+    const titles = d.match.title_contains.slice().sort(byName);
+    const input = h('input', { class: 'fh-in fh-title-input', type: 'text', placeholder: 'Add aircraft to apply this profile to, e.g. AS 33', 'aria-label': 'New aircraft title' }) as HTMLInputElement;
+    const refocus = (): void => { this.titlesRow.querySelector<HTMLElement>('.fh-title-input')?.focus(); };
+    const add = (): void => {
+      const v = input.value.trim();
+      if (!v) return;
+      if (!titles.some((t) => t.toLowerCase() === v.toLowerCase())) { d.match.title_contains = [...titles, v].sort(byName); this.edited(false); }
+      this.renderTitles();
+      refocus();
+    };
+    input.onkeydown = (e: KeyboardEvent) => { if (e.key === 'Enter') { e.preventDefault(); add(); } };
+    const remove = (title: string): void => {
+      d.match.title_contains = titles.filter((t) => t !== title);
+      this.edited(false);
+      this.renderTitles();
+      refocus();
+    };
+    const items = titles.map((t) => h('li', { class: 'fh-title-item' },
+      h('button', { class: 'fh-title-remove', type: 'button', title: 'Remove', 'aria-label': 'Remove ' + t, onclick: () => remove(t) }, '\u00d7'),
+      h('span', null, t)));
+    const list = h('ul', { class: 'fh-titlelist' }, ...items,
+      h('li', { class: 'fh-title-addrow' }, h('button', { class: 'fh-btn fh-title-add', type: 'button', onclick: add }, 'Add'), input));
+    // A button, not a details/summary: this sits inside the Profile section's own details.
+    const shown = h('button', { class: 'fh-titlebtn', type: 'button', 'aria-label': 'Aircraft titles', 'aria-expanded': String(this.titlesOpen) },
+      titles.length ? titles.join(', ') : 'None');
+    const box = h('div', { class: 'fh-titlebox' + (this.titlesOpen ? ' open' : '') }, shown, list);
+    shown.onclick = () => this.setTitlesOpen(!this.titlesOpen);
+    box.onkeydown = (e: KeyboardEvent) => { if (e.key === 'Escape' && this.titlesOpen) { this.setTitlesOpen(false); shown.focus(); } };
+    const label = h('label', { title: 'Simulator aircraft titles that select this profile. A title matches when the aircraft\'s title contains it, ignoring case.' }, 'Matches aircraft');
+    this.titlesRow.appendChild(h('div', { class: 'fh-prow fh-titlesrow' }, label, box));
   }
 
   /** Dropdown of the stored profiles, like the Demo's. Null when there is nothing to choose and nothing open. */
@@ -474,14 +534,14 @@ export class SettingsView {
       h('option', { value: 'manual' }, 'Manual ballast slider'), h('option', { value: 'live' }, 'Live flying weight')) as HTMLSelectElement;
     // The DOM helper sets value before appending options; select explicitly afterwards.
     mode.value = this.weightMode;
-    const modeRow = h('div', { class: 'fh-erow' }, h('label', { class: 'fh-rowname' }, 'Weight mode'), mode);
+    const modeRow = h('div', { class: 'fh-erow fh-moderow' }, h('label', { class: 'fh-rowname fh-fieldlab' }, 'Weight mode'), mode);
     this.table.appendChild(modeRow);
     if (this.weightMode === 'live') modeRow.append(
       h('label', { class: 'fh-sub fh-weightlab' }, 'Light'),
       withUnit(this.fieldInput('weight_kg.light', formatWeightField(d.weight_kg.light, this.app.displayUnits.weight_unit), { cls: 'fh-speed', step: '1', label: 'Light flying weight (' + this.app.displayUnits.weight_unit + ')', onInput: (t) => editWeight('light', t) }), this.app.displayUnits.weight_unit, ' fh-weightbox'),
       h('label', { class: 'fh-sub' }, 'Heavy'),
       withUnit(this.fieldInput('weight_kg.heavy', formatWeightField(d.weight_kg.heavy, this.app.displayUnits.weight_unit), { cls: 'fh-speed', step: '1', label: 'Heavy flying weight (' + this.app.displayUnits.weight_unit + ')', onInput: (t) => editWeight('heavy', t) }), this.app.displayUnits.weight_unit, ' fh-weightbox'));
-    this.table.appendChild(h('div', { class: 'fh-hint' }, this.weightMode === 'live' ? 'Enter both positive loaded weights (Light below Heavy) before saving. The display uses live MSFS aircraft weight.' : 'No flying weights are required. The display uses the saved manual slider position with the No ballast and Max ballast speeds.'));
+    this.table.appendChild(h('div', { class: 'fh-hint fh-weighthint' }, this.weightMode === 'live' ? 'Enter both positive loaded weights (Light below Heavy) before saving. The display uses live MSFS aircraft weight.' : 'No flying weights are required. The display uses the saved manual slider position with the No ballast and Max ballast speeds.'));
     // Built slowest first (the profile's order), then shown fastest at the top.
     const rows: HTMLElement[] = [speedRow('Min (stall)', 'fh-minrow', null, () => d.vs_min, 'vs_min', true)];
 
@@ -670,6 +730,7 @@ export class SettingsView {
     this.undo = null;
     this.prefilled = [];
     this.edited(true);
+    this.renderTitles();
     this.renderTools();
   }
 
@@ -768,7 +829,6 @@ export class SettingsView {
       h('div', { class: 'fh-arow' }, h('label', null, 'Default ballast'), h('input', { class: 'fh-in', type: 'number', min: '0', max: '100', step: '5', value: String(Math.round(d.ballast.default_fraction * 100)), oninput: (e: Event) => { const v = numberOrNull((e.target as HTMLInputElement).value); d.ballast.default_fraction = Math.max(0, Math.min(100, v ?? 0)) / 100; this.edited(false); } }), h('span', { class: 'fh-pct' }, '%')),
       h('div', { class: 'fh-arow' }, h('label', null, 'Drag snap'), h('input', { class: 'fh-in', type: 'number', min: '0', max: '100', step: '1', value: String(Math.round(d.ballast.drag_snap * 100)), oninput: (e: Event) => { const v = numberOrNull((e.target as HTMLInputElement).value); d.ballast.drag_snap = Math.max(0, Math.min(100, v ?? 0)) / 100; this.edited(false); } }), h('span', { class: 'fh-pct' }, '%')),
       h('div', { class: 'fh-subtitle' }, 'Aircraft'),
-      text('Match aircraft title containing (comma separated)', () => d.match.title_contains.join(', '), (v) => { d.match.title_contains = v.split(',').map((x) => x.trim()).filter(Boolean); }, 'e.g. AS 33'),
       text('Notes', () => d.notes, (v) => { d.notes = v; }),
     );
     const details = h('details', { class: 'fh-details' }, h('summary', null, 'Advanced'), body);
@@ -902,11 +962,6 @@ export class SettingsView {
   }
 
   // ------------------------------------------------------------- File actions
-
-  private async openFile(): Promise<void> {
-    const text = await this.app.host.openJson();
-    if (text !== null) this.app.importText(text, 'opened file');
-  }
 
   private async saveAs(): Promise<void> {
     if (!this.draft || !canSaveWeightMode(this.draft, this.weightMode)) return;

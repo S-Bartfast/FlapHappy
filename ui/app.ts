@@ -476,9 +476,25 @@ export class App {
   private async autoSelectForTitle(title: string): Promise<void> {
     if (this.settingsView) return;
     const id = selectProfileId(this.metas, this.settings, title);
-    if (id && (!this.profile || this.profile.id !== id) && (!this.manualPick || this.settings.active_by_title[title])) {
+    if (!id) {
+      // A title nothing claims has no profile, as in PanelRuntime.refresh; never keep the previous aircraft's.
+      if (this.profile) this.clearActiveProfile();
+      return;
+    }
+    if ((!this.profile || this.profile.id !== id) && (!this.manualPick || this.settings.active_by_title[title])) {
       await this.activate(id, false);
     }
+  }
+
+  /** No profile is active: the aircraft in the simulator has none. */
+  private clearActiveProfile(): void {
+    this.profile = null;
+    this.validation = null;
+    this.resolver.reset();
+    this.smoothIas = this.smoothAgl = this.avgAgl = null;
+    this.aglAverage.reset();
+    this.smoothAt = 0;
+    this.renderAll();
   }
 
   // ---------------------------------------------------------------- Profiles

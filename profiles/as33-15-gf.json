@@ -2,7 +2,9 @@
   "schema": "flaphappy.profile/3",
   "id": "as33-15-gf",
   "match": {
-    "title_contains": []
+    "title_contains": [
+      "AS 33 Me (15m)"
+    ]
   },
   "units": "ms",
   "flaps": [
@@ -100,5 +102,5 @@
   "marker_smoothing_ms": 300,
   "bank_scaling": "off",
   "source": "user",
-  "notes": "Fetched anonymously from WSG.org catalog revision 27 on 2026-12-03 and converted by Flap Happy. Schleicher AS 33 Me 15m (GotFriends) (AS33-15-GF). VNE is WSG TAS (282 km/h); stall and transition speeds are IAS. MSFS only. Aircraft title matching is not set."
+  "notes": "Fetched anonymously from WSG.org catalog revision 27 on 2026-12-03 and converted by Flap Happy. Schleicher AS 33 Me 15m (GotFriends) (AS33-15-GF). VNE is WSG TAS (282 km/h); stall and transition speeds are IAS. MSFS only."
 }

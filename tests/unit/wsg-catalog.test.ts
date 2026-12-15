@@ -190,10 +190,10 @@ describe('WSG download and aircraft title selection', () => {
       expect(store.addMissing(fresh.missing)).toHaveLength(11);
       const assertMatch = async () => {
         const metas = await store.list();
-        expect((await store.load('js3-18-bc')).match.title_contains).toEqual([]);
+        expect((await store.load('js3-18-bc')).match.title_contains).toContain('Jonker JS3 (18m) WSG');
         expect(selectProfileId(metas, settings, 'Jonker JS3 (18m) WSG')).toBe('js3-18-bc');
         expect(selectProfileId(metas, settings, 'Jonker JS3 (18m) DIAMONDS')).toBe('js3-18-bc');
-        expect(selectProfileId(metas, settings, 'JS3-18-MD')).toBe('js3-18-md');
+        expect(selectProfileId(metas, settings, 'JS3-18-MD')).toBeNull(); // no confirmed title for that variant yet
       };
       await assertMatch();
       const repeated = await findWsgChanges(folder, mockFetch());
@@ -211,7 +211,7 @@ describe('WSG download and aircraft title selection', () => {
       const current = await store.load('js3-18-bc');
       const after = applyWsgData(current, update.changed[0].converted.profile);
       expect(after.id).toBe(current.id);
-      expect(after.match.title_contains).toEqual([]);
+      expect(after.match.title_contains).toEqual(current.match.title_contains);
       await store.save(after);
       await assertMatch();
       const final = await findWsgChanges(folder,mockFetch(changedCatalog));

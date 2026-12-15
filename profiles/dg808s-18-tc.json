@@ -2,7 +2,9 @@
   "schema": "flaphappy.profile/3",
   "id": "dg808s-18-tc",
   "match": {
-    "title_contains": []
+    "title_contains": [
+      "DG808S"
+    ]
   },
   "units": "ms",
   "flaps": [
@@ -91,5 +93,5 @@
   "marker_smoothing_ms": 300,
   "bank_scaling": "off",
   "source": "user",
-  "notes": "Fetched anonymously from WSG.org catalog revision 27 on 2026-12-03 and converted by Flap Happy. DG Flugzeugbau DG-808S 18m (Touching Cloud) (DG808S-18-TC). VNE is WSG TAS (282 km/h); stall and transition speeds are IAS. MSFS only. Aircraft title matching is not set."
+  "notes": "Fetched anonymously from WSG.org catalog revision 27 on 2026-12-03 and converted by Flap Happy. DG Flugzeugbau DG-808S 18m (Touching Cloud) (DG808S-18-TC). VNE is WSG TAS (282 km/h); stall and transition speeds are IAS. MSFS only."
 }

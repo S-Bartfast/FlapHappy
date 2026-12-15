@@ -2,7 +2,9 @@
   "schema": "flaphappy.profile/3",
   "id": "s12g-gf",
   "match": {
-    "title_contains": []
+    "title_contains": [
+      "S12-G:"
+    ]
   },
   "units": "ms",
   "flaps": [
@@ -83,5 +85,5 @@
   "marker_smoothing_ms": 300,
   "bank_scaling": "off",
   "source": "user",
-  "notes": "Fetched anonymously from WSG.org catalog revision 27 on 2026-12-03 and converted by Flap Happy. Stemme S12-G 25m (GotFriends) (S12G-GF). VNE is WSG TAS (282 km/h); stall and transition speeds are IAS. MSFS only. Aircraft title matching is not set."
+  "notes": "Fetched anonymously from WSG.org catalog revision 27 on 2026-12-03 and converted by Flap Happy. Stemme S12-G 25m (GotFriends) (S12G-GF). VNE is WSG TAS (282 km/h); stall and transition speeds are IAS. MSFS only."
 }

@@ -1,4 +1,5 @@
 import type { DataSource, SimSample } from '../../core/sim';
+import { DEMO_AIRCRAFT_TITLE } from '../../core/select';
 import { emptySample } from '../../core/sim';
 import { FT_TO_M, STANDARD_SEA_LEVEL_DENSITY_KG_M3 } from '../../core/units';
 
@@ -55,7 +56,7 @@ export function defaultControls(): SimControls {
     flapIndex: 0,
     flapCount: 8,
     fault: 'none',
-    title: 'Simulated glider',
+    title: DEMO_AIRCRAFT_TITLE,
   };
 }
 
