@@ -12,7 +12,7 @@ import { usesManualBallast } from '../core/weight';
 
 /** Main-process session for both panels. It does not depend on a renderer. */
 export class PanelRuntime {
-  private state: CockpitState = { ready: false, profile: null, sample: null, receivedAt: 0, ballast: 0, units: 'kt', height:'ft', agl:defaultSettings().agl, zoom: 1, showBallast:true,showAgl:true,showTransitions:false,showWind:true,barShading:true };
+  private state: CockpitState = { ready: false, profile: null, sample: null, receivedAt: 0, ballast: 0, units: 'kt', height:'ft', agl:defaultSettings().agl, showBallast:true,showAgl:true,showTransitions:false,showWind:true,barShading:true };
   private title: string | null = null;
   private generation = 0;
   private sessionRevision = 0;
@@ -118,8 +118,8 @@ export class PanelRuntime {
 
   private applyDisplayPreferences(): void {
     const s = { ...this.preferences, ...this.launchUnits };
-    this.state = { ...this.state, units: s.units, weightUnit: s.weight_unit, height: s.height, windUnit: s.wind_unit, agl: s.agl, zoom: s.ui.zoom,
-      showBallast: s.ui.show_ballast, showAgl: s.ui.show_agl, simpleFlap: s.ui.simple_flap, groupHiddenFlapLabels: s.ui.group_hidden_flap_labels, showAllFlapTransitions: s.ui.show_all_flap_transitions, highlightRecommended: s.ui.highlight_recommended, autoHideExternal: s.ui.auto_hide_external, showTransitions: s.ui.show_transitions,
+    this.state = { ...this.state, units: s.units, weightUnit: s.weight_unit, height: s.height, windUnit: s.wind_unit, agl: s.agl,
+      showBallast: s.ui.show_ballast, showAgl: s.ui.show_agl, simpleFlap: s.ui.simple_flap, groupHiddenFlapLabels: s.ui.group_hidden_flap_labels, showAllFlapTransitions: s.ui.show_all_flap_transitions, highlightRecommended: s.ui.highlight_recommended, autoHideExternal: s.ui.auto_hide_external, opacity: s.ui.opacity, panelBackground: s.ui.panel_background, showTransitions: s.ui.show_transitions,
       showWind: s.ui.show_wind, showTasExtension: s.ui.show_tas_extension, vneRibbonScale: s.ui.vne_ribbon_scale, barShading: s.ui.bar_shading };
   }
 

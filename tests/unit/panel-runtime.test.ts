@@ -91,12 +91,12 @@ describe('main-process panel session', () => {
       const stale = await runtime.settings();
       stale.last_profile_id=next.id; // deferred renderer snapshot must not change selection
       for(let i=1;i<=20;i++){
-        const settings = {...stale,ui:{...stale.ui,zoom:1+i/20,opacity:1-i/40}};
+        const settings = {...stale,ui:{...stale.ui,opacity:1-i/40}};
         await runtime.updateSettings(settings,false);
         await runtime.setBallast(i/20, profile.id);
         await vi.advanceTimersByTimeAsync(10);
       }
-      expect(runtime.getState()).toMatchObject({profile:{id:profile.id},zoom:2,ballast:1});
+      expect(runtime.getState()).toMatchObject({profile:{id:profile.id},opacity:0.5,ballast:1});
       expect((await runtime.settings()).ui.opacity).toBe(0.5);
       expect(writes).not.toHaveBeenCalled();
       expect(lists).not.toHaveBeenCalled();
@@ -105,15 +105,15 @@ describe('main-process panel session', () => {
       expect(writes).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(1);
       expect(writes).toHaveBeenCalledTimes(1);
-      expect(await store.getSettings()).toMatchObject({last_profile_id:profile.id,ui:{zoom:2,opacity:0.5},ballast_by_profile:{fixture:1}});
+      expect(await store.getSettings()).toMatchObject({last_profile_id:profile.id,ui:{opacity:0.5},ballast_by_profile:{fixture:1}});
 
       const edited=await runtime.settings();
-      edited.ui.zoom=1.4;
+      edited.ui.opacity=0.4;
       await runtime.updateSettings(edited,false);
       expect(writes).toHaveBeenCalledTimes(1);
       await runtime.flush();
       expect(writes).toHaveBeenCalledTimes(2);
-      expect((await store.getSettings()).ui.zoom).toBe(1.4);
+      expect((await store.getSettings()).ui.opacity).toBe(0.4);
       await vi.advanceTimersByTimeAsync(1000);
       expect(writes).toHaveBeenCalledTimes(2);
       expect(lists).not.toHaveBeenCalled();
@@ -166,11 +166,11 @@ describe('main-process panel session', () => {
     }).mockImplementationOnce(async s=>{
       startedSecond();await secondGate;await save(s);
     });
-    const first=await runtime.settings();first.ui.zoom=1.2;
+    const first=await runtime.settings();first.ui.opacity=0.8;
     await runtime.updateSettings(first,false);
     const closing=runtime.flush();
     await begin;
-    const last=await runtime.settings();last.ui.zoom=1.7;
+    const last=await runtime.settings();last.ui.opacity=0.6;
     await runtime.updateSettings(last,false);
     const secondFlush=runtime.flush();
     let finished=false;void closing.then(()=>{finished=true;});
@@ -180,7 +180,7 @@ describe('main-process panel session', () => {
     releaseSecond();
     await Promise.all([closing,secondFlush]);
     expect(writes).toHaveBeenCalledTimes(2);
-    expect((await store.getSettings()).ui.zoom).toBe(1.7);
+    expect((await store.getSettings()).ui.opacity).toBe(0.6);
   });
 
   it('publishes one active profile and preserves the last valid version of the profile across invalid edits', async () => {

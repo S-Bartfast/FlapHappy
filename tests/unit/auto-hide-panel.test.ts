@@ -7,7 +7,7 @@ function harness(){
  let camera:unknown=2,ready=true,failCamera=false,ctor:any;
  const classes=new Set<string>(),events=new Map<string,()=>void>(),timers=new Map<number,{fn:()=>void,ms:number}>();let next=1;
  const ui={classList:{toggle:(name:string,on:boolean)=>on?classes.add(name):classes.delete(name),remove:(name:string)=>classes.delete(name)},addEventListener:(name:string,fn:()=>void)=>events.set(name,fn),removeEventListener:(name:string)=>events.delete(name)};
- const frame={src:''},note={style:{display:''}};const requests:any[]=[];
+ const frame={src:'',style:{opacity:''}},note={style:{display:''}};const requests:any[]=[];
  class MockXhr {url='';status=0;responseText='';readyState=0;onreadystatechange?:()=>void;onerror?:()=>void;ontimeout?:()=>void;timeout=0;open(_m:string,url:string){this.url=url;} send(){requests.push(this);} abort(){this.status=0;this.readyState=4;this.onreadystatechange?.();} reply(status:number,body:string){this.status=status;this.responseText=body;this.readyState=4;this.onreadystatechange?.();}}
  class TemplateElement{connectedCallback(){}disconnectedCallback(){}querySelector(){return ui;}}
  const ctx=vm.createContext({TemplateElement,XMLHttpRequest:MockXhr,window:{SimVar:{IsReady:()=>ready,GetSimVarValue: (name:string,units:string)=>{expect([name,units]).toEqual(['CAMERA STATE','Enum']);if(failCamera)throw Error('unavailable');return camera;}},customElements:{define:(_name:string,c:any)=>ctor=c}},document:{getElementById:(id:string)=>id==='FlapHappyFrame'?frame:note,body:{classList:{add:()=>{}}}},checkAutoload:()=>{},setTimeout:(fn:()=>void,ms:number)=>{const id=next++;timers.set(id,{fn,ms});return id;},clearTimeout:(id:number)=>timers.delete(id),setInterval:(fn:()=>void,ms:number)=>{const id=next++;timers.set(id,{fn,ms});return id;},clearInterval:(id:number)=>timers.delete(id)});
@@ -17,6 +17,12 @@ function harness(){
  return {ctx,panel,ui,frame,note,events,timers,tick,preference,requests,hidden:()=>classes.has('fh-external-hidden'),dragAnywhere:()=>classes.has('fh-drag-anywhere'),camera:(v:unknown)=>{camera=v;tick(200);},cameraReady:(v:boolean)=>{ready=v;tick(200);},cameraFault:(v:boolean)=>{failCamera=v;tick(200);},activate:()=>events.get('panelActive')!(),deactivate:()=>events.get('panelInactive')!()};
 }
 describe('in-sim camera visibility',()=>{
+ it('keeps the in-sim display background by default and persists only an explicit off',()=>{
+  expect(defaultSettings().ui.panel_background).toBe(true);
+  expect(normalizeSettings({schema:'flaphappy.settings/1',ui:{}}).ui.panel_background).toBe(true);
+  expect(normalizeSettings({schema:'flaphappy.settings/1',ui:{panel_background:false}}).ui.panel_background).toBe(false);
+  expect(normalizeSettings({schema:'flaphappy.settings/1',ui:{panel_background:'no'}}).ui.panel_background).toBe(true);
+ });
  it('defaults off and persists only explicit true preferences',()=>{
   expect(defaultSettings().ui.auto_hide_external).toBe(false);
   expect(normalizeSettings({schema:'flaphappy.settings/1',ui:{}}).ui.auto_hide_external).toBe(false);
@@ -37,6 +43,14 @@ describe('in-sim camera visibility',()=>{
   h.tick(1000);h.preference().reply(200,'{"autoHideExternal":true}');expect(h.dragAnywhere()).toBe(false);
   h.tick(1000);h.preference().reply(200,'{"manualBallast":false}');expect(h.dragAnywhere()).toBe(true);
   h.deactivate();expect(h.dragAnywhere()).toBe(false);
+ });
+ it('applies the app opacity to the in-sim display and clears it when inactive',()=>{
+  const h=harness();h.activate();expect(h.frame.style.opacity).toBe('');
+  h.preference().reply(200,'{"opacity":0.5}');expect(h.frame.style.opacity).toBe('0.5');
+  h.tick(1000);h.preference().reply(503,'');expect(h.frame.style.opacity).toBe('0.5');
+  h.tick(1000);h.preference().reply(200,'{"opacity":1}');expect(h.frame.style.opacity).toBe('');
+  h.tick(1000);h.preference().reply(200,'{"opacity":0.05}');expect(h.frame.style.opacity).toBe('');
+  h.tick(1000);h.preference().reply(200,'{"opacity":0.4}');h.deactivate();expect(h.frame.style.opacity).toBe('');
  });
  it('retains explicit On through request failures, restores cockpit and unknown views, and honors Off',()=>{
   const h=harness();h.camera(3);h.activate();expect(h.hidden()).toBe(false);

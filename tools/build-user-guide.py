@@ -137,7 +137,6 @@ add("13-advanced.png",
 add("14-window-app.png",
     (14,40,380,29,"Always on top","Keep the external ribbon above the simulator window."),
     (14,69,542,28,"Opacity","Change the transparency of the external window."),
-    (14,97,542,28,"Zoom","Scale the panel content."),
     (14,129,388,42,"Demo mode","Use simulated data rather than live MSFS telemetry."),
     (14,174,416,27,"Auto-hide","Hide only the in-sim panel in recognized external camera views."))
 

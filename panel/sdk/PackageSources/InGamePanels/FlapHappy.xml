@@ -13,6 +13,7 @@
     defaultHeight="28"
     defaultTop="8"
     defaultRight="8"
-    buttonVisible="true">
+    buttonVisible="true"
+    noBackground="true">
   </InGamePanels.InGamePanelDefinition>
 </SimBase.Document>

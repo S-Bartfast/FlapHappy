@@ -25,13 +25,16 @@ export interface CockpitState {
   weightUnit?: 'kg' | 'lb';
   /** AGL bar ends and the green band, in feet. */
   agl: { bottom_m: number; top_m: number; low_m: number; high_m: number };
-  zoom: number;
   showBallast: boolean;
   showAgl: boolean;
   /** Missing on an older desktop app means ordinary ribbon mode. */
   simpleFlap?: boolean;
   /** Optional for older apps; applied by the in-sim toolbar wrapper only. */
   autoHideExternal?:boolean;
+  /** Missing on older apps means the dark card is drawn. */
+  panelBackground?:boolean;
+  /** Panel opacity 0.1-1; the in-sim toolbar wrapper applies it too. */
+  opacity?:number;
   groupHiddenFlapLabels?: boolean;
   showAllFlapTransitions?: boolean;
   showTransitions: boolean;

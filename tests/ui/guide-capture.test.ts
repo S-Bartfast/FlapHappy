@@ -22,7 +22,7 @@ it.skipIf(!enabled)('captures the actual shared ribbon for the illustrated user 
     totalWeightKg: 550, flapIndex: 4, flapCount: 8, aircraftTitle: 'AS 33 Me 18m (guide demo)'});
   const base: CockpitState = {ready:true, profile, sample:baseSample, receivedAt:Date.now(),ballast:0.5,
     units:'kt',windUnit:'kt',height:'ft',weightUnit:'kg',agl:{bottom_m:0,top_m:365.76,low_m:121.92,high_m:243.84},
-    zoom:1,showBallast:true,showAgl:true,showWind:true,showTransitions:true,
+    showBallast:true,showAgl:true,showWind:true,showTransitions:true,
     highlightRecommended:true,groupHiddenFlapLabels:false,barShading:true,vneRibbonScale:'dynamic'};
   const capture=async(name:string, changes:Partial<CockpitState>, flight:Partial<typeof baseSample>={})=>{
     const page=await env.browser.newPage({viewport:{width:1040,height:500},deviceScaleFactor:1});

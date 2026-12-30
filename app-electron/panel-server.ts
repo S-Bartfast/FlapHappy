@@ -40,11 +40,11 @@ export function startPanelServer(opts: {
     }
     if (req.method === 'GET' && url.pathname === '/panel-settings') {
       const state=opts.getState();
-      json(res,200,{autoHideExternal:typeof state?.autoHideExternal==='boolean'?state.autoHideExternal:null, manualBallast: state?.ready && state.profile ? usesManualBallast(state.profile) && state.showBallast !== false : null});
+      json(res,200,{opacity:typeof state?.opacity==='number'?state.opacity:null, autoHideExternal:typeof state?.autoHideExternal==='boolean'?state.autoHideExternal:null, manualBallast: state?.ready && state.profile ? usesManualBallast(state.profile) && state.showBallast !== false : null});
       return;
     }
     if (req.method === 'GET' && url.pathname === '/api/state') {
-      json(res, 200, opts.getState() ?? { ready: false, profile: null, sample: null, receivedAt: 0, ballast: 0, units: 'kt', zoom: 1 });
+      json(res, 200, opts.getState() ?? { ready: false, profile: null, sample: null, receivedAt: 0, ballast: 0, units: 'kt' });
       return;
     }
     if (req.method === 'POST' && url.pathname === '/api/ballast') {

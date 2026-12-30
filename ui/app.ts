@@ -691,12 +691,6 @@ export class App {
     this.persistSoon();
   }
 
-  setZoom(z: number): void {
-    this.settings.ui.zoom = z;
-    this.persistSoon();
-    this.renderAll();
-  }
-
   setAlwaysOnTop(on: boolean): void {
     this.settings.ui.always_on_top = on;
     this.deps.host.setAlwaysOnTop(on);
@@ -712,6 +706,11 @@ export class App {
 
   setAutoHideExternal(on: boolean): void {
     this.settings.ui.auto_hide_external = on;
+    this.persistSoon();
+  }
+
+  setPanelBackground(on: boolean): void {
+    this.settings.ui.panel_background = on;
     this.persistSoon();
   }
 
@@ -888,7 +887,7 @@ export class App {
     const model = this.pauseDisplay.render(this.lastSample, this.profile, this.buildModelFor(this.profile, this.validation));
     this.lastModel = model;
     this.slider?.render(this.profile, model.weight, this.ballast, this.displayUnits.weight_unit, model.frozen);
-    this.strip?.render(model, { profile: this.profile, zoom: this.settings.ui.zoom, showBallast: this.settings.ui.show_ballast, showAgl: this.settings.ui.show_agl, simpleFlap: this.settings.ui.simple_flap, highlightRecommended: this.settings.ui.highlight_recommended, showTransitions: this.settings.ui.show_transitions, showWind: this.settings.ui.show_wind, showTas: this.settings.ui.show_tas_extension, barShading: this.settings.ui.bar_shading });
+    this.strip?.render(model, { profile: this.profile, showBallast: this.settings.ui.show_ballast, showAgl: this.settings.ui.show_agl, simpleFlap: this.settings.ui.simple_flap, highlightRecommended: this.settings.ui.highlight_recommended, showTransitions: this.settings.ui.show_transitions, showWind: this.settings.ui.show_wind, showTas: this.settings.ui.show_tas_extension, barShading: this.settings.ui.bar_shading });
     setText(this.titleEl, this.profile ? profileLabel(this.profile.id) : 'Flap Happy');
     const bits: string[] = [];
     if (model.statusText) bits.push(model.statusText);

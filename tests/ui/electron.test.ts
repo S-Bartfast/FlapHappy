@@ -205,7 +205,7 @@ describe.skipIf(!canRun)('visible control window and optional external panel', (
       await update.click();await update.waitFor({state:'hidden'});
       await page.waitForFunction(()=>document.querySelector('.fh-panel-install')?.textContent?.includes('Up to date'));
       const newVersion=JSON.parse(fs.readFileSync(path.join(bundle,'manifest.json'),'utf8')).package_version;
-      expect(newVersion).toBe('1.0.2');
+      expect(newVersion).toBe('1.0.3');
       expect(JSON.parse(fs.readFileSync(path.join(target,'manifest.json'),'utf8')).package_version).toBe(newVersion);
       for(const file of [wrapper,'html_ui/InGamePanels/FlapHappy/FlapHappy.html','html_ui/InGamePanels/FlapHappy/FlapHappy.css','InGamePanels/FlapHappy.spb'])
         expect(fs.readFileSync(path.join(target,file))).toEqual(fs.readFileSync(path.join(bundle,file)));
@@ -667,27 +667,26 @@ describe.skipIf(!canRun)('visible control window and optional external panel', (
       const range=(name:string)=>page.locator('.fh-arow').filter({hasText:name}).locator('input[type=range]');
       const drag=async()=>page.evaluate(()=>{
         const inputs=Array.from(document.querySelectorAll<HTMLInputElement>('.fh-appbox input[type=range]'));
-        if(inputs.length!==2)throw Error('expected opacity and zoom controls');
+        if(inputs.length!==1)throw Error('expected the opacity control');
         for(let i=0;i<10;i++){
           inputs[0].value=String(0.5+i*0.05);inputs[0].dispatchEvent(new Event('input',{bubbles:true}));
-          inputs[1].value=String(0.6+i*0.1);inputs[1].dispatchEvent(new Event('input',{bubbles:true}));
         }
       });
       await drag();
-      await waitUntil(async()=> (await getFeed()).zoom===1.5,'immediate panel zoom');
+      await waitUntil(async()=> (await getFeed()).opacity===0.95,'immediate panel opacity');
       expect(fs.readFileSync(settingsPath,'utf8')).toBe(originalSettings);
       await closeSettings(page); // flush pending settings without Save
-      await waitUntil(()=>settingsOnDisk(ud).ui.zoom===1.5,'editor close persists display settings');
+      await waitUntil(()=>settingsOnDisk(ud).ui.opacity===0.95,'editor close persists display settings');
       expect(settingsOnDisk(ud).ui.opacity).toBe(0.95);
       await openSettings(page);await page.getByText('Window and app',{exact:true}).click();
-      await range('Zoom').evaluate((input:HTMLInputElement)=>{input.value='1.8';input.dispatchEvent(new Event('input',{bubbles:true}));});
+      await range('Panel opacity').evaluate((input:HTMLInputElement)=>{input.value='0.6';input.dispatchEvent(new Event('input',{bubbles:true}));});
       const process=app.process();
       await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().find(w=>w.getTitle()==='Flap Happy')!.close());
       await waitUntil(()=>process.exitCode!==null,'native close flush');
-      expect(settingsOnDisk(ud).ui.zoom).toBe(1.8);
+      expect(settingsOnDisk(ud).ui.opacity).toBe(0.6);
       session=await launch(ud);({app,page}=session);
       await page.getByText('Window and app',{exact:true}).click();
-      expect(await range('Zoom').inputValue()).toBe('1.8');
+      expect(await range('Panel opacity').inputValue()).toBe('0.6');
     }finally{await session.app.close().catch(()=>{});fs.rmSync(ud,{recursive:true,force:true});}
   });
 

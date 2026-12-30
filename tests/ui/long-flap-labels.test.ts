@@ -42,8 +42,7 @@ it('keeps the real Partial label readable in the editor, ribbon and Simple mode 
   await cockpit.route('**/api/state', r => r.fulfill({
     status: 200, contentType:'application/json', body: JSON.stringify({
       ready:true, profile:p, sample:sample({ totalWeightKg:400, flapCount:3, flapIndex:1, iasKt:60 }),
-      receivedAt:Date.now(), ballast:0, units:'kt', height:'ft', agl:defaultSettings().agl, zoom:1,
-      groupHiddenFlapLabels:grouped, simpleFlap:simple
+      receivedAt:Date.now(), ballast:0, units:'kt', height:'ft', agl:defaultSettings().agl, groupHiddenFlapLabels:grouped, simpleFlap:simple
     })
   }));
   await cockpit.goto(env.url+'panel.html');

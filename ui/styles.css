@@ -178,6 +178,10 @@ button, input, select { font-family: inherit; font-size: 14px; }
 .fh-units .fh-unitbtn:first-child { border-radius: 6px 0 0 6px; }
 .fh-units .fh-unitbtn:last-child { border-radius: 0 6px 6px 0; margin-left: -1px; }
 .fh-unitbtn.on { background: #2f8fd8; border-color: #2f8fd8; color: #fff; }
+.fh-segbtn { margin-left: 0; padding: 4px 10px; border-radius: 0; }
+.fh-units .fh-segbtn:first-child { border-radius: 6px 0 0 6px; }
+.fh-units .fh-segbtn:last-child { border-radius: 0 6px 6px 0; margin-left: -1px; }
+.fh-segbtn.on { background: #2f8fd8; border-color: #2f8fd8; color: #fff; }
 .fh-select, .fh-in { background: #131a24; color: #e8eef6; border: 1px solid #3a475a; border-radius: 5px; padding: 5px 7px; }
 .fh-select { min-width: 90px; }
 .fh-profilename { font-weight: 600; }
