@@ -12,7 +12,7 @@ it('keeps IAS, weight and AGL geometry stable across divider and label changes a
  const d=await env.newPage('?seed=demo',{width:780,height:900});
  let p=full,group=false,ticks=false,density=1.225;
  const c=await env.browser.newPage({viewport:{width:780,height:500}});
- await c.route('**/api/state',r=>r.fulfill({status:200,contentType:'application/json',body:JSON.stringify({ready:true,profile:p,sample:sample({totalWeightKg:400,flapCount:8,flapIndex:0,iasKt:80,aglFt:600,airDensityKgM3:density,tasKt:80/Math.sqrt(density/1.225)}),receivedAt:Date.now(),ballast:0,units:'kt',height:'ft',agl:defaultSettings().agl,zoom:1,showTransitions:ticks,groupHiddenFlapLabels:group,showBallast:true,showAgl:true})}));
+ await c.route('**/api/state',r=>r.fulfill({status:200,contentType:'application/json',body:JSON.stringify({ready:true,profile:p,sample:sample({totalWeightKg:400,flapCount:8,flapIndex:0,iasKt:80,aglFt:600,airDensityKgM3:density,tasKt:80/Math.sqrt(density/1.225)}),receivedAt:Date.now(),ballast:0,units:'kt',height:'ft',agl:defaultSettings().agl,showTransitions:ticks,groupHiddenFlapLabels:group,showBallast:true,showAgl:true})}));
  await c.goto(env.url+'panel.html');
  const hosts=[[d,'.fh-display '],[c,'']] as const;
  async function apply(profile:typeof full,groupLabels:boolean,showTicks:boolean){

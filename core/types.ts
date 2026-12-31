@@ -117,7 +117,6 @@ export interface Settings {
     compact: boolean;
     always_on_top: boolean;
     opacity: number;
-    zoom: number;
     demo_mode: boolean;
     external_panel_on_launch: boolean;
     /** Disclosure state in the desktop editor; not a profile or panel preference. */
@@ -133,6 +132,8 @@ export interface Settings {
     simple_flap: boolean;
     /** Hide only the in-sim toolbar panel in recognized external camera views. */
     auto_hide_external: boolean;
+    /** Dark card behind the in-sim display. Off leaves only bars and text, which MSFS does not blur behind. */
+    panel_background: boolean;
     /** The transition speeds under the flap row. */
     show_transitions: boolean;
     group_hidden_flap_labels: boolean;

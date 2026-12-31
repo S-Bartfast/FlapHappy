@@ -350,7 +350,7 @@ function registerIpc(): void {
     if (external) external.setAlwaysOnTop(!!on, on ? 'screen-saver' : 'normal');
   });
   ipcMain.handle('host:setOpacity', (_e, o: number) => {
-    if (external) external.setOpacity(Math.max(0.3, Math.min(1, o)));
+    if (external) external.setOpacity(Math.max(0.1, Math.min(1, o)));
   });
   ipcMain.handle('host:setCompact', () => { /* retained legacy bridge command; main stays framed */ });
   ipcMain.handle('host:getExternalPanel', () => !!external && !external.isDestroyed());

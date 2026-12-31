@@ -20,7 +20,7 @@ it('draws just the limit and completed IAS overflow, with a separate raw TAS cue
  const page=await env.browser.newPage({viewport:{width:350,height:500}});
  await page.route('**/api/state',r=>{
   responseCount++;
-  return r.fulfill({status:200,contentType:'application/json',body:JSON.stringify({ready:true,profile,sample:current,receivedAt:Date.now()-(fresh?0:3000),ballast:0,units,vneRibbonScale:scale,height:'ft',agl:defaultSettings().agl,zoom:1,showTransitions:true,simpleFlap:simple})});
+  return r.fulfill({status:200,contentType:'application/json',body:JSON.stringify({ready:true,profile,sample:current,receivedAt:Date.now()-(fresh?0:3000),ballast:0,units,vneRibbonScale:scale,height:'ft',agl:defaultSettings().agl,showTransitions:true,simpleFlap:simple})});
  });
  const marker=page.locator('.fh-vne-marker'), overflow=page.locator('.fh-vne-fill');
  const cue=page.locator('.fh-panel.tas-exceeded'), status=page.locator('.fh-vne-status');

@@ -187,8 +187,8 @@ the visual response of IAS and AGL markers, not the raw IAS used for flap sugges
 
 ![Advanced settings: smoothing, shading, AGL range and green band](13-advanced.png)
 
-Under **Window and app**, adjust display zoom, external panel opacity and
-always-on-top, Demo mode and auto-hide in external simulator views. Configure
+Under **Window and app**, adjust panel opacity (external ribbon and in-sim panel) and
+always-on-top, the in-sim panel background (Dark or Transparent), Demo mode and auto-hide in external simulator views. Configure
 the in-sim panel install destination here (Default Community or Custom folder).
 Use the In-sim panel card in the main window for enable, disable and update.
 

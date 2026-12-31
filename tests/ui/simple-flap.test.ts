@@ -98,8 +98,7 @@ describe('simple flap indicator', () => {
       status: failure ? 503 : 200,
       contentType: 'application/json',
       body: JSON.stringify({ ready: true, profile: p, sample: sample({ flapIndex: 2, flapCount: 6, iasKt, connected: link }),
-        receivedAt: Date.now(), ballast: 0, units: 'kt', height: 'ft', agl: defaultSettings().agl, zoom: 1,
-        simpleFlap, showBallast: false, showAgl: true, showTransitions: true, showWind: true, barShading: true }),
+        receivedAt: Date.now(), ballast: 0, units: 'kt', height: 'ft', agl: defaultSettings().agl, simpleFlap, showBallast: false, showAgl: true, showTransitions: true, showWind: true, barShading: true }),
     }));
     await page.goto(env.url + 'panel.html');
     await page.waitForTimeout(400);

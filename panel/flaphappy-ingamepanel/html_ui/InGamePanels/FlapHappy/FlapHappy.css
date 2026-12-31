@@ -57,7 +57,7 @@ ingame-ui#FlapHappyPanel ingame-ui-header .action-list {
   height: 100%;
   min-height: 0;
   border: 0;
-  background: #0b0e13;
+  background: transparent;
 }
 #FlapHappyNote {
   position: absolute;
@@ -86,4 +86,22 @@ ingame-ui#FlapHappyPanel .ingameUiWrapper {
 ingame-ui#FlapHappyPanel.fh-external-hidden {
   visibility: hidden !important;
   pointer-events: none !important;
+}
+
+/* The panel is declared noBackground in FlapHappy.xml. MSFS blurs the scene behind any
+   translucent pixel, so keep the toolbar frame itself fully transparent. */
+ingame-ui#FlapHappyPanel,
+ingame-ui#FlapHappyPanel .ingameUiContent,
+ingame-ui#FlapHappyPanel .ingameUiWrapper {
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+/* The window can be larger than the display and is otherwise invisible. Outline its edge
+   while the pointer is over it or it is being moved or resized. The outline is not faded. */
+ingame-ui#FlapHappyPanel:hover,
+ingame-ui#FlapHappyPanel.Dragging,
+ingame-ui#FlapHappyPanel.Resizing {
+  outline: 1px solid rgba(255, 255, 255, 0.55);
+  outline-offset: -1px;
 }

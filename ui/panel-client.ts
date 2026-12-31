@@ -145,7 +145,7 @@ function paint(state: CockpitState): void {
     vneRibbonScale: state.vneRibbonScale,
   }));
   slider.render(profile, model.weight, { f: typeof f === 'number' && isFinite(f) ? Math.max(0, Math.min(1, f)) : profile.ballast.default_fraction, unconfirmed: false, restored: false }, state.weightUnit === 'lb' ? 'lb' : 'kg', model.frozen);
-  strip.render(model, { profile, zoom: state.zoom, showBallast: state.showBallast !== false, showAgl: state.showAgl !== false, simpleFlap: state.simpleFlap === true, highlightRecommended: state.highlightRecommended === true, showTransitions: state.showTransitions === true, showWind: state.showWind !== false, showTas: state.showTasExtension === true, barShading: state.barShading !== false });
+  strip.render(model, { profile, showBallast: state.showBallast !== false, showAgl: state.showAgl !== false, simpleFlap: state.simpleFlap === true, highlightRecommended: state.highlightRecommended === true, showTransitions: state.showTransitions === true, showWind: state.showWind !== false, showTas: state.showTasExtension === true, barShading: state.barShading !== false });
 }
 
 function aglFromState(state: CockpitState): AglScale | undefined {
@@ -157,6 +157,23 @@ function aglFromState(state: CockpitState): AglScale | undefined {
 
 let latest: CockpitState | null = null;
 
+/**
+ * In the sim (?sim=1) the page is always transparent. With the background setting off the card and
+ * bar tracks are transparent too: MSFS blurs the scene behind any translucent pixel, so a faded dark
+ * card looks frosted.
+ */
+const inSim = /[?&]sim=1(&|$)/.test(location.search);
+const bgStyle = document.createElement('style');
+let simBackground: boolean | null = null;
+function applySimBackground(on: boolean): void {
+  if (!inSim || on === simBackground) return;
+  simBackground = on;
+  if (!bgStyle.parentNode) document.getElementsByTagName('head')[0].appendChild(bgStyle);
+  bgStyle.textContent = on ? 'html,body{background:transparent !important;}'
+    : 'html,body,.fh-panel,.fh-track,.fh-agltrack,.fh-cells{background:transparent !important;}';
+}
+applySimBackground(true);
+
 function poll(): void {
   xhr('GET', '/api/state', null, (status, text) => {
     let next: CockpitState | null = null;
@@ -167,7 +184,7 @@ function poll(): void {
         next = null;
       }
     }
-    if (next) latest = next;
+    if (next) { latest = next; applySimBackground(next.panelBackground !== false); }
     else if (latest) {
       latest = null;
       unavailable();

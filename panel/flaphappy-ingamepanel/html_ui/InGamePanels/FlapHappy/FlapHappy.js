@@ -57,7 +57,7 @@ function fhConnect(panel) {
                 fhNote(panel, false);
                 if (!panel._fhLoaded) {
                     panel._fhLoaded = true;
-                    panel.iframeElement.src = 'http://127.0.0.1:' + FH_PORT + '/panel.html?t=' + Date.now();
+                    panel.iframeElement.src = 'http://127.0.0.1:' + FH_PORT + '/panel.html?sim=1&t=' + Date.now();
                 }
                 return;
             }
@@ -111,12 +111,21 @@ function fhReadPanelSettings(panel, generation) {
             // An unavailable app does not cancel an explicit preference. Camera
             // checks remain independent, so cockpit return still restores it.
             var dragAnywhere = false;
+            var opacity = panel._fhOpacity;
             if (xhr.status === 200) try {
                 var payload = JSON.parse(xhr.responseText);
                 if (typeof payload.autoHideExternal === 'boolean') panel._fhAutoHide = payload.autoHideExternal;
                 dragAnywhere = payload.manualBallast === false;
+                if (typeof payload.opacity === 'number' && payload.opacity >= 0.1 && payload.opacity <= 1) opacity = payload.opacity;
             } catch (e) { }
-            if (panel.ingameUi) panel.ingameUi.classList.toggle('fh-drag-anywhere', dragAnywhere);
+            panel._fhOpacity = opacity;
+            if (panel.ingameUi) {
+                panel.ingameUi.classList.toggle('fh-drag-anywhere', dragAnywhere);
+            }
+            // Fade only the display so the window outline (see the CSS) stays findable.
+            if (panel.iframeElement) {
+                panel.iframeElement.style.opacity = typeof opacity === 'number' && opacity < 1 ? String(opacity) : '';
+            }
             fhCameraVisibility(panel);
         };
         xhr.open('GET', 'http://127.0.0.1:' + FH_PORT + '/panel-settings', true);
@@ -143,6 +152,7 @@ function fhStopCamera(panel) {
     panel._fhSettingsRequest = null;
     if (request) try { request.abort(); } catch (e) { }
     if (panel.ingameUi) { panel.ingameUi.classList.remove('fh-external-hidden'); panel.ingameUi.classList.remove('fh-drag-anywhere'); }
+    if (panel.iframeElement) panel.iframeElement.style.opacity = '';
 }
 
 class IngamePanelFlapHappy extends TemplateElement {

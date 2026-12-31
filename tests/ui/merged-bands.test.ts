@@ -11,7 +11,7 @@ it('same merged groups and exact handle in desktop and cockpit',async()=>{
  await d.evaluate(p=>{const w=(window as any).__flapHappy;w.app.setActiveProfile(p,true);w.app.setShowTransitions(true);w.app.setGroupHiddenFlapLabels(true);Object.assign(w.sim.controls,{totalWeightKg:400,flapCount:8,flapIndex:6,iasKt:80});w.sim.tick(0);},p);
  let groupLabels=true;
  const c=await env.browser.newPage({viewport:{width:350,height:500}});
- await c.route('**/api/state',r=>r.fulfill({status:200,contentType:'application/json',body:JSON.stringify({ready:true,profile:p,sample:sample({totalWeightKg:400,flapCount:8,flapIndex:6,iasKt:80}),receivedAt:Date.now(),ballast:0,units:'kt',height:'ft',agl:defaultSettings().agl,zoom:1,showTransitions:true,groupHiddenFlapLabels:groupLabels})}));
+ await c.route('**/api/state',r=>r.fulfill({status:200,contentType:'application/json',body:JSON.stringify({ready:true,profile:p,sample:sample({totalWeightKg:400,flapCount:8,flapIndex:6,iasKt:80}),receivedAt:Date.now(),ballast:0,units:'kt',height:'ft',agl:defaultSettings().agl,showTransitions:true,groupHiddenFlapLabels:groupLabels})}));
  await c.goto(env.url+'panel.html');
  for(const [page,prefix] of [[d,'.fh-display '],[c,'']] as const){
    await page.waitForSelector(prefix+'.fh-cell.current');
@@ -50,7 +50,7 @@ it('global override updates desktop and cockpit without editing the profile',asy
  await d.evaluate(p=>{const w=(window as any).__flapHappy;w.app.setActiveProfile(p,true);Object.assign(w.sim.controls,{totalWeightKg:400,flapCount:8,flapIndex:6,iasKt:80});w.sim.tick(0);},p);
  let override=false;
  const c=await env.browser.newPage({viewport:{width:350,height:500}});
- await c.route('**/api/state',r=>r.fulfill({status:200,contentType:'application/json',body:JSON.stringify({ready:true,profile:p,sample:sample({totalWeightKg:400,flapCount:8,flapIndex:6,iasKt:80}),receivedAt:Date.now(),ballast:0,units:'kt',height:'ft',agl:defaultSettings().agl,zoom:1,showTransitions:true,showAllFlapTransitions:override})}));
+ await c.route('**/api/state',r=>r.fulfill({status:200,contentType:'application/json',body:JSON.stringify({ready:true,profile:p,sample:sample({totalWeightKg:400,flapCount:8,flapIndex:6,iasKt:80}),receivedAt:Date.now(),ballast:0,units:'kt',height:'ft',agl:defaultSettings().agl,showTransitions:true,showAllFlapTransitions:override})}));
  await c.goto(env.url+'panel.html');
  await d.waitForFunction(()=>document.querySelectorAll('.fh-display .fh-cell').length===6);
  await c.waitForFunction(()=>document.querySelectorAll('.fh-cell').length===6);

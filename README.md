@@ -37,7 +37,7 @@ manually opening or closing the ribbon does not change it.
 
 The external ribbon and in-sim panel use the same locally served display. The main process
 owns the telemetry and saved profiles, so closing the external panel or minimizing the main
-window does not stop the feed. External always-on-top, opacity and zoom remain available in
+window does not stop the feed. External always-on-top and panel opacity (which also dims the in-sim panel), remain available in
 Settings. Closing the main window exits the app and closes the external panel too.
 A second launch (or `--show`) restores the existing main window; `--quit` exits the session.
 The previous experimental windowless launch flag is no longer a windowless mode.
@@ -60,7 +60,7 @@ In Settings → Window and app, enable **Auto-hide from external views (in-sim p
 
 Your data lives in `%APPDATA%\FlapHappy\`:
 - `profiles\<name>.json`: one file per profile (readable, shareable; drag a `.json` onto the window to import).
-- `settings.json`: separate main/external window bounds, external-on-launch preference, zoom, selected profile, and display units. Manual ballast preferences are retained per profile and used only when either weight anchor is absent.
+- `settings.json`: separate main/external window bounds, external-on-launch preference, selected profile, and display units. Manual ballast preferences are retained per profile and used only when either weight anchor is absent.
 
 Saving writes a `.bak` next to the file first.
 

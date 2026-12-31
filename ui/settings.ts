@@ -862,9 +862,19 @@ export class SettingsView {
     const caps = app.host.capabilities;
     const u = app.settings.ui;
     const rows: HTMLElement[] = [];
+    if (caps.opacity) {
+      const pct = h('span', { class: 'fh-pct fh-opacity-pct' }, Math.round(u.opacity * 100) + '%');
+      rows.push(h('div', { class: 'fh-arow' }, h('label', null, 'Panel opacity'), h('input', { type: 'range', min: '0.1', max: '1', step: '0.05', value: String(u.opacity), oninput: (e: Event) => { const v = Number((e.target as HTMLInputElement).value); pct.textContent = Math.round(v * 100) + '%'; app.setOpacity(v); } }), pct));
+    }
+    if (caps.files) {
+      const bgBtn = (dark: boolean, label: string) => h('button', { class: 'fh-btn fh-segbtn fh-panel-bg-' + (dark ? 'dark' : 'clear') + (u.panel_background === dark ? ' on' : ''), type: 'button', 'aria-pressed': String(u.panel_background === dark), onclick: () => {
+        app.setPanelBackground(dark);
+        for (const b of Array.from(bgGroup.children) as HTMLElement[]) { const on = b.classList.contains('fh-panel-bg-dark') === dark; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
+      } }, label);
+      const bgGroup = h('span', { class: 'fh-units' }, bgBtn(true, 'Dark'), bgBtn(false, 'Transparent'));
+      rows.push(h('div', { class: 'fh-arow' }, h('label', null, 'In-sim panel background'), bgGroup));
+    }
     if (caps.alwaysOnTop) rows.push(h('div', { class: 'fh-arow' }, h('label', { class: 'fh-check' }, h('input', { type: 'checkbox', class: 'fh-aot', checked: u.always_on_top, onchange: (e: Event) => app.setAlwaysOnTop((e.target as HTMLInputElement).checked) }), ' Keep the external panel on top of the sim')));
-    if (caps.opacity) rows.push(h('div', { class: 'fh-arow' }, h('label', null, 'External panel opacity'), h('input', { type: 'range', min: '0.3', max: '1', step: '0.05', value: String(u.opacity), oninput: (e: Event) => app.setOpacity(Number((e.target as HTMLInputElement).value)) })));
-    rows.push(h('div', { class: 'fh-arow' }, h('label', null, 'Zoom'), h('input', { type: 'range', min: '0.5', max: '2', step: '0.1', value: String(u.zoom), oninput: (e: Event) => app.setZoom(Number((e.target as HTMLInputElement).value)) })));
     rows.push(h('div', { class: 'fh-arow' }, h('label', { class: 'fh-check' }, h('input', { type: 'checkbox', class: 'fh-demo', checked: u.demo_mode, onchange: (e: Event) => app.setDemoMode((e.target as HTMLInputElement).checked) }), ' Demo mode: use simulated data instead of the sim')));
     if (caps.files) {
       rows.push(h('div',{class:'fh-arow'},h('label',{class:'fh-check'},h('input',{type:'checkbox',class:'fh-auto-hide-external',checked:u.auto_hide_external,onchange:(e:Event)=>app.setAutoHideExternal((e.target as HTMLInputElement).checked)}),' Auto-hide from external views (in-sim panel only)')));

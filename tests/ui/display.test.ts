@@ -78,7 +78,7 @@ it('freezes complete live ribbon in both renderers until fresh telemetry', async
     const state: CockpitState = {
       ready: true, profile, sample: live, receivedAt: live.t, ballast: 0,
       units: 'kt', height: 'ft', agl: { bottom_m: 0, top_m: 1000, low_m: 200, high_m: 600 },
-      zoom: 1, showBallast: true, showAgl: true, showWind: true, showTransitions: true,
+      showBallast: true, showAgl: true, showWind: true, showTransitions: true,
       highlightRecommended: true, barShading: true,
     };
     await panel.route('**/api/state', route => route.fulfill({ json: state }));
@@ -411,7 +411,7 @@ it('shows the overweight readout and slider in desktop and cockpit, clearing at 
   const state: CockpitState = {
     ready: true, profile, sample: live, receivedAt: live.t, ballast: 0,
     units: 'kt', height: 'ft', agl: { bottom_m: 0, top_m: 1000, low_m: 200, high_m: 600 },
-    zoom: 1, showBallast: true, showAgl: true, showWind: true, showTransitions: true,
+    showBallast: true, showAgl: true, showWind: true, showTransitions: true,
     highlightRecommended: true, barShading: true,
   };
   try {

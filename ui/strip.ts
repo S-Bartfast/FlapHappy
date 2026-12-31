@@ -178,7 +178,7 @@ export class StripView {
     }
   }
 
-  render(model: DisplayModel, extra: { profile: Profile | null; zoom?: number; showBallast?: boolean; showAgl?: boolean; simpleFlap?: boolean; showTransitions?: boolean; highlightRecommended?: boolean; showWind?: boolean; showTas?: boolean; barShading?: boolean }): void {
+  render(model: DisplayModel, extra: { profile: Profile | null; showBallast?: boolean; showAgl?: boolean; simpleFlap?: boolean; showTransitions?: boolean; highlightRecommended?: boolean; showWind?: boolean; showTas?: boolean; barShading?: boolean }): void {
     this.ensureStructure(model);
     const n = model.cells.length;
     const simpleMode = extra.simpleFlap === true;
@@ -316,10 +316,10 @@ export class StripView {
     if (this.opts.weightRow) this.opts.weightRow.style.display = extra.showBallast === false ? 'none' : '';
     this.aglRow.style.display = extra.showAgl === false ? 'none' : '';
     this.tickRow.style.display = !simpleMode && extra.showTransitions === true ? '' : 'none';
-    this.rescale(extra.zoom);
+    this.rescale();
   }
 
-  /** Measure the real text widths at the current zoom. Keep trigger positions
+  /** Measure the real text widths at the current scale. Keep trigger positions
    * anchored to their dividers, switching to two alternating lanes only if
    * the one-lane arrangement would intersect. */
   private layoutTriggerLabels(scale:number): void {
@@ -357,10 +357,7 @@ export class StripView {
     labels.forEach((t,i)=>{this.tickLines[i].title=t.textContent??'';});
   }
 
-  private zoom = 1;
-
-  rescale(zoom?: number): void {
-    if (zoom !== undefined) this.zoom = zoom;
+  rescale(): void {
     this.simple.fit();
     // A proportional band can be narrower than the nominal long-label font.
     // Fit the full text, without changing the band or its physical mapping.
@@ -377,7 +374,7 @@ export class StripView {
       }
     });
     const avail = this.fit.clientWidth || this.native;
-    const s = (avail / this.native) * this.zoom;
+    const s = avail / this.native;
     this.panel.style.transform = 'scale(' + s + ')';
     this.layoutTriggerLabels(s);
     this.fit.style.height = Math.ceil(this.panel.offsetHeight * s) + 'px';

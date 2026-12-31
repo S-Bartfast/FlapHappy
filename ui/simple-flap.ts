@@ -57,7 +57,7 @@ export class SimpleFlapView {
     side.pill.title = label;
   }
 
-  /** Measure in unscaled CSS pixels so the strip's zoom cannot change fit decisions. */
+  /** Measure in unscaled CSS pixels so the strip's scaling cannot change fit decisions. */
   fit(): void {
     if (this.el.style.display === 'none') return;
     this.actual.style.fontSize = '';

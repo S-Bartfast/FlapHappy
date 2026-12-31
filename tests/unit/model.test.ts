@@ -340,10 +340,10 @@ describe('ballast state, settings and selection', () => {
 
   it('normalises settings tolerantly', () => {
     expect(normalizeSettings(null)).toEqual(defaultSettings());
-    const s = normalizeSettings({ schema: SETTINGS_SCHEMA, ballast_by_profile: { a: 3, b: 'x' }, ui: { opacity: 0.1, zoom: 9, compact: true }, window: { x: 1, y: 2, width: 3, height: 4 }, active_by_title: { t: 'p', u: 4 } });
+    const s = normalizeSettings({ schema: SETTINGS_SCHEMA, ballast_by_profile: { a: 3, b: 'x' }, ui: { opacity: -1, compact: true }, window: { x: 1, y: 2, width: 3, height: 4 }, active_by_title: { t: 'p', u: 4 } });
     expect(s.ballast_by_profile).toEqual({ a: 1 });
     expect(s.ui.simple_flap).toBe(false);
-    expect(s.ui).toMatchObject({ opacity: 0.3, zoom: 3, compact: true, show_ballast: true, show_agl: true, show_transitions: false, show_wind: true, bar_shading: true });
+    expect(s.ui).toMatchObject({ opacity: 0.1, compact: true, show_ballast: true, show_agl: true, show_transitions: false, show_wind: true, bar_shading: true });
     expect(defaultSettings().ui).toMatchObject({ settings_section_open: false, profile_section_open: false });
     expect(normalizeSettings({ schema: SETTINGS_SCHEMA, ui: {} }).ui).toMatchObject({ settings_section_open: false, profile_section_open: false });
     expect(normalizeSettings({ schema: SETTINGS_SCHEMA, ui: { settings_section_open: true } }).ui).toMatchObject({ settings_section_open: true, profile_section_open: false });
